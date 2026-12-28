@@ -285,17 +285,78 @@ public final class RockToday implements RockField {
         }
     }
 
-    /** Two upright sets, those {@link RockFaces#jointOffset} breaks the faces of cliffs by. */
+    /**
+     * Two upright sets, the large joints {@link RockFaces#jointOffset} breaks the faces of cliffs by, where they are there. The
+     * first run on without end, the second from one of the first to the next.
+     */
     private static void joints(double x, double z, Rock out) {
-        double[] g = new double[4];
-        turns(Geology.rockSeed(), x, z, g);
+        long seed = Geology.rockSeed();
+        double[] e = bent(seed, x + NEAR, z), w = bent(seed, x - NEAR, z), s = bent(seed, x, z + NEAR), n = bent(seed, x, z - NEAR);
         out.joints = 2;
         for (int k = 0; k < 2; k++) {
-            double l = Math.hypot(g[2 * k], g[2 * k + 1]);
-            out.jointNormal[3 * k] = (float) (g[2 * k] / l);
+            double gx = (e[k] - w[k]) / (2 * NEAR), gz = (s[k] - n[k]) / (2 * NEAR), l = Math.max(1e-6, Math.hypot(gx, gz));
+            double nx = gx / l, nz = gz / l;
+            out.jointNormal[3 * k] = (float) nx;
             out.jointNormal[3 * k + 1] = 0f;
-            out.jointNormal[3 * k + 2] = (float) (g[2 * k + 1] / l);
+            out.jointNormal[3 * k + 2] = (float) nz;
             out.jointSpacing[k] = (float) ((k == 0 ? RockFaces.JOINT : RockFaces.JOINT * RockFaces.JOINT_ACROSS) / l);
+            out.jointLength[k] = k == 0 ? Float.POSITIVE_INFINITY : (float) RockFaces.JOINT;
+            nearest(seed, x, z, nx, nz, k, out);
         }
+    }
+
+    /**
+     * Walks from a place both ways along a normal until the block between the joints changes: there is the nearest joint of the
+     * set. (Its coordinate may stand still or turn round on the way, so it cannot be reckoned from the slope of it.)
+     */
+    private static void nearest(long seed, double x, double z, double nx, double nz, int set, Rock out) {
+        int[] ahead = new int[2], behind = new int[2], next = new int[2];
+        block(seed, x, z, ahead);
+        behind[0] = ahead[0];
+        behind[1] = ahead[1];
+        for (double d = STEP; d <= JOINT_REACH; d += STEP) {
+            for (int side = 1; side >= -1; side -= 2) {
+                int[] last = side > 0 ? ahead : behind;
+                block(seed, x + side * d * nx, z + side * d * nz, next);
+                // (where one of the second set would follow, one of the first may have ended them: then on in the next slab)
+                if (set == 0 ? next[0] != last[0] : next[0] == last[0] && next[1] != last[1]) {
+                    int beyond = Math.max(last[set], next[set]);   // (a joint has the number of the block after it)
+                    double lo = d - STEP, hi = d;
+                    while (hi - lo > 0.05) {
+                        double m = 0.5 * (lo + hi);
+                        block(seed, x + side * m * nx, z + side * m * nz, next);
+                        if (next[0] == last[0] && (set == 0 || next[1] == last[1])) lo = m;
+                        else hi = m;
+                    }
+                    out.jointDistance[set] = (float) (side * 0.5 * (lo + hi));
+                    out.jointNumber[set] = set == 0 ? beyond : RockFaces.crossJoint(last[0], beyond);
+                    return;
+                }
+                last[0] = next[0];
+                last[1] = next[1];
+            }
+        }
+        out.jointDistance[set] = Float.POSITIVE_INFINITY;
+        out.jointNumber[set] = 0;
+    }
+
+    /** Half the distance (m) over which the direction of a joint is taken; steps of the walk to it; how far it goes. */
+    private static final double NEAR = 5.0, STEP = 4.0, JOINT_REACH = 200.0;
+
+    private static void block(long seed, double x, double z, int[] out) {
+        double[] f = Geology.foliation(seed, x, z);
+        float[] bend = new float[RockFaces.BENDS];
+        RockFaces.bends(x, z, bend, 0);
+        RockFaces.block(f[0], f[1], bend, out);
+    }
+
+    /** Coordinates (m) along and across the foliation, bent aside as the joints are. */
+    private static double[] bent(long seed, double x, double z) {
+        double[] f = Geology.foliation(seed, x, z);
+        float[] bend = new float[RockFaces.BENDS];
+        RockFaces.bends(x, z, bend, 0);
+        f[0] += bend[0];
+        f[1] += bend[1];
+        return f;
     }
 }

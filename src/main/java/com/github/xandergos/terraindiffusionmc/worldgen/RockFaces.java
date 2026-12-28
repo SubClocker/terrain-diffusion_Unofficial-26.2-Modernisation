@@ -443,6 +443,20 @@ public final class RockFaces {
         return i + 0.6 * (Geology.u01(Geology.hash(0x3C1F, i, set, 0, 815)) - 0.5);
     }
 
+    /**
+     * The large joint block a place is in, as {@link #jointOffset} has them: {slab between two joints of the first set, slab
+     * between two of the second within it}. The joints of the second set end at those of the first and stand elsewhere behind them.
+     */
+    static void block(double along, double across, float[] bend, int[] out) {
+        out[0] = cell((along + bend[0]) / JOINT, 0);
+        out[1] = cell((across + bend[1]) / (JOINT * JOINT_ACROSS) + Geology.u01(Geology.hash(0x3C1F, out[0], 0, 0, 811)), 2);
+    }
+
+    /** One number for the joint between two neighbouring blocks that share a slab of the first set. */
+    static int crossJoint(int slab, int upper) {
+        return (int) Geology.hash(0x3C1F, slab, 9, upper, 818);
+    }
+
     /** The joint-bounded slab a coordinate (in mean spacings) lies in: spacings between 0.4 and 1.6 of the mean. */
     private static int cell(double u, int set) {
         int i = (int) Math.floor(u + 0.5);

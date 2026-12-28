@@ -36,6 +36,15 @@ public final class Rock {
     public int joints;
     /** Normal of set i at 3 i, 3 i + 1, 3 i + 2, and the mean distance (m) between its joints. */
     public final float[] jointNormal = new float[9], jointSpacing = new float[3];
+    /**
+     * Where the nearest joint of set i is: this many metres from the point along the set's normal, less than 0 if it lies
+     * behind; infinite if there is none within 200 m. Joints may bend slowly, so its normal there can be a little different.
+     */
+    public final float[] jointDistance = new float[3];
+    /** Which joint that is: the same number all along it, another one for every other joint of its set. */
+    public final int[] jointNumber = new int[3];
+    /** How far (m) it runs before it ends, roughly; infinite if it has no end. */
+    public final float[] jointLength = new float[3];
 
     // ---- FAULT
     /** The nearest fault, or null if none is within {@link RockField#FAULT_REACH}. */

@@ -71,6 +71,39 @@ public interface RockField {
         if ((parts & KIND) != 0) out.single = one ? first : null;
     }
 
+    /**
+     * The layers along the upright line at (x, z) from {@code yLow} to {@code yHigh} (m), their faces to a tenth of a metre. A
+     * layer that is less than a metre thick along the line may be missed.
+     */
+    default void beds(double x, double z, double yLow, double yHigh, RockBeds out) {
+        out.count = 0;
+        out.top = yHigh;
+        if (!(yHigh > yLow)) return;
+        Rock below = new Rock(), here = new Rock(), mid = new Rock();
+        at(x, yLow, z, KIND, below);
+        out.add(yLow, below);
+        int steps = (int) Math.ceil(yHigh - yLow);
+        double y0 = yLow;
+        for (int i = 1; i <= steps; i++) {
+            double y1 = i == steps ? yHigh : yLow + i;
+            at(x, y1, z, KIND, here);
+            if (here.layer != below.layer) {
+                double lo = y0, hi = y1;
+                while (hi - lo > 0.1) {
+                    double m = 0.5 * (lo + hi);
+                    at(x, m, z, KIND, mid);
+                    if (mid.layer == below.layer) lo = m;
+                    else hi = m;
+                }
+                out.add(hi, here);
+                Rock r = below;
+                below = here;
+                here = r;
+            }
+            y0 = y1;
+        }
+    }
+
     /** The faults whose line at some height may cross a rectangle (m), in an order that is always the same. */
     List<RockFault> faults(double x0, double z0, double x1, double z1);
 }

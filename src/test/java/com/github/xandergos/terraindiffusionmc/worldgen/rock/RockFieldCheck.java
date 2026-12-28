@@ -42,6 +42,13 @@ public final class RockFieldCheck {
         say("today's layers: more than one kind of rock was asked about (" + Long.bitCount(seen[0] | seen[1]) + " kinds)", Long.bitCount(seen[0] | seen[1]) > 5);
 
         // planted: a field whose section is half a step off, and one that remembers what it was asked before
+        // joints and beds (limits set before the first run: a joint within 0.5 m of where it is said to be, 99 in 100 with the
+        // same number seen from there; every face of a bed within 0.11 m of a change of layer, none left out)
+        say("rock with known answers: a joint is where its distance says", joints(tilted, false));
+        say("today's layers: a joint is where its distance says", joints(today, true));
+        say("rock with known answers: the beds along a line are those of its points", beds(tilted));
+        say("today's layers: the beds along a line are those of its points", beds(today));
+        say("planted: distances to joints a fifth too long are found", !joints(new Further(today), true));
         say("planted: a section half a step off is found", sections(new Shifted(tilted), 6, 7.5, 0) > 0);
         say("planted: an answer that depends on the last question is found", !order(new Remembers(tilted)));
         System.out.println(bad == 0 ? "RockFieldCheck: all right" : "RockFieldCheck: " + bad + " FAILED");
@@ -141,13 +148,91 @@ public final class RockFieldCheck {
                 for (int i = 0; i < n; i++) {
                     int q = me == 0 ? i : me == 1 ? n - 1 - i : (i * 157 + me) % n;   // (157 and 400 share no factor)
                     f.at(at[q][0], at[q][1], at[q][2], RockField.ALL, r);
-                    got[me][q] = Arrays.hashCode(new Object[]{r.kind.name(), r.layer, r.hard, r.nx, r.ny, r.nz, r.joints, r.jointNormal[0], r.jointSpacing[0], r.faultDistance});
+                    got[me][q] = Arrays.hashCode(new Object[]{r.kind.name(), r.layer, r.hard, r.nx, r.ny, r.nz, r.joints, r.jointNormal[0], r.jointSpacing[0],
+                            r.jointDistance[0], r.jointDistance[1], r.jointNumber[0], r.jointNumber[1], r.faultDistance});
                 }
             });
             ts[t].start();
         }
         for (Thread t : ts) t.join();
         return Arrays.equals(got[0], got[1]) && Arrays.equals(got[0], got[2]) && Arrays.equals(got[0], got[3]);
+    }
+
+    /**
+     * Goes from points to their nearest joints: there the distance must be 0 (to 0.5 m) and the number the same. Today's joints
+     * bend by several noises that take their place as a float ({@code floats}): 19,000 km out each moves in steps of up to
+     * 1.8 m, and the joints with them. Where that step is over a centimetre their error is only told and the number has to be
+     * right; a field that reckons in doubles is held to its place everywhere.
+     */
+    private static boolean joints(RockField f, boolean floats) {
+        Random rnd = new Random(5);
+        Rock r = new Rock(), there = new Rock();
+        int n = 0, off = 0, other = 0, seen = 0, none = 0, far = 0;
+        double worst = 0;
+        java.util.Set<Integer> numbers = new java.util.HashSet<>();
+        for (int i = 0; i < 1500; i++) {
+            double x = (rnd.nextDouble() - 0.5) * (i % 3 == 0 ? 3.8e7 : 40_000), z = (rnd.nextDouble() - 0.5) * 40_000;
+            f.at(x, 0, z, RockField.JOINTS, r);
+            for (int k = 0; k < r.joints; k++) {
+                double d = r.jointDistance[k];
+                if (Double.isInfinite(d)) {
+                    none++;
+                    continue;
+                }
+                f.at(x + d * r.jointNormal[3 * k], d * r.jointNormal[3 * k + 1], z + d * r.jointNormal[3 * k + 2], RockField.JOINTS, there);
+                n++;
+                numbers.add(r.jointNumber[k]);
+                // (a joint of the second set may end before the point is reached: only the first has to be met every time)
+                if (k > 0) continue;
+                seen++;
+                worst = Math.max(worst, Math.abs(there.jointDistance[k]));
+                double step = floats ? 900.0 * Math.ulp((float) (x / 900.0)) : 0;   // (the longest of the noises)
+                if (Math.abs(there.jointDistance[k]) > 0.5) {
+                    if (step > 0.01) far++;
+                    else off++;
+                }
+                if (there.jointNumber[k] != r.jointNumber[k]) other++;
+            }
+        }
+        System.out.printf(java.util.Locale.ROOT, "      %d joints from points, %d of them of the first set: %d not in place, %d more where floats are coarse (worst %.2f m), %d with another number; %d numbers; %d times none near%n", n, seen, off, far, worst, other, numbers.size(), none);
+        return off == 0 && other * 100 <= seen && none * 50 <= n && numbers.size() > 100;
+    }
+
+    /** The beds of lines against points every 0.25 m of them. */
+    private static boolean beds(RockField f) {
+        RockBeds b = new RockBeds();
+        Rock r = new Rock();
+        int wrong = 0, faces = 0;
+        for (int i = 0; i < 60; i++) {
+            double x = i * 1733.3, z = i * -977.7, lo = -200 + i * 7.13, hi = lo + 320;
+            f.beds(x, z, lo, hi, b);
+            faces += b.count - 1;
+            if (b.from[0] != lo || b.to(b.count - 1) != hi) wrong++;
+            int at = 0;
+            for (double y = lo; y < hi; y += 0.25) {
+                while (at + 1 < b.count && b.from[at + 1] <= y) at++;
+                f.at(x, y, z, RockField.KIND, r);
+                boolean same = r.layer == b.layer[at] && r.kind == b.kind[at] && r.hard == b.hard[at];
+                if (!same && at + 1 < b.count && b.from[at + 1] - y < 0.11) same = r.layer == b.layer[at + 1];
+                if (!same) wrong++;
+            }
+        }
+        System.out.printf("      60 lines of 320 m, %d faces: %d points in another bed%n", faces, wrong);
+        return wrong == 0 && faces > 60;
+    }
+
+    /** Planted: joints further off than they are. */
+    private record Further(RockField of) implements RockField {
+        @Override
+        public void at(double x, double y, double z, int parts, Rock out) {
+            of.at(x, y, z, parts, out);
+            out.jointDistance[0] *= 1.2f;
+        }
+
+        @Override
+        public List<RockFault> faults(double x0, double z0, double x1, double z1) {
+            return of.faults(x0, z0, x1, z1);
+        }
     }
 
     private static long kinds(RockField f) {
@@ -169,7 +254,7 @@ public final class RockFieldCheck {
         Rock r = new Rock();
         int sea = HeightConverter.seaLevel();
         double sum = 0;
-        long point = 0, kind = 0, all = 0, pile = 0;
+        long point = 0, kind = 0, all = 0, pile = 0, joints = 0, line = 0;
         for (int round = 0; round < 3; round++) {   // (the last one counts)
             long t0 = busy();
             for (int i = 0; i < 1500; i++) {
@@ -192,12 +277,25 @@ public final class RockFieldCheck {
                 sum += s.hard[0];
             }
             pile = (busy() - t3) / 160;
+            long t4 = busy();
+            for (int i = 0; i < 400; i++) {
+                f.at(i * 911.0, 0, i * 577.0, RockField.JOINTS, r);
+                sum += r.jointSpacing[0];
+            }
+            long t5 = busy();
+            RockBeds b = new RockBeds();
+            for (int i = 0; i < 40; i++) {
+                f.beds(i * 911.0, i * 577.0, -100, 200, b);
+                sum += b.count;
+            }
+            joints = (t5 - t4) / 400;
+            line = (busy() - t5) / 40;
             point = (t1 - t0) / 1500;
             kind = (t2 - t1) / 40;
             all = (t3 - t2) / 40;
         }
-        System.out.printf(java.util.Locale.ROOT, "cost  scale %d: a point in a new column %.1f us, a section %.0f us, with planes and faults %.0f us, one more above or below it %.0f us (%s)%n",
-                scale, point / 1e3, kind / 1e3, all / 1e3, pile / 1e3, sum == 0 ? "-" : "processor time of the thread");
+        System.out.printf(java.util.Locale.ROOT, "cost  scale %d: a point in a new column %.1f us, a section %.0f us, with planes and faults %.0f us, one more above or below it %.0f us, the joints at a point %.0f us, the beds of a line of 300 m %.0f us (%s)%n",
+                scale, point / 1e3, kind / 1e3, all / 1e3, pile / 1e3, joints / 1e3, line / 1e3, sum == 0 ? "-" : "processor time of the thread");
     }
 
     /** Planted: right point by point, wrong by section. */
