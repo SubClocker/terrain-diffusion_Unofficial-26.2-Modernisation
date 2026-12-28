@@ -13,6 +13,8 @@ import java.util.List;
  */
 final class WakeField {
     static final int TILE = 16, PER = 8, COARSE = 2, MESH = 4, N = TILE * PER, C = TILE * COARSE;
+    /** Slopes, white water and slack under this are not seen. */
+    private static final double NOTHING = 0.015;
     /** The furthest a thing reaches (blocks): down the stream, and sideways and up it. */
     static final int DOWN = WakeWaves.ALONG, SIDE = WakeWaves.ASIDE + 6;
     /** Clock steps in the time after which the shaders' clock starts anew: an eddy's frequency is a whole number of them. */
@@ -120,7 +122,7 @@ final class WakeField {
         }
         for (int j = 0; j < C; j++) {
             for (int i = 0; i < C; i++) {
-                double a = 0, b = 0, c = 0, d = 0;
+                double a = 0, b = 0, c = 0, d = 0, most = 0;
                 int k = PER / COARSE;
                 for (int y = 0; y < k; y++) {
                     for (int x = 0; x < k; x++) {
@@ -129,6 +131,7 @@ final class WakeField {
                         b += Float.float16ToFloat(out.fine[o + 1]);
                         c += Float.float16ToFloat(out.fine[o + 2]);
                         d += Float.float16ToFloat(out.fine[o + 3]);
+                        for (int e = 0; e < 4; e++) most = Math.max(most, Math.abs(Float.float16ToFloat(out.fine[o + e])));
                     }
                 }
                 double w = 1.0 / (k * k);
@@ -139,11 +142,45 @@ final class WakeField {
                 int p = (j + 1) * (C + 2) + i + 1;
                 boolean alone = true;
                 for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) alone &= whose[p + z * (C + 2) + x] == whose[p];
-                put(out.place, o * 4, bs[p], bn[p], beat[p], Math.max(1e-3, alone ? much[p] : 0));
+                // (0: there is nothing to be seen here, and the shader is done with it)
+                put(out.place, o * 4, bs[p], bn[p], beat[p], much[p] < 0.02 && most < NOTHING ? 0 : Math.max(1e-3, alone ? much[p] : 0));
                 put(out.own, o * 4, bd[p], bv[p], out.high[(j * (TILE * MESH + 1) + i) * MESH / COARSE], 1);
             }
         }
+        for (int j = 0; j < TILE; j++) for (int i = 0; i < TILE; i++) uneven(out, bx, bz, i, j);
+        for (Thing t : things) corners(t, bx, bz, out);
         return out;
+    }
+
+    /** How much of its height a wave lacks at most at a corner of the water's faces ({@link #uneven}). */
+    static final double GAPS = 0.6;
+
+    /**
+     * Where many waves add up, or a wide one stands along the blocks, corner after corner of the water's faces would lie at one
+     * height ({@link #limit}): an edge as straight as a board, and to an eye close over the water it looks as if the water ended
+     * there. Waves that stand in a river have no such crests, they are rows of humps. So a wave does not reach its height at every
+     * corner: of any nine that touch, some do and some lack more than half of it ({@link #rank}). Nothing stands higher for it, and water
+     * that is piled up before a wall ({@link #before}: no wave) stays level.
+     */
+    private void uneven(Tile out, int bx, int bz, int i, int j) {
+        int to = (j * C + i) * COARSE * 4 + 2, o = j * PER * (N + 2) + i * PER;
+        double h = Float.float16ToFloat(out.own[to]), waves = 0.25 * (power[o] + power[o + 1] + power[o + N + 2] + power[o + N + 3]);
+        if (h <= 0 || waves < 1e-6) return;
+        out.own[to] = Float.floatToFloat16((float) (h - GAPS * WakeFlow.smooth((rank(bx + i, bz + j) - 0.3) / 0.4) * Math.min(h, 2 * Math.sqrt(waves))));
+    }
+
+    /** How many of the eight corners round a block's corner have a smaller number of their own than it has, 0..1: neighbours are seldom alike. */
+    static double rank(int x, int z) {
+        long mine = number(x, z);
+        int less = 0;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) if (number(x + i, z + j) < mine) less++;
+        return less / 8.0;
+    }
+
+    private static long number(int x, int z) {
+        long h = (x * 0x9E3779B97F4A7C15L ^ z * 0xC2B2AE3D27D4EB4FL) * 0xBF58476D1CE4E5B9L;
+        h = (h ^ h >>> 30) * 0x94D049BB133111EBL;
+        return h ^ h >>> 31;
     }
 
     /**
@@ -161,7 +198,8 @@ final class WakeField {
         System.arraycopy(near.own, 0, to.own, 0, near.own.length);
         for (int i = 3; i < to.place.length; i += 4) {
             float w = Float.float16ToFloat(near.place[i]);
-            to.place[i] = Float.floatToFloat16(Math.min(w, Math.max(1e-3f, w * much)));
+            // (nothing to be seen only where neither has something)
+            to.place[i] = a.place[i] == 0 && b.place[i] == 0 ? 0 : Float.floatToFloat16(Math.max(1e-3f, w * much));
             to.own[i - 1] = Float.floatToFloat16(Float.float16ToFloat(a.own[i - 1]) * (1 - t) + Float.float16ToFloat(b.own[i - 1]) * t);
         }
         to.empty = false;
@@ -233,7 +271,7 @@ final class WakeField {
     private void stamp(Thing t, WakeWaves.Table w, double s0, double n0, double much, int bx, int bz, boolean end) {
         // the table's speed is not quite this one's, and no two rocks are quite alike
         double own = 1 + 0.10 * (t.own(1) - 0.5), k = w.u * w.u / (t.u * t.u) * own, high = much * t.u * t.u / (w.u * w.u) * (0.85 + 0.3 * t.own(2));
-        double wave = 0.64 * t.u * t.u, rapid = 0.2 + 0.8 * WakeFlow.rapid(t.river, t.h);
+        double breaks = WakeFlow.rapid(t.river, t.h), rapid = 0.2 + 0.8 * breaks, white = (0.64 + 0.30 * breaks) * much;
         double head = WakeFlow.head(Math.min(t.u, t.river)), lean = 0.12 * (t.own(3) - 0.5), odd = 0.5 * (t.own(4) - 0.5);
         double lastS = (WakeWaves.ALONG - 1) / k, firstS = -(WakeWaves.BEFORE - 1) / k, lastN = (WakeWaves.ASIDE - 0.5) / k;
         for (int j = 0; j < N + 2; j++) {
@@ -255,12 +293,9 @@ final class WakeField {
                 power[j * (N + 2) + i] += h * h;
                 heads[j * (N + 2) + i] += h * h * head;
                 if (i > 0 && j > 0 && i <= N && j <= N) {
-                    double c = between(w.foam, o, f, g);
-                    if (c > 0) {
-                        // (the first wave breaks; those after it only in a rapid)
-                        double after = Math.max(0, s - 0.5 * t.l) / wave, first = Math.exp(-after * after);
-                        white((j - 1) * N + i - 1, Math.min(0.9, c * much * side * 0.8 * (first + (1 - first) * rapid)));
-                    }
+                    // (the first wave breaks; those after it only in a rapid)
+                    double c = Math.max(between(w.foam, o, f, g), rapid * between(w.later, o, f, g));
+                    if (c > 0) white((j - 1) * N + i - 1, Math.min(0.94, c * side * white));
                 }
             }
         }
@@ -285,6 +320,11 @@ final class WakeField {
         return (a * (1 - f) + b * f) * (1 - g) + (c * (1 - f) + d * f) * g;
     }
 
+    private static double between(byte[] h, int o, double f, double g) {
+        int a = h[o] & 255, b = h[o + 1] & 255, c = h[o + WakeWaves.W] & 255, d = h[o + WakeWaves.W + 1] & 255;
+        return (a | b | c | d) == 0 ? 0 : ((a * (1 - f) + b * f) * (1 - g) + (c * (1 - f) + d * f) * g) * (1 / 255.0);
+    }
+
     /** Water does not stand higher at a thing than its top: it runs over a rock that hardly comes out. Nor does it sink to the bed. */
     private void low(Thing t, int bx, int bz) {
         if (t.over > 0 || t.banks == 3 && t.rise > 1) return;
@@ -298,6 +338,26 @@ final class WakeField {
                 int o = j * (N + 2) + i;
                 if (t.rise < 1) height[o] = Math.min(height[o], t.rise + 0.45 * Math.max(0, out));
                 height[o] = Math.max(height[o], -0.55 * t.h);
+            }
+        }
+    }
+
+    /**
+     * The faces of the game's water bend only at the blocks' corners, and a thing's front lies between two or three of them.
+     * What the surface does there within a hand's breadth, high in the middle and low at the very edge, would be a zigzag:
+     * so at the corners along the front the water stands as high as it does along most of it.
+     */
+    private static void corners(Thing t, int bx, int bz, Tile out) {
+        if (t.over > 0 || t.banks == 3) return;
+        double a = 0.5 * t.d, far = Math.hypot(a, 0.5 * t.l) + 1, high = Math.min(0.62 * WakeFlow.head(Math.min(t.u, t.river)) * t.share, t.rise - 0.05);
+        for (int z = Math.max(0, (int) Math.ceil(t.z - far) - bz); z <= Math.min(TILE - 1, (int) Math.floor(t.z + far) - bz); z++) {
+            for (int x = Math.max(0, (int) Math.ceil(t.x - far) - bx); x <= Math.min(TILE - 1, (int) Math.floor(t.x + far) - bx); x++) {
+                double px = bx + x - t.x, pz = bz + z - t.z, s = px * t.dx + pz * t.dz, n = -px * t.dz + pz * t.dx, m = Math.abs(n) / a;
+                if (m > 1 + 0.2 / a || Math.abs(t.front(n * (1 - 0.05 / a)) - s) > 0.3) continue;
+                // (less towards its sides, and none where the front runs back aslant and the water is already past)
+                double h = high * (1 - 0.25 * m * m) * (1 - WakeFlow.smooth((s + 0.5 * t.l - 0.1) / (0.6 * t.d)));
+                int o = (z * C + x) * COARSE * 4 + 2;
+                if (h > Float.float16ToFloat(out.own[o])) out.own[o] = Float.floatToFloat16((float) h);
             }
         }
     }
@@ -337,8 +397,8 @@ final class WakeField {
         double u = t.u, a = 0.5 * t.d, bubble = WakeFlow.bubble(t.d, t.h), size = Math.sqrt(Math.min(t.d, 6));
         // foam: some bubbles along the edges from half a metre a second on, white from about 1.7 on
         double line = (0.36 * WakeFlow.smooth((u - 0.25) / 0.5) + 0.39 * WakeFlow.smooth((u - 0.8) / 1.6)) * Math.min(1, 0.5 + 0.5 * t.d) * (0.8 + 0.4 * t.own(5));
-        double churn = 0.80 * WakeFlow.smooth((u - 1.35) / 1.9) * Math.min(1, 0.45 + 0.55 * t.d) * (0.8 + 0.4 * t.own(6)) * t.share;
-        double cushion = 0.85 * WakeFlow.smooth((u - 1.1) / 2.2) * t.share;
+        double churn = (0.80 + 0.16 * WakeFlow.rapid(t.river, t.h)) * WakeFlow.smooth((u - 1.2) / 1.4) * Math.min(1, 0.45 + 0.55 * t.d) * (0.8 + 0.4 * t.own(6)) * t.share;
+        double cushion = 0.85 * WakeFlow.smooth((u - 0.9) / 1.5) * t.share;
         // at the thing and right behind it the water is white by its speed, further down only as far as the river is a rapid
         double rapid = WakeFlow.rapid(t.river, t.h);
         double last = (0.8 + 1.25 * u) * size * (0.75 + 0.5 * t.own(7)) * (0.7 + 0.3 * rapid), trail = Math.max(last, trail(t)), end = foamEnd(t);
@@ -372,12 +432,12 @@ final class WakeField {
                     if (line > 0.01) {
                         // the lines where the slack and the fast water rub, closing behind the slack and spreading after it
                         double close = WakeFlow.smooth(b / (1.6 * bubble)), at = a * (1 + 0.10 * b / Math.max(bubble, 0.3) * (1 - close) - 0.25 * close) + 0.05 * b;
-                        double thick = 0.07 + 0.045 * Math.sqrt(b * Math.min(t.d, 2)) + 0.02 * b, off = (m - at) / thick;
+                        double thick = 0.10 + 0.07 * Math.sqrt(b * Math.min(t.d, 2)) + 0.02 * b, off = (m - at) / thick;
                         double rough = grain(t, s * 1.6, Math.signum(n) * 5, 2);
                         f = Math.max(f, line * (n < 0 ? left : right) * Math.exp(-off * off) * fade * (0.45 + 0.9 * rough) * WakeFlow.smooth((back + 0.5 * t.l + 0.2) * 3));
                     }
                     if (churn > 0.01 && back > -0.1) {
-                        double w = a * (0.9 + 0.12 * b), in = 1 - WakeFlow.smooth((m / w - 0.55) / 0.6), rough = grain(t, s * 1.9, n * 2.6, 3);
+                        double w = a * (1.05 + 0.14 * b), in = 1 - WakeFlow.smooth((m / w - 0.65) / 0.6), rough = grain(t, s * 1.9, n * 2.6, 3);
                         double c = Math.exp(-Math.pow(Math.max(0, b - 0.8 * bubble) / (0.75 * last), 1.3));
                         f = Math.max(f, churn * in * c * (0.35 + 1.0 * rough));
                     }

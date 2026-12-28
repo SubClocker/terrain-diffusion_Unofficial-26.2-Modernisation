@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village.building;
 
 import com.github.xandergos.terraindiffusionmc.village.BlockSink;
 import com.github.xandergos.terraindiffusionmc.village.Castles;
+import com.github.xandergos.terraindiffusionmc.village.TownMap;
 import com.github.xandergos.terraindiffusionmc.village.building.CastleLayout.Edge;
 import com.github.xandergos.terraindiffusionmc.village.building.CastleLayout.Flight;
 import com.github.xandergos.terraindiffusionmc.village.building.CastleLayout.Form;
@@ -14,6 +15,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.CastleLayout.Use
 import com.github.xandergos.terraindiffusionmc.village.building.CastleLayout.Ward;
 import com.github.xandergos.terraindiffusionmc.village.building.Frame.Box;
 import com.github.xandergos.terraindiffusionmc.village.building.Frame.Face;
+import com.github.xandergos.terraindiffusionmc.world.WorldCastles;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -42,6 +44,9 @@ public final class Castle {
     /** World level of row 0 of the drawing. */
     private final int base;
 
+    /** Whether this is a castle of a world with the later walls ({@link WorldCastles}). */
+    private final boolean later = WorldCastles.ended();
+
     private Castle(CastleLayout l, int x0, int z0) {
         this.l = l;
         this.x0 = x0;
@@ -52,14 +57,30 @@ public final class Castle {
     /** In how many forms a castle can be laid out on the same ground ({@link CastleLayout#form}). */
     public static final int FORMS = 5;
 
-    /** Lays a castle out on its ground (columns of the rectangle at (x0, z0), row by row) in one of {@link #FORMS} forms; null where nothing fits. */
+    /**
+     * Lays a castle out on its ground (columns of the rectangle at (x0, z0), row by row) in one of {@link #FORMS} forms; null where nothing fits.
+     * Where a yard would run out into a point it is laid out once more with a wall across, unless the world is older than that ({@link WorldCastles}).
+     */
     public static Castle of(Castles.Site s, Palette pal, int x0, int z0, int w, int d, short[] ground, boolean[] wet, int form) {
-        CastleLayout l = new CastleLayout(s, pal, x0, z0, w, d, ground, wet, form);
-        return l.plan() ? new Castle(l, x0, z0) : null;
+        CastleLayout l = new CastleLayout(s, pal, x0, z0, w, d, ground, wet, form, 0);
+        if (!l.plan()) return null;
+        if (WorldCastles.ended() && l.pointed()) {
+            CastleLayout best = null;
+            for (int ends = 1; ends <= 2 && (best == null || best.most < l.most); ends++) {
+                CastleLayout t = new CastleLayout(s, pal, x0, z0, w, d, ground, wet, form, ends);
+                if (t.plan() && !t.pointed() && (best == null || t.most > best.most)) best = t;
+            }
+            if (best == null) return null;
+            l = best;
+        }
+        return new Castle(l, x0, z0);
     }
 
     /** The largest stage there is room for. */
     public int most() { return l.most; }
+
+    /** Whether a yard runs out into a point between two walls at any stage. */
+    public boolean pointed() { return l.pointed(); }
 
     /** The way out of the outermost gate at a stage: {x, z, level, direction out (2D index), half width}, the first column before gate and ditch. */
     public int[] gate(int stage) {
@@ -792,6 +813,15 @@ public final class Castle {
 
         boolean free(int x, int y, int z) { return at(x, y, z).isAir(); }
 
+        /** Whether nothing touches a block, not even with an edge: the slabs of a roof that runs aslant do no more than that. */
+        private boolean alone(int x, int y, int z) {
+            for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) for (int a = -1; a <= 1; a++) {
+                int n = Math.abs(a) + Math.abs(b) + Math.abs(c);
+                if (n > 0 && n < 3 && !free(x + a, y + b, z + c)) return false;
+            }
+            return true;
+        }
+
         /** Level of the ground as the castle has made it. */
         int ground(int x, int z) { return land[Math.max(0, Math.min(l.d - 1, z)) * l.w + Math.max(0, Math.min(l.w - 1, x))]; }
 
@@ -1219,6 +1249,7 @@ public final class Castle {
 
         /** Sets the roofs of the wall walks once towers and gates stand. */
         private void shelters() {
+            List<int[]> laid = new ArrayList<>();
             for (int[] c : roofed) {
                 if (!free(c[0], c[1], c[2])) continue;
                 boolean box = false;   // the latrine has a roof of its own, and the wall of a later ward runs into the gatehouse of an older one, not its roof
@@ -1228,7 +1259,10 @@ public final class Castle {
                 BlockState b = look.tile.slab().at(c[0], c[1] - base, c[2]);
                 set(c[0], c[1], c[2], c[3] == 1 ? top(b) : bottom(b));
                 if (c[4] == 2) for (int y = c[5]; y < c[1]; y++) if (free(c[0], y, c[2])) set(c[0], y, c[2], look.fence);
+                laid.add(c);
             }
+            // (one slab alone may be left over between a wall and the round of a tower, touching nothing; older worlds keep it)
+            if (later) for (int[] c : laid) if (alone(c[0], c[1], c[2])) set(c[0], c[1], c[2], AIR);
         }
 
         private boolean gatedNear(Ward q, int x, int z) {
@@ -2268,5 +2302,42 @@ public final class Castle {
                 }
             }
         }
+    }
+
+    /** Whether a column of the world is walls or towers of a stage; the open doors of its gates are not. */
+    public boolean stone(int stage, int wx, int wz) {
+        int x = wx - x0, z = wz - z0;
+        for (Tower t : l.towers) if (t.lives(stage) && t.in(x, z)) return true;
+        for (Ward q : l.wards) if (q.lives(stage) && !(Math.abs(q.gate.a(x, z)) <= q.gate.half && Math.abs(q.gate.o(x, z)) <= q.thick + 1)) {
+            double d = q.depth(x, z);
+            if (d >= 0 && d < q.thick) return true;
+        }
+        return false;
+    }
+
+    /** Whether a column of the world is in the ditch of a stage. */
+    public boolean ditch(int stage, int wx, int wz) {
+        Ward q = outer(stage);
+        double d = q.depth(wx - x0, wz - z0);
+        return ditched(q) && d < -BERM && d > -MOAT;
+    }
+
+    /** Whether a column of the world is on the deck that leads from the outer gate over the ditch of a stage. */
+    public boolean deck(int stage, int wx, int wz) {
+        Gate t = outer(stage).gate;
+        double o = t.o(wx - x0, wz - z0);
+        return ditched(outer(stage)) && Math.abs(t.a(wx - x0, wz - z0)) <= t.half && o > 0 && o <= MOAT + 1;
+    }
+
+    /** What stands in its yards at a stage, and its oldest tower, for maps. */
+    public List<TownMap.Building> buildings(int stage) {
+        List<TownMap.Building> all = new ArrayList<>();
+        for (House h : l.houses) if (h.lives(stage)) all.add(new TownMap.Building(h.use.name(), x0 + h.x, z0 + h.z, h.sx(), h.sz(), h.front.get2DDataValue()));
+        for (Tower t : l.towers) if (t.great && t.lives(stage)) {
+            int r = Math.max(1, (int) Math.round(t.form == CastleLayout.Form.SQUARE ? t.r : t.r * 0.68));
+            Direction front = t.ward == null || t.ward.gate == null ? Direction.SOUTH : t.ward.gate.out;
+            all.add(new TownMap.Building("KEEP", x0 + t.x - r, z0 + t.z - r, 2 * r + 1, 2 * r + 1, front.get2DDataValue()));
+        }
+        return all;
     }
 }

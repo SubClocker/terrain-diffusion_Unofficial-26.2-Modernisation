@@ -45,7 +45,8 @@ public class TownMapCheck {
         for (BuildingType t : BuildingType.values()) {
             String m = new TownMap.Building(t.name(), 0, 0, 1, 1, 0).mark();
             TownMap.Use u = TownMap.use(t.name());
-            marks &= (m != null) == (u == TownMap.Use.CHURCH || u == TownMap.Use.PUBLIC || u == TownMap.Use.GUARD);
+            boolean quiet = t == BuildingType.BURIAL_GROUND || t == BuildingType.OLD_CHURCH;   // (coloured as a church's, but no house where a service is held)
+            marks &= (m != null) == (u == TownMap.Use.CHURCH && !quiet || u == TownMap.Use.PUBLIC || u == TownMap.Use.GUARD);
         }
         check("churches, halls, inns and watches have a symbol, nothing else", marks);
         TownMap.Building odd = new TownMap.Building("AIRPORT_TOWER", 0, 0, 1, 1, 0);

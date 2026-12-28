@@ -396,8 +396,13 @@ final class PlazaLook {
         Things.tree(l, x, z, y, k, Things.Age.OLD, Things.Use.SQUARE, v);
     }
 
-    /** A young or grown tree in a pit of its own; true where it found room. */
+    /** A young or grown tree in a pit of its own, here or, where that is no place for one, a block beside; true where it found room. */
     private boolean small(int x, int z, Things.Tree k, long v) {
+        Direction to = (v >>> 21 & 1) == 0 ? Direction.EAST : Direction.SOUTH;
+        return stands(x, z, k, v) || stands(x + to.getStepX(), z + to.getStepZ(), k, v) || stands(x - to.getStepX(), z - to.getStepZ(), k, v);
+    }
+
+    private boolean stands(int x, int z, Things.Tree k, long v) {
         if (!g.fits(x, z, 1, 1, 1) || !KeptTree.grows(l, x, z, k) || !l.alone(x, z) || f.stall(x, z) || f.faces(x, z)) return false;
         for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < 2.5 + Things.crown(p.kind(), p.old())) return false;
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.at(x + dx, z + dz) == Layout.PLOT && Math.abs(dx) + Math.abs(dz) < 5) return false;   // not against a wall

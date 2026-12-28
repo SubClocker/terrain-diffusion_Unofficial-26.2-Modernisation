@@ -123,8 +123,11 @@ public final class WorldScaleManager {
             WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, currentScale);
         }
         preparedContinents = ContinentSize.current();
-        com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanet.open(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
-                .normalize().resolve("terrain-diffusion"), settings.options().seed());
+        Path kept = server.getWorldPath(LevelResource.ROOT).normalize().resolve("terrain-diffusion");
+        if (WorldDeltas.all()) KeptMouths.close();
+        else KeptMouths.open(kept, overworldRegions(server), settings.options().seed());
+        com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanet.open(kept, settings.options().seed());
+        com.github.xandergos.terraindiffusionmc.hydro.KeptDeltas.open(kept, settings.options().seed());
         com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.startWorld(settings.options().seed());
     }
 
@@ -134,8 +137,7 @@ public final class WorldScaleManager {
      */
     private static boolean hasOverworldChunks(MinecraftServer server) {
         try {
-            Path root = server.getWorldPath(LevelResource.ROOT).normalize();
-            Path region = DimensionType.getStorageFolder(Level.OVERWORLD, root).resolve("region");
+            Path region = overworldRegions(server);
             if (!Files.isDirectory(region)) return false;
             try (var files = Files.list(region)) {
                 return files.findAny().isPresent();
@@ -143,6 +145,10 @@ public final class WorldScaleManager {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private static Path overworldRegions(MinecraftServer server) {
+        return DimensionType.getStorageFolder(Level.OVERWORLD, server.getWorldPath(LevelResource.ROOT).normalize()).resolve("region");
     }
 
     /**
@@ -169,6 +175,9 @@ public final class WorldScaleManager {
         HeightConverter.clearWorldLimits();
         ExactPlaces.set(false);
         RiverWater.setActive(false);
+        WorldDeltas.set(WorldDeltas.BENDS);
+        KeptMouths.close();
+        com.github.xandergos.terraindiffusionmc.hydro.KeptDeltas.close();
         // the explorer, used with no world open, shows the original continents
         ContinentSize.set(ContinentSize.DEFAULT);
         WorldCalendar.apply(0L);
@@ -179,6 +188,7 @@ public final class WorldScaleManager {
         WorldFlora.set(WorldFlora.CURRENT);
         WorldSeaIce.set(WorldSeaIce.CURRENT);   // feature versions
         WorldSoils.set(WorldSoils.CURRENT);
+        WorldShapes.set(WorldShapes.CURRENT);
         WorldSlopes.reset();
         WorldDunes.reset();
         // --- disturbance (feat-disturbance) ---
@@ -356,9 +366,9 @@ public final class WorldScaleManager {
                         com.github.xandergos.terraindiffusionmc.weather.Season.dayIndex(serverWorld.getOverworldClockTime())),
                 WorldFarming.current().id);
         LOGGER.info("Terrain Diffusion: planet version {}, coast version {}, sea ice version {}, soil version {}, "
-                        + "desert version {}, glacial version {}, waterfalls version {}",
+                        + "desert version {}, glacial version {}, waterfalls version {}, shapes version {}",
                 WorldPlanet.version(), WorldCoast.version(), WorldSeaIce.version(), WorldSoils.version(),
-                WorldDesert.version(), WorldGlacial.version(), WorldFalls.version());
+                WorldDesert.version(), WorldGlacial.version(), WorldFalls.version(), WorldShapes.version());
         // --- disturbance (feat-disturbance) ---
         WorldDisturbance.initialize(serverWorld, startingNewWorld);
     }

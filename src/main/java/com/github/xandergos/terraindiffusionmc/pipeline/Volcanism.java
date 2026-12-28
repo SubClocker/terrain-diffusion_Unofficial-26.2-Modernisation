@@ -106,6 +106,11 @@ public final class Volcanism {
         return field().rock(mx, mz);
     }
 
+    /** Whether there is surely no volcanic bedrock (0.2 at most) in the square of ground {@code half} metres each way of a place. */
+    static boolean none(double mx, double mz, double half) {
+        return field().none(mx, mz, half);
+    }
+
     /** Recent volcanism (0..1) at world metres. */
     public static float young(double mx, double mz) {
         Sample s = TL.get();
@@ -120,6 +125,11 @@ public final class Volcanism {
         void sample(double mx, double mz, Sample s);
 
         float rock(double mx, double mz);
+
+        /** See {@link Volcanism#none}; false where it is not known. */
+        default boolean none(double mx, double mz, double half) {
+            return false;
+        }
 
         /** Young centres for maps and tests: {kind, x, z (world metres, canonical on planets), reach km}. */
         default List<double[]> centres() {
@@ -897,13 +907,40 @@ public final class Volcanism {
             return best;
         }
 
+        /** The corners of a square of the rock lattice. */
+        private record Corners(int i, int j, float a, float b, float c, float d) {
+        }
+
+        /** The square asked for last: the next place is mostly in it too. (Two threads may each set it; it is read once a question.) */
+        private Corners last;
+
+        private Corners corners(int i, int j) {
+            Corners q = last;
+            if (q == null || q.i != i || q.j != j) last = q = new Corners(i, j, node(i, j), node(i + 1, j), node(i, j + 1), node(i + 1, j + 1));
+            return q;
+        }
+
         /** Rock without contacts, bilinear on the rock lattice (cached). */
         private float rockLattice(double x, double z) {
             double gx = x / L_ROCK, gz = z / L_ROCK;
             int i = (int) Math.floor(gx), j = (int) Math.floor(gz);
             double fx = gx - i, fz = gz - j;
-            float a = node(i, j), b = node(i + 1, j), c = node(i, j + 1), d = node(i + 1, j + 1);
-            return (float) ((a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz);
+            Corners q = corners(i, j);
+            return (float) ((q.a * (1 - fx) + q.b * fx) * (1 - fz) + (q.c * (1 - fx) + q.d * fx) * fz);
+        }
+
+        @Override
+        public boolean none(double mx, double mz, double half) {
+            // (below 0.2 there is only what lies between the corners)
+            int i0 = (int) Math.floor((mx - half) / 1000 / L_ROCK - 1e-6), i1 = (int) Math.floor((mx + half) / 1000 / L_ROCK + 1e-6);
+            int j0 = (int) Math.floor((mz - half) / 1000 / L_ROCK - 1e-6), j1 = (int) Math.floor((mz + half) / 1000 / L_ROCK + 1e-6);
+            for (int i = i0; i <= i1; i++) {
+                for (int j = j0; j <= j1; j++) {
+                    Corners q = corners(i, j);
+                    if (Math.max(Math.max(q.a, q.b), Math.max(q.c, q.d)) > 0.19f) return false;
+                }
+            }
+            return true;
         }
 
         private float node(int i, int j) {
@@ -947,7 +984,10 @@ public final class Volcanism {
                     for (int j = j0 - reach; j <= j0 + reach; j++) {
                         Cell c = cell(fam, i, j);
                         for (double[] q : c.centres) {
-                            double d = Math.hypot(x - q[0], z - q[1]);
+                            double dx = x - q[0], dz = z - q[1], d2 = dx * dx + dz * dz;
+                            // (neither the nearest yet nor within three times its reach)
+                            if (d2 > 1.000001 * dist * dist && d2 > 9.00001 * q[2] * q[2]) continue;
+                            double d = Math.hypot(dx, dz);
                             if (d < dist) dist = (float) d;
                             double u = d / q[2];
                             float w = u < 3 ? (float) Math.exp(-u * u) : 0f;
@@ -956,7 +996,10 @@ public final class Volcanism {
                                 yk = (byte) q[4];
                             }
                         }
-                        for (double[] f : c.fields) fieldAt(Math.hypot(x - f[0], z - f[1]), f[2], x, z, 0, f[3] > 0, s);
+                        for (double[] f : c.fields) {
+                            double dx = x - f[0], dz = z - f[1], far = f[2] * 1.4 + APRON_KM;
+                            if (dx * dx + dz * dz <= 1.000001 * far * far) fieldAt(Math.hypot(dx, dz), f[2], x, z, 0, f[3] > 0, s);
+                        }
                     }
             }
             s.young = young;

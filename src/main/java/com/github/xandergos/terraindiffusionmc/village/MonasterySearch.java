@@ -87,7 +87,7 @@ final class MonasterySearch {
             two[k] = (byte) (wet[k] >= 2 ? 1 : 0);
             big[k] = (byte) (wet[k] == 1 || wet[k] == 3 ? 1 : 0);
         }
-        slope = SiteSearch.slope(z, wet, n, 0);
+        slope = SiteSearch.slope(l, wet, n, 0);
         fresh = SiteSearch.distance(two, n, 1);
         open = SiteSearch.distance(big, n, 1);
         int walls = (int) Math.ceil(Monasteries.walls(m.size()) / s);

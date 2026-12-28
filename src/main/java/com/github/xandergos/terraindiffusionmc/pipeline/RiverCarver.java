@@ -301,6 +301,33 @@ final class RiverCarver {
         return rim - Math.max(0f, out - flat) * sl;
     }
 
+    /**
+     * The ground (m) under a lake, with the bed of a channel through it. Where channels lead through ponds
+     * ({@link com.github.xandergos.terraindiffusionmc.world.WorldBrooks#throughPonds}) a line along the edge between two blocks takes one
+     * of them, as on dry land ({@link #carve}), and so does another channel there that is not the nearest. Far from the world's
+     * middle a place is only known to half a block, and many lines lay just so: one block in a few hundred was left out, and kept
+     * the brook from running on.
+     */
+    private static float lakeBed(Near near, int p, float ground, float level, float bm) {
+        float d = near.d[p], hw = near.hw[p];
+        boolean through = com.github.xandergos.terraindiffusionmc.world.WorldBrooks.throughPonds();
+        if (through ? Math.abs(near.n[p] - 0.01f * bm) < hw : d < hw) {
+            float u = d / hw;
+            return Math.min(ground, Math.min(level, near.level[p]) - Math.max(1.05f * bm, near.depth[p] * (1f - u * u)));
+        }
+        if (through && near.best2[p] != Float.MAX_VALUE && near.d2[p] <= near.hw2[p]) return Math.min(ground, Math.min(level, near.level2[p]) - 1.05f * bm);
+        return ground;
+    }
+
+    /**
+     * Whether a river at a level (m) raises the low ground beside it for the one nearer by. At the sea's level its banks only cut,
+     * and on a delta's flat land what it raised there all the same ended in a step on the cell's edge, beyond which it runs alone
+     * (worlds made before keep the ground they have).
+     */
+    private static boolean builds(float level, int scale, int sea) {
+        return !com.github.xandergos.terraindiffusionmc.world.WorldDeltas.bends() || yOf(toShort(level), scale) > sea;
+    }
+
     /** Relief version 7: height (m) of a bank's rim over its water: a half to a whole block, all but none by a trickle. */
     private static float rimM(float hw, float k, float bm) {
         float flush = 1f - RiverRouter.smoothstepPublic(clamp01((hw - 0.5f * bm) / (2.5f * bm)));
@@ -597,11 +624,7 @@ final class RiverCarver {
             boolean river = near != null && near.has(p);
             if (lake != null && !Float.isNaN(lake[p])) {
                 // in a lake: its water over the ground (and the bed of a channel through it), no banks
-                float h = elev[p];
-                if (river && near.d[p] < near.hw[p]) {
-                    float u = near.d[p] / near.hw[p];
-                    h = Math.min(h, Math.min(lake[p], near.level[p]) - Math.max(1.05f * bm, near.depth[p] * (1f - u * u)));
-                }
+                float h = river ? lakeBed(near, p, elev[p], lake[p], bm) : elev[p];
                 short ws = toShort(lake[p]);
                 if (exact != null) exact.lake(p, ws, toShort(h));
                 int yw = yOf(ws, scale);
@@ -637,7 +660,7 @@ final class RiverCarver {
             // through the middles of blocks takes the blocks on one side of it, not both or neither)
             boolean inChannel = v7 ? Math.abs(near.n[p] - 0.01f * bm) < hw : d < hw;
             float fill = v7 && natural ? near.fill[p] : 0f;
-            if (v7 && natural && near.fill2[p] > 0f && near.best2[p] != Float.MAX_VALUE) {
+            if (v7 && natural && near.fill2[p] > 0f && near.best2[p] != Float.MAX_VALUE && builds(near.level2[p], scale, sea)) {
                 // on the flood plain another river has filled: that is the ground here
                 float rim2 = near.level2[p] + rimM(near.hw2[p], 0.5f + 0.5f * BANK.at(bx, bz), bm);
                 if (ground < rim2) {
@@ -699,23 +722,18 @@ final class RiverCarver {
                         if (near.slope[p] < 0f) {
                             speed[p] = 0;
                         } else if (bed != null && near.speed[p] > 0f) {
-                            // the reach's mean speed, spread over the section by its depth (a brook one or two
-                            // blocks wide has no section to speak of: the mean)
-                            int unit = Riverbed.unit(bed[p] & 0xff);
-                            float pool = unit == Riverbed.POOL ? 1f : unit == Riverbed.RIFFLE || unit == Riverbed.STEP || unit == Riverbed.CASCADE ? -1f : 0f;
-                            boolean narrow = hw < 1.5f * bm;
-                            speed[p] = RiverHydraulics.code(RiverHydraulics.local(near.speed[p],
-                                    narrow ? 1f : depth / Math.max(0.05f, near.meanDepth[p]), narrow ? 0f : u, pool));
+                            speed[p] = RiverHydraulics.code(speedAt(near, p, bed[p], depth, u, bm));
                         } else {
                             speed[p] = RiverHydraulics.code(2f * strength);   // (older worlds: no bed model)
                         }
                         anyWater = true;
                     } else if (v4 && yw == sea && ground0[p] >= 0f && yOf(toShort(h), scale) < sea) {
-                        // a channel at sea level cut into land by the coast is the sea's: its water
-                        // stands at sea level (still), so no dry trench lies below the sea inland
+                        // a channel at sea level cut into land by the coast: its water stands at sea
+                        // level, so no dry trench lies below the sea inland, and runs on to the coast
                         water[p] = toShort(0f);
                         flow[p] = 0;
                         speed[p] = 0;
+                        if (bed != null) currentAtSeaLevel(near, p, depth, u, bm, bed, flow, speed);
                         anyWater = true;
                     }
                 } else {
@@ -871,7 +889,7 @@ final class RiverCarver {
             // out of the gorge's wall; the stream comes down with the ground instead
             short[] w0 = water.clone();
             for (int p = 0; p < H * W; p++) {
-                if (w0[p] == NO_WATER || (flow[p] & 0xff) == 0) continue;   // (a lake's still water: its basin holds it)
+                if (w0[p] == NO_WATER || (flow[p] & 0xff) == 0 || w0[p] <= 0) continue;   // (a lake's still water: its basin holds it; at sea level the sea does)
                 int y = p / W, x = p % W;
                 float cap = Float.MAX_VALUE;
                 for (int k = 0; k < 4; k++) {
@@ -900,6 +918,61 @@ final class RiverCarver {
         keepIn(elev, water, flow, near, v4 ? ground0 : null, H, W, scale, sea, v7);
         if (ExactPlaces.on() && near != null) leaveBrooks(elev, water, near, lake);
         return new Result(water, flow, bed, speed);
+    }
+
+    /** The speed of the water (m/s) in a column: the reach's mean speed, spread over the section by its depth (a brook one or two blocks wide has no section to speak of: the mean). */
+    private static float speedAt(Near near, int p, byte bed, float depth, float u, float bm) {
+        int unit = Riverbed.unit(bed & 0xff);
+        float pool = unit == Riverbed.POOL ? 1f : unit == Riverbed.RIFFLE || unit == Riverbed.STEP || unit == Riverbed.CASCADE ? -1f : 0f;
+        boolean narrow = near.hw[p] < 1.5f * bm;
+        return RiverHydraulics.local(near.speed[p], narrow ? 1f : depth / Math.max(0.05f, near.meanDepth[p]), narrow ? 0f : u, pool);
+    }
+
+    /**
+     * The current of a river at sea level, where the fall of its water says nothing any more: by the water it carries and its
+     * section there ({@link RiverHydraulics#meanSpeed}). None in an oxbow, whose speed is 0.
+     */
+    private static void currentAtSeaLevel(Near near, int p, float depth, float u, float bm, byte[] bed, short[] flow, byte[] speed) {
+        if (!(near.speed[p] > 0f)) return;
+        float v = speedAt(near, p, bed[p], depth, u, bm);
+        int angle = Math.floorMod(Math.round((float) Math.atan2(near.di[p], near.dj[p]) / (2f * (float) Math.PI) * 256f), 256);
+        // (never 1, which is a bar)
+        flow[p] = (short) ((angle << 8) | Math.max(2, Math.round(255f * Math.min(0.35f, v))));
+        speed[p] = RiverHydraulics.code(v);
+    }
+
+    /**
+     * The heights are stored so that the deep sea fits into the world: under sea level the first block is 7 m, the next 9 m.
+     * The bed of a river there would lie one block under the water whatever the river's depth. It gets the depth it has in
+     * blocks above the sea, but a single one right beside the bank, so that who swims there can wade out. The last step on a
+     * tile's heights, so nothing that reads slopes takes a bed for a cliff.
+     *
+     * @param elev heights (m) of H x W blocks
+     * @param r    the rivers of these blocks and one more all round
+     * @param own  only where this is over 0.5 (the ground of a delta); null: everywhere
+     */
+    static void deepen(float[] elev, int H, int W, Result r, int scale, float[] own) {
+        if (r.bed() == null) return;
+        int sea = yOf((short) 0, scale), last = Integer.MAX_VALUE;
+        float bm = RES / scale, to = 0f, wade = lowestAt(sea - 1, scale);
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                int p = y * W + x, q = (y + 1) * (W + 2) + x + 1;
+                short[] w = r.water();
+                if (!(elev[p] < 0f) || w[q] == NO_WATER || r.bed()[q] == 0 || own != null && !(own[p] > 0.5f)) continue;
+                if (w[q - 1] == NO_WATER || w[q + 1] == NO_WATER || w[q - W - 2] == NO_WATER || w[q + W + 2] == NO_WATER) {
+                    // (a deep channel's bed may lie two blocks down here already)
+                    if (w[q] == 0) elev[p] = Math.max(elev[p], wade);
+                    continue;
+                }
+                int bed = sea + (int) Math.floor(elev[p] / bm);
+                if (yOf(toShort(elev[p]), scale) <= bed) continue;
+                if (bed != last) {
+                    last = bed;
+                    to = highestAtOrBelow(bed, scale);
+                }
+                elev[p] = to;
+            }
     }
 
     /**
