@@ -381,6 +381,16 @@ def keptPlanetCheck = tasks.register('keptPlanetCheck', JavaExec) {
 }
 check.dependsOn keptPlanetCheck
 
+// The upper edge of the falls, on the faces the game's own renderer makes of a river's water (ten seconds; see the class).
+def fallCornersCheck = tasks.register('fallCornersCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a corner of the water at a fall\'s lip stays below it, or the shaders move one that is none.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.surf.FallCornersCheck'
+    maxHeapSize = '400m'
+}
+check.dependsOn fallCornersCheck
+
 // The rapids of a river may not depend on who asked for them first (a few seconds; see the class).
 def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
     group = 'verification'

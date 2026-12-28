@@ -8,6 +8,7 @@
 #include "/include/td/td_photon_water_colour.glsl"
 #include "/include/td/td_photon_waves.glsl"
 #include "/include/td/td_photon_river.glsl"
+#include "/include/td/td_photon_fall.glsl"
 
 TdWaveState td_wave_state;
 bool td_wave_state_ready = false;
@@ -15,6 +16,9 @@ float td_wave_skylight = 1.0;
 float td_wave_air = 0.0;          // bubbles in the water, 0..1
 vec3 td_wave_seen = vec3(0.0);     // the normal the mirrored light sees (0: the surface's own)
 float td_wave_foam_light = 1.0;   // how bright the foam is here
+bool td_wave_falls = false;       // the side of falling water
+float td_fall_film = 1.0;         // how much of what is behind it a gap between its threads hides
+float td_fall_deep = 0.1;         // and how deep that water looks (blocks)
 bool td_wave_applies(vec3 flat_normal, bool flowing_water) {
     return td_waves_on() && !flowing_water && abs(flat_normal.y) > 0.99;
 }
@@ -26,6 +30,7 @@ void td_wave_context(vec3 scene_pos, mat3 tbn, float footprint, float depth_bloc
     td_wave_air = 0.0;
     td_wave_foam_light = 1.0;
     td_wave_seen = vec3(0.0);
+    td_wave_falls = false;
 }
 
 float td_wave_surface_y() {
@@ -235,6 +240,38 @@ vec3 td_river_water_normal(TdRiver river, vec3 flat_normal, float skylight) {
     return n * td_wave_tbn;
 }
 
+// The side of falling river water: a curtain of white threads that comes down as fast as a body falls (td_photon_fall.glsl).
+// at: the place on it (from the camera); side: the way it faces.
+vec3 td_fall_water_normal(TdFall fall, vec3 at, vec3 side) {
+    td_wave_footprint_ensure();
+    float y = float(cameraPositionInt.y) + cameraPositionFract.y + at.y, h = max(fall.lip - y, 0.0), v0 = fall.speed;
+    float late = (sqrt(v0 * v0 + 2.0 * TD_FALL_G * h) - v0) / TD_FALL_G;
+    // clear at the lip, closed but for gaps some way down, all froth where it goes into the pool
+    float cover = mix(0.60, 0.74, smoothstep(0.0, 0.9, h)) + 0.18 * (1.0 - smoothstep(0.0, 0.5, h));
+    cover = mix(cover, 0.97, 1.0 - smoothstep(0.05, 0.55, y - fall.foot));
+    float light, part;
+    vec2 relief;
+    float white = td_fall_white(at.xz, late, cover, td_wave_footprint, light, relief, part);
+    // (it leans out along the current)
+    vec2 flow = td_river_texel((cameraPositionFract.xz + at.xz - 0.5 * side.xz - uRiverBox.xy) / uRiverBox.z).xy;
+    vec3 along = vec3(flow.x, 0.0, flow.y) / max(length(flow), 1e-3);
+    if (dot(along, side) < 0.2) along = side;
+    vec3 n = 0.65 * side + 0.35 * along + vec3(0.0, mix(0.75, 0.30, smoothstep(0.0, 0.7, h)), 0.0);
+    n = normalize(normalize(n) - vec3(relief.x, 0.0, relief.y));
+    td_wave_foam = white * clamp(uWaveCtl.x, 0.0, 1.0);
+    td_wave_foam_light = light;
+    td_wave_air = mix(0.35, 0.9, smoothstep(0.0, 0.8, h));
+    td_wave_roughness = 0.12;
+    td_wave_falls = true;
+#if defined PROGRAM_GBUFFERS_WATER && defined fsh
+    float shut = td_wave_foam < 0.995 ? td_fall_shut(part) : 1.0;   // (nothing shows through whole foam)
+    td_fall_film = mix(0.45, 1.0, shut);
+    td_fall_deep = mix(0.1, 2.0, shut);
+    td_surf_bent = 0.2;   // (what is seen through so thin a film is hardly bent)
+#endif
+    return n * td_wave_tbn;
+}
+
 #if defined PROGRAM_GBUFFERS_WATER && defined fsh
 // The surf mesh: its own shape, the sea's ripples on it, its foam.
 vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
@@ -334,17 +371,50 @@ vec3 get_water_normal(
     float runs = 0.0;
     vec3 run = vec3(0.0);
     vec4 ran = vec4(0.0);
-    if (td_waves_on() && td_wave_has_context && abs(flat_normal.y) > 0.5) {
-        TdRiver river = td_river(td_wave_scene.xz);
-        if (river.on > 0.0) {
-            if (river.mouth < 0.99 && td_wave_applies(flat_normal, flowing_water)) {
-                runs = river.on;
-                river.on = 1.0;
+    if (td_waves_on() && td_wave_has_context) {
+        if (td_fall_found) return td_fall_water_normal(td_fall_here, td_fall_scene, td_fall_side);
+        if (td_fall_level) {
+            td_wave_scene = td_fall_scene;
+            flat_normal = vec3(0.0, 1.0, 0.0);
+            flowing_water = false;
+        }
+        float y = float(cameraPositionInt.y) + cameraPositionFract.y + td_wave_scene.y;
+        if (abs(flat_normal.y) > 0.5) {
+            TdRiver river = td_river(td_wave_scene.xz);
+            if (river.on > 0.0) {
+                TdFall fall = td_fall_of(td_fall_looked && !td_fall_level ? td_fall_own : td_fall_texel(td_wave_scene.xz), y);
+                if (river.mouth < 0.99 && td_wave_applies(flat_normal, flowing_water)) {
+                    runs = river.on;
+                    river.on = 1.0;
+                }
+                // The top of a curtain is the river's water on its way over the lip, not the white water below it, which the map
+                // has in the same block: a smooth tongue that breaks where it bends over, a bright rim.
+                bool brink = fall.on && y > max(fall.foot + 0.6, fall.lip - 0.9) && flat_normal.y > 0.0;
+                if (brink) river.white *= smoothstep(1.0, 1.5, td_fall_from);
+                vec3 n = td_river_water_normal(river, flat_normal, skylight);
+                if (brink) {
+                    // (where the sight goes on below the foot, out beyond the lip, the river's bed has ended before it)
+                    if (td_wave_depth > fall.lip - fall.foot - 0.3) {
+                        float past = td_fall_sheet(td_wave_scene.xz * (1.0 + (fall.foot + 0.3 - y) / min(td_wave_scene.y, -1e-3)), fall.foot + 0.5);
+                        td_fall_lip = max(td_fall_lip, 1.0 - smoothstep(TD_FALL_EDGE - 0.1, TD_FALL_EDGE + 0.2, past));
+                    }
+                    float rim = 1.0 - smoothstep(0.0, 0.6, td_fall_from), light, part;
+                    vec2 relief;
+                    if (td_fall_from < 0.8) {
+                        float white = td_fall_white(td_wave_scene.xz, -td_fall_from / fall.speed, mix(0.04, 0.64, rim), td_wave_footprint, light, relief, part);
+                        white *= clamp(uWaveCtl.x, 0.0, 1.0) * (1.0 - smoothstep(0.4, 0.8, td_fall_from));
+                        if (white > td_wave_foam) td_wave_foam_light = light;
+                        td_wave_foam = max(white, td_wave_foam);
+                    }
+                    td_wave_air = max(0.35 * rim, td_wave_air * smoothstep(1.0, 1.5, td_fall_from));
+                }
+                if (runs <= 0.0) return n;
+                run = td_wave_tbn * n;
+                ran = vec4(td_wave_foam, td_wave_foam_light, td_wave_air, td_wave_roughness);
             }
-            vec3 n = td_river_water_normal(river, flat_normal, skylight);
-            if (runs <= 0.0) return n;
-            run = td_wave_tbn * n;
-            ran = vec4(td_wave_foam, td_wave_foam_light, td_wave_air, td_wave_roughness);
+        } else {
+            TdFall fall = td_fall_at(td_wave_scene.xz - 0.5 * flat_normal.xz, y);
+            if (fall.on) return td_fall_water_normal(fall, td_wave_scene, flat_normal);
         }
     }
     if (!td_wave_applies(flat_normal, flowing_water)) {
@@ -419,6 +489,20 @@ void td_wave_material(inout Material material, inout float alpha) {
         white *= mix(0.82, 0.92, drops);
     }
 #endif
+    if (td_wave_falls) {
+        material.sss_amount *= 0.4;   // (froth lets less light through than Photon's water: it has a shaded side)
+        // Between the threads lies the wet ground behind the fall with a film of water over it, dark; clearer at the lip,
+        // where the river's own water bends over. Not what the game has behind it: there the river's side ends at its bed,
+        // a hard line across every gap.
+        float down = smoothstep(0.35, 0.9, td_wave_air);
+        alpha = td_fall_film + (1.0 - td_fall_film) * foam;
+        material.albedo = (mix(vec3(0.040, 0.070, 0.076), vec3(0.030, 0.034, 0.031), down) * td_fall_film * (1.0 - foam) + white * td_wave_foam_light * foam) / alpha;
+        td_fall_film = alpha;
+        return;
+    }
+    // (over the lip of a fall the river's bed has ended: whole water, as on the first of the way down)
+    material.albedo = mix(material.albedo, vec3(0.026, 0.046, 0.054), td_fall_lip);
+    alpha = mix(alpha, 1.0, 0.85 * td_fall_lip);
     material.albedo = mix(material.albedo, white * td_wave_foam_light, foam);
     alpha = mix(alpha, 1.0, foam);
 }
@@ -441,6 +525,7 @@ void td_wave_reflection_material(inout Material material, inout vec3 normal) {
     }
 #endif
     if (td_wave_roughness < 0.0) return;
+    if (td_wave_falls) material.ssr_multiplier *= 0.0;   // (torn water mirrors nothing whole)
     material.roughness = mix(min(material.roughness, 0.05), 0.6, td_wave_foam);
 #if defined SSR_ROUGHNESS_SUPPORT && defined SPECULAR_MAPPING
     material.ssr_multiplier *= mix(1.0, 0.16, td_wave_foam);
