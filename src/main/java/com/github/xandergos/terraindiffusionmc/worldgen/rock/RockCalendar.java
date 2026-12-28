@@ -20,7 +20,7 @@ final class RockCalendar {
     final int stages;
     /** Age of a stage's base and top; its share of its pile's thickness where the water was neither very shallow nor deep. */
     final double[] from, to, share;
-    /** Whether the stage was one of drought, and whether lava came up in it. */
+    /** Whether the stage was one of drought, and whether lava came up in it (nearly three in ten do). */
     final boolean[] dry, lava;
     /** First bed of each stage, and one more. */
     final int[] firstBed;
@@ -46,7 +46,7 @@ final class RockCalendar {
         dry = new boolean[stages];
         lava = new boolean[stages];
         firstBed = new int[stages + 1];
-        double[] t = new double[stages * 8], s = new double[stages * 8];
+        double[] t = new double[stages * 8], s = new double[stages * 8], rise = new double[stages];
         for (int p = 0; p < PILES; p++) {
             double[] cut = new double[many[p] + 1];
             double sum = 0;
@@ -59,7 +59,8 @@ final class RockCalendar {
                 to[q] = age;
                 share[q] = (from[q] - to[q]) / (worn[p] - ended[p]) * Math.exp(0.45 * d.bell());
                 dry[q] = d.next() < 0.3;
-                lava[q] = d.next() < 0.3;
+                rise[q] = d.next();
+                lava[q] = rise[q] < 0.3;
             }
         }
         double turn = d.next();
@@ -87,6 +88,40 @@ final class RockCalendar {
             harder[b] = (float) d.between(-0.15, 0.15);
             chance[b] = d.next();
         }
+        // Lava in stages that the ground hardly ever cuts leaves a world nearly without volcanic rock. Then one more stage of
+        // those that lie bare has lava, the one whose draw came nearest to it: no other draw changes.
+        double shows = 0;
+        int more = -1;
+        for (int q = 0; q < stages; q++) {
+            double bare = bare(q);
+            if (lava[q]) shows += bare;
+            else if (bare >= LEAST_LAVA && (more < 0 || rise[q] < rise[more])) more = q;
+        }
+        if (shows < LEAST_LAVA && more >= 0) lava[more] = true;
+    }
+
+    /** Part of the land (percent) on which volcanic rock has to be expected at the least. */
+    private static final double LEAST_LAVA = 1.5;
+
+    /**
+     * Part of the land (percent) on which volcanic rock would lie bare from a stage with lava, roughly: the lower beds of the two
+     * younger piles are what the ground cuts most, the oldest pile is nearly everywhere covered or gone. (Fitted on 45 worlds
+     * without a map of plates; 19 stages of 20 show at least 0.3 times as much.)
+     */
+    private double bare(int stage) {
+        int p = 0;
+        while (stage >= first[p + 1]) p++;
+        double pile = 0, under = 0, sum = 0;
+        for (int q = first[p]; q < first[p + 1]; q++) {
+            pile += share[q];
+            if (q < stage) under += share[q];
+        }
+        for (int b = firstBed[stage]; b < firstBed[stage + 1]; b++) {
+            double low = b == firstBed[stage] ? 0 : top[b - 1], at = (under + 0.5 * (low + top[b]) * share[stage]) / pile;
+            double cut = p == 0 ? 1.5 * (1 - RockSource.ramp(0.3, 0.6, at)) : p == 1 ? 20 * (1 - RockSource.ramp(0.4, 0.8, at)) : 30 * (1 - RockSource.ramp(0.35, 0.55, at));
+            sum += cut * (top[b] - low) * share[stage] / pile * (1 - 0.75 * chance[b]);
+        }
+        return sum;
     }
 
     /**
