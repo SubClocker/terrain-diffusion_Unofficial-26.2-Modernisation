@@ -39,7 +39,10 @@ public final class CaveBlocksCheck {
             // (KARST has no streams on beds, PLAIN only flooded caves)
             if (look == PlantedLand.Look.BEDS || look == PlantedLand.Look.TILTED) say(found[6] == 0 && found[9] > 5, look + ": " + found[9] + " dips along beds, " + found[6] + " of them dry");
             System.out.printf("    %.2f ms of processor time a chunk with caves, %.1f at most, %.1f blocks of air and %.1f of water a chunk%n", all.ms / all.chunks, all.worst, all.air * 256.0 / land.size / land.size, all.water * 256.0 / land.size / land.size);
-            if (where) continue;
+            if (where) {
+                edges(look);
+                continue;
+            }
             if (look == PlantedLand.Look.KARST) order(plan, nets, ground, all);
             String[] rules = {"", "water is sealed", "a roof is kept", "what is built is spared", "floors are two blocks thick", "dips hold water", "mouths are led on to the finished ground"};
             for (int k = 1; k < rules.length; k++) {
@@ -72,7 +75,7 @@ public final class CaveBlocksCheck {
         int[] found = all.faults(nets);
         int gates = 0;
         for (CaveNet net : nets) for (Piece p : net.pieces) if (p.kind() == Kind.GATE) gates++;
-        say(found[0] + found[1] + found[2] + found[3] == 0 && found[4] <= 0.02 * found[7], look + ", along the edges between four regions: " + all.say(found) + "; of " + found[7] + " pieces, " + gates + " of them gates, " + found[4] + " are not open");
+        say(found[0] + found[1] + found[2] + found[3] == 0 && found[4] <= 0.02 * found[7] && found[10] == 0, look + ", along the edges between four regions: " + all.say(found) + "; of " + found[7] + " pieces, " + gates + " gates in all; " + found[4] + " pieces are not open, " + found[10] + " of them gates");
     }
 
     private static void say(boolean ok, String what) {
@@ -194,10 +197,10 @@ public final class CaveBlocksCheck {
 
         /**
          * {water with a dry block beside or under it, open blocks under too little ground, open ones at a house, floors of one block,
-         * pieces not open from end to end, mouths and shafts that do not get out, dry dips, pieces, mouths and shafts, dips}
+         * pieces not open from end to end, mouths and shafts that do not get out, dry dips, pieces, mouths and shafts, dips, gates not open}
          */
         int[] faults(CaveNet[] nets) {
-            int[] out = new int[10];
+            int[] out = new int[11];
             // places where the surface may be open
             List<double[]> ways = new ArrayList<>();
             for (CaveNet net : nets) {
@@ -260,7 +263,11 @@ public final class CaveBlocksCheck {
                         double u = p.length() == 0 ? 0 : t / p.length();
                         open = name(p.ax() + u * (p.bx() - p.ax()), p.ay() + u * (p.by() - p.ay()), p.az() + u * (p.bz() - p.az())) != 0;
                     }
-                    if (!open) out[4]++;
+                    if (!open) {
+                        out[4]++;
+                        if (p.kind() == Kind.GATE) out[10]++;
+                        if (where) System.out.println("    closed: region " + r + " " + p);
+                    }
                 }
                 for (Mark m : net.marks) {
                     if (m.end() != End.SINK || band > 0 || ground.built(m.x() - 30, m.z() - 30, m.x() + 30, m.z() + 30)) continue;
