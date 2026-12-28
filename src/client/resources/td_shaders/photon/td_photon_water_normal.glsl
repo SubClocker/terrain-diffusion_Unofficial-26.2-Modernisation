@@ -184,21 +184,24 @@ vec2 td_river_wind(TdSea sea, vec2 flow, float footprint) {
     vec4 span = td_wave_number(4, TD_LAST_HEAVED);
     bool shallow = st.depth_m >= 0.0, whole = span.w < 0.5 || shallow && 0.55 * st.depth_m < 8.1 * sqrt(q.var.x + q.var.y) + 1e-3;
     if (whole) st = td_wave_prepare_sea(sea, td_wave_scene.xz, td_wave_depth, td_wave_skylight);
-    vec2 below = td_wave_longer(st, q, span);
+    vec2 below = td_wave_longer(q, span);
     for (int b = TD_LAST_HEAVED + 1; b < n; b++) {   // (a river's fetch raises no longer ones)
         span = td_wave_number(4, b);
         if (span.w < 0.5) continue;
         float lod = td_wave_lod(span, f);
         if (lod >= 4.0) break;                       // (the ones after it are shorter still)
         TdBand k = td_wave_band(b);
-        if (!whole) {
-            vec2 up = td_wave_longer(st, q, span);
+        vec3 e = vec3(0.0);
+        if (whole) {
+            e = st.energy[b];
+        } else {
+            vec2 up = td_wave_longer(q, span);
             float ks = shallow ? td_wave_shoal(k.cell.z, st.depth_m) : 1.0;
-            st.energy[b] = td_wave_energy(st, q, k, b, up, below) * (ks * ks);
-            st.energy[b] *= st.scale * st.scale;
+            e = td_wave_energy(q, k, b, up, below) * (ks * ks);
+            e *= st.scale * st.scale;
             below = up;
         }
-        float sd = td_wave_sd(st, b, mpb);
+        float sd = td_wave_sd_of(e, st.norm_ws, st.norm_sw, mpb);
         if (sd <= 0.0) continue;
         // the band's waves spread some 50 degrees to either side of the wind
         float along = k.cell.z * mpb / td_wave_omega(k.cell.z), left = 0.0;
@@ -209,7 +212,7 @@ vec2 td_river_wind(TdSea sea, vec2 flow, float footprint) {
             float a = min(1.0 / sqrt(max(s * (s + 2.0 * r), 0.2)), 2.2) * smoothstep(-0.249, -0.20, r);
             left += a * a / 3.0;
         }
-        float steep = sd * k.cell.w * mpb, turn = td_wave_turned(st, b);
+        float steep = sd * k.cell.w * mpb, turn = td_wave_turned_of(st.turn, e);
         grad += steep * sqrt(left) * norm * (w1 * td_wave_sample(b, k, p1, lod, turn).zw + w2 * td_wave_sample(b, k, p2, lod, turn).zw);
     }
     return grad;
