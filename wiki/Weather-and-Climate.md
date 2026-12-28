@@ -448,6 +448,8 @@ Snow deepens through a storm, settles over the following days, and melts from th
 - It does not lie where a lamp gives light level 10 or more, on ice, or on rock too steep for snow (from about 39°, over at least six blocks). The drop past a wall or the eaves does not count: a terrace is white up to its wall, a roof of turf up to its edge.
 - What you build in winter starts without snow and gets only what falls from then on, up to the depth of the land around it. The count starts anew each autumn, so last winter's house is as white as an old one.
 - A path you shovel stays lower than the snow beside it and only fills with new snow. Snow you pile up goes when the snow around it is gone.
+- Snow layers you lay on the leaves or branches of a tree go with the thaw too: they cannot be told from the tree's own. Powder snow and whole blocks of snow stay.
+- Snow you build a roof over stays there until you clear it.
 - A dent no deeper than a third of the snow is blown full at the next snowfall, so ground you cleared of its first thin snow does not show later.
 - Build a house in deep snow and the snow at its walls goes down to one layer, bit by bit as the weather goes on.
 - Grass lives on under deep snow.
