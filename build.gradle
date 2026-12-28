@@ -442,6 +442,16 @@ def singleBlocksCheck = tasks.register('singleBlocksCheck', JavaExec) {
 }
 check.dependsOn singleBlocksCheck
 
+// The beds of layered rock that are moved to meet the walls of the ground (a second; see the class).
+def bedLevelCheck = tasks.register('bedLevelCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when moved beds tear, differ between two cells, or move where they should lie still.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.worldgen.BedLevelCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn bedLevelCheck
+
 // The planet's map kept in a world's folder: what its key and its file must know (a second or two; see the class).
 def keptPlanetCheck = tasks.register('keptPlanetCheck', JavaExec) {
     group = 'verification'

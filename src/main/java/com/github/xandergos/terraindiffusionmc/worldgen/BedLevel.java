@@ -42,8 +42,13 @@ public final class BedLevel {
 
     public static final int CELL = 256, STEP = 64, WINDOW = 40, SIDE = CELL / STEP + 1;
     /** Step of heights and shifts (m), the furthest shift, and the most by which neighbours differ (1.5 degrees over {@value #STEP} pixels of 30 m). */
-    public static final int RISE = 10, MOST = 250, BEND = 50;
+    public static final int RISE = 10, MOST = 200, BEND = 50;
     private static final int M = MOST / RISE, V = 2 * M + 1, B = BEND / RISE;
+    /**
+     * The furthest shift on the edge of a cell, in steps: each edge is chosen without its opposite, which is {@code SIDE - 1}
+     * nodes away, and however the two turn out, the nodes between them must be able to go from one to the other.
+     */
+    private static final int EDGE = (SIDE - 1) * B / 2;
     /** Slopes (rise over run) from which ground begins to count as a wall, and counts fully. */
     private static final double GENTLE = 1.0, STEEP = 1.4;
     /** Share of a window that is wall from which its walls begin to have a say, and have it fully. */
@@ -136,7 +141,7 @@ public final class BedLevel {
         int n = SIDE, e = n - 1;
         int[] at = new int[n * n];
         for (int a = 0; a < n; a += e) {
-            for (int b = 0; b < n; b += e) at[a * n + b] = best(gain[a * n + b]);
+            for (int b = 0; b < n; b += e) at[a * n + b] = best(gain[a * n + b], EDGE);
         }
         for (int a = 0; a < n; a += e) line(gain, at, a * n, 1, null);
         for (int b = 0; b < n; b += e) line(gain, at, b, n, null);
@@ -157,10 +162,10 @@ public final class BedLevel {
         return at;
     }
 
-    /** The shift that gains most; of two alike the smaller one. */
-    private static int best(float[] gain) {
+    /** The shift of at most {@code far} steps that gains most; of two alike the smaller one. */
+    private static int best(float[] gain, int far) {
         int k = M;
-        for (int d = 1; d <= M; d++) {
+        for (int d = 1; d <= Math.min(M, far); d++) {
             if (gain[M - d] > gain[k]) k = M - d;
             if (gain[M + d] > gain[k]) k = M + d;
         }
@@ -175,7 +180,7 @@ public final class BedLevel {
         for (float[] s : sum) Arrays.fill(s, Float.NEGATIVE_INFINITY);
         sum[0][at[from]] = 0f;
         for (int k = 1; k <= e; k++) {
-            int q = from + k * by, low = 0, high = V - 1;
+            int q = from + k * by, low = sides == null ? M - EDGE : 0, high = sides == null ? M + EDGE : V - 1;
             if (k == e) low = high = at[q];
             else if (sides != null) {
                 low = Math.max(low, Math.max(sides[q - SIDE], sides[q + SIDE]) - B);
