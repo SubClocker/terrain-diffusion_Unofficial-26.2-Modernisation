@@ -12,6 +12,7 @@ import java.util.TreeMap;
 import java.util.function.IntToDoubleFunction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FenceBlock;
@@ -172,9 +173,9 @@ public final class RoadPitsCheck {
     private double height(int i) {
         int x = x0 + i % W, z = z0 + i / W, y = land[i];
         // up through the ground a road has been raised by, not into the crown of a tree
-        while (y < land[i] + 40 && !empty(x, y, z)) y++;
+        for (; y < land[i] + 40 && !empty(x, y, z); y++) if (!Layout.walk(kind[i]) && g.get(x, y, z).is(BlockTags.LOGS)) return Double.POSITIVE_INFINITY;   // (a trunk)
         if (Layout.walk(kind[i])) for (int v = y + 1; v < y + 12; v++) if (!empty(x, v, z)) y = v + 1;   // (a deck)
-        for (int v = y; v > land[i] - 8; v--) {
+        for (int v = y; v > land[i] - 40; v--) {   // (a road can lie in a deep cutting)
             BlockState s = g.get(x, v, z);
             if (!s.getFluidState().isEmpty()) {
                 water[i] = true;
