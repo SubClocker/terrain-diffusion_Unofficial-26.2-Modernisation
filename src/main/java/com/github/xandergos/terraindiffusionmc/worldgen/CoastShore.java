@@ -93,6 +93,7 @@ public final class CoastShore {
     public static BlockState block(int word, int x, int y, int z, int top) {
         int zone = CoastStep.zone(word);
         if (zone == CoastStep.NONE) return null;
+        if (ReefGround.isReef(zone)) return ReefGround.block(word, x, y, z, top);
         int d = top - y;
         if (d < 0 || d > 6) return null;
         boolean volc = (word & CoastStep.BIT_VOLCANIC) != 0;

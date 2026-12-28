@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen.flora;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.CoastStep;
 import com.github.xandergos.terraindiffusionmc.pipeline.FloraGrid;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
@@ -46,6 +47,8 @@ final class FloraFields {
     /** Topographic wetness index ln(a / tan&beta;) and ln(heat load / heat load of level ground) (see {@link TopoIndex}). */
     final float[] twi, heat;
     final TDBiome[] biome;
+    /** On the islets of an atoll how thick trees and shrubs may stand, 1 (none) to 100; 0 elsewhere. Null where no islet lies. */
+    byte[] islet;
     /**
      * Vegetation zone of the column ({@link FloraZones}), the other zone met within {@link #ZR} blocks (the same
      * zone where there is none) and that zone's share (0 well inside the column's own zone, up to one half at the
@@ -132,6 +135,10 @@ final class FloraFields {
         System.arraycopy(q.twi, src, twi, dst, P);
         System.arraycopy(q.heat, src, heat, dst, P);
         System.arraycopy(q.biome, src, biome, dst, P);
+        if (q.islet != null) {
+            if (islet == null) islet = new byte[biome.length];
+            System.arraycopy(q.islet, src, islet, dst, P);
+        }
         System.arraycopy(q.zoneA, src, zoneA, dst, P);
         System.arraycopy(q.zoneB, src, zoneB, dst, P);
         System.arraycopy(q.zoneMix, src, zoneMix, dst, P);
@@ -345,6 +352,12 @@ final class FloraFields {
                 elev[k] = eCol;
                 tpiS[k] = tpi;
                 coast[k] = sea;
+                int shore = d.shore == null ? 0 : d.shore[lz * d.width + lx];
+                if (CoastStep.zone(shore) == CoastStep.ISLET) {
+                    if (islet == null) islet = new byte[N * N];
+                    // the beach stays bare, 40 m from the shore they stand as thick as they can
+                    islet[k] = (byte) (1 + Math.round(99 * clamp((CoastStep.distBlocks(shore) * mpb - 10f) / 30f, 0f, 1f)));
+                }
                 rockP[k] = smooth(0.8f, 1.1f, sl);
                 expo[k] = clamp(tpi / R, 0f, 1f) * clamp(sea * 4f + (eCol > 1500f ? 0.5f : 0f), 0f, 1f);
                 TDBiome b = d.biomeIds != null ? TDBiome.byId(d.biomeIds[lz][lx]) : null;

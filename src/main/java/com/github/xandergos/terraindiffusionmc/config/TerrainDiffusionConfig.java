@@ -193,6 +193,11 @@ public final class TerrainDiffusionConfig {
         return readBoolean("worldgen.peat_bogs", true);
     }
 
+    /** Whether new worlds with plates have atolls ({@code pipeline.Reefs}). */
+    public static boolean reefs() {
+        return readBoolean("worldgen.reefs", true);
+    }
+
     /** Whether the shallow sea of new worlds is as deep as it really is ({@code world.SeaDepth}); false flattens all of it. */
     public static boolean trueSeaDepth() {
         return readBoolean("worldgen.true_sea_depth", true);

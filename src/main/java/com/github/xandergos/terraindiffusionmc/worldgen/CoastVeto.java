@@ -54,9 +54,11 @@ public final class CoastVeto {
         if (!WorldCoast.beaches() || CoastDecorator.OWN.get() || !SeaLevelShift.isOurs(generator)) return false;
         int word = CoastShore.wordAt(origin.getX(), origin.getZ());
         int zone = CoastStep.zone(word);
-        if (zone < CoastStep.FORESHORE) return false;
+        if (zone < CoastStep.FORESHORE || ReefGround.isReef(zone)) return false;
         int kind = kind(feature);
         if (kind == 0) return false;
+        // on the islets of an atoll the plants of the climate stand, where the world chooses them by species
+        if (zone == CoastStep.ISLET) return !com.github.xandergos.terraindiffusionmc.world.WorldFlora.enabled();
         if (origin.getY() < CoastShore.topAt(origin.getX(), origin.getZ()) - 3) return false;   // underground
         boolean shingle = zone >= CoastStep.SHINGLE_FACE;
         if (kind == 2) {   // trees: none up to the grey dune, thinned in the scrub (the woodland edge)

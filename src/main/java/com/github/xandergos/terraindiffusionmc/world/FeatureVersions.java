@@ -39,6 +39,7 @@ public final class FeatureVersions {
         changed |= WorldBrooks.set(s.getFeatureVersion(WorldBrooks.KEY, WorldBrooks.SWINGING));
         changed |= WorldDeltas.set(s.getFeatureVersion(WorldDeltas.KEY, WorldDeltas.BY_MOUTH));
         changed |= WorldSeaDepth.set(s.getFeatureVersion(WorldSeaDepth.KEY, WorldSeaDepth.ROOT));
+        changed |= WorldReefs.set(s.getFeatureVersion(WorldReefs.KEY, WorldReefs.NONE));
         WorldPatches.set(s.getFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED));
         WorldCastles.set(s.getFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED));
         // worlds made before the setting too: what is not built yet follows it
@@ -58,6 +59,7 @@ public final class FeatureVersions {
         WorldBrooks.set(WorldBrooks.CURRENT);
         WorldDeltas.set(WorldDeltas.forNewWorld());
         WorldSeaDepth.set(WorldSeaDepth.forNewWorld());
+        WorldReefs.set(WorldReefs.forNewWorld());
         WorldPatches.set(WorldPatches.CURRENT);
         WorldCastles.set(WorldCastles.CURRENT);
         WorldStructures.set(WorldStructures.pendingOrDefault());
@@ -74,6 +76,7 @@ public final class FeatureVersions {
         WorldBrooks.set(WorldBrooks.SWINGING);
         WorldDeltas.set(WorldDeltas.BY_MOUTH);
         WorldSeaDepth.set(WorldSeaDepth.ROOT);
+        WorldReefs.set(WorldReefs.NONE);
         WorldPatches.set(WorldPatches.SCATTERED);
         WorldCastles.set(WorldCastles.POINTED);
         WorldStructures.set(WorldStructures.DEFAULT);
@@ -90,6 +93,7 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldBrooks.KEY, WorldBrooks.CURRENT);
         s.setFeatureVersion(WorldDeltas.KEY, WorldDeltas.version());
         s.setFeatureVersion(WorldSeaDepth.KEY, WorldSeaDepth.version());
+        s.setFeatureVersion(WorldReefs.KEY, WorldReefs.version());
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.CURRENT);
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.CURRENT);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.pendingOrDefault());
@@ -106,6 +110,7 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldBrooks.KEY, WorldBrooks.SWINGING);
         s.setFeatureVersion(WorldDeltas.KEY, WorldDeltas.BY_MOUTH);
         s.setFeatureVersion(WorldSeaDepth.KEY, WorldSeaDepth.ROOT);
+        s.setFeatureVersion(WorldReefs.KEY, WorldReefs.NONE);
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED);
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT);

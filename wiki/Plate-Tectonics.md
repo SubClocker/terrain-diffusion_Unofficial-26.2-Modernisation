@@ -216,6 +216,47 @@ The tracks are also the aseismic ridges that make flat slabs where they reach a 
 **Island arcs** on oceanic upper plates: a ridge above the slab with volcanoes on it, placed as arc volcanoes are on
 land (next section), volumes lognormal round 350 km3, so many stand above the sea as islands.
 
+### Atolls
+
+New worlds with plates have real atolls: a ring of coral with sandy islets on it, a lagoon in the middle and deep water all round.
+You can turn them off when you create the world (Atolls, on by default). Worlds made before keep their banks under water, and their
+ground does not change.
+
+**Where they stand.** Reefs follow a rule, not a simulation: chosen after two growth models had failed their tests, with six chosen numbers.
+It gave the right kind of reef for 7 of 8 real islands; the islands' age alone would do as well. The rule weighs how fast
+a volcano sinks against how fast a reef can grow in water that warm, and the sea stands high for only a tenth of the time. A volcano that sinks
+slowly in warm water keeps its reef and gets a ring; one that sinks too fast drowns and stays a bank under water. Five planets we counted had 208 atolls together, and one of the five had none. The rule also says when a reef begins late, but that part has not
+been tested. Reefs round islands that still stand above the water (fringing and barrier reefs) are not made yet.
+
+**What they look like.** The width of the rim, the depth of the lagoon and the slopes come from a growth model along one section of the
+reef; the size of the ring, the warmth, the sinking, the waves and the tide come from the planet. One number of the growth model is fitted to
+the rim of Rangiroa. The outline of the ring and the lengths of its islets are drawn by the seed, with the spread measured on 8 real atolls.
+How many deep passes stay open follows the tide.
+
+**Set by hand, without a source:** the height of the islets, their distance from the edge, the heads in the lagoon, the grooves on the
+front, and where a pass lies. Which coral stands where (robust kinds and dead rock where the waves break, branching kinds behind, sand and
+rubble with scattered heads on the flat) is general knowledge. That an islet stands at least one whole block above the water at every scale
+is a choice for the game: at scale 8 its true 3 m would vanish.
+
+**Compared with real atolls:**
+
+| | Ours | Real | |
+|---|---|---|---|
+| Width of the rim, six atolls | 550-900 m | 300-1,100 m | fits |
+| Lagoon of Rangiroa, made by our model | 56.5 m deep | 35-55 m | **misses** by 1.5 m |
+| Lagoon of Bikini | 46.6 m | 50-70 m | **misses** by 3.4 m |
+| Lagoon of Takapoto | 34.7 m | 30-55 m | fits |
+| Lagoon of our own test atoll | 44.5 m | 5-43 m | **misses** by 1.5 m |
+| Deep passes of Tetiaroa, Puka Puka, Tikehau and Hao | 0, 0, 1, 2 | 0, 0, 1, 1 | fits |
+| Ten measures of the outline and the islets, against 8 atolls that were not used for drawing | 9 of 10 inside their range | | |
+
+The limits for the rims and the lagoons come from the summaries of a web search; nobody has opened the pages behind them. They were set before
+the first run and have not been moved. The ten measures were also taken for 24 other seeds: 15 had at most one outside the range, and 4 had three or four.
+
+**Known limits.** The windward side and the lee side of a ring come out alike. The rings are long and crooked because real ones are, but the volcano
+below ours is a round cone. About three times as many volcanoes drown as get a ring. That may be too many, since each is pressed down by its neighbours, also by
+those that stood there long before it. We have found no measured chain yet to compare this with.
+
 ### Arc volcanoes
 
 Volcanoes of a volcanic arc are not evenly spaced: neighbours are 50-70 km apart on average with a wide spread, in

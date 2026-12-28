@@ -603,6 +603,45 @@ final class PlanetSeaFloor implements java.io.Serializable {
     static final double REEF_T = 20.5;
     private final List<Double> swellE0 = new ArrayList<>();
 
+    /** One hotspot volcano as the reef rule needs it: millions of years, metres, km; {@code pressed}: how far its neighbours' weight has pressed it down. */
+    record Life(int chain, double lat, double lon, double age, double plateAtBirth, double radius, double height, double swell, double pressed, double birth) {
+    }
+
+    /** The lives of {@link #volcanoes}, null for an arc's: what they were made with, worked out again from what is kept. */
+    Life[] lives() {
+        Life[] out = new Life[volcanoes.size()];
+        double[][] at = new double[out.length][];
+        double[] w0 = new double[out.length], l = new double[out.length];
+        for (int i = 0; i < out.length; i++) {
+            double[] v = volcanoes.get(i);
+            if ((int) v[0] == V_ARC) continue;
+            double la = Math.toRadians(v[1]), lo = Math.toRadians(v[2]);
+            at[i] = new double[]{Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)};
+            double te = elasticThickness(Math.max(1, ageG[PlanetTectonics.cellOf(at[i])] - v[7]));
+            l[i] = flexAxi(te);
+            w0[i] = (RHO_V - RHO_W) * GRAV * v[8] * 1e9 * (l[i] * 1000) * (l[i] * 1000) / (8 * rigidity(te));
+        }
+        for (int i = 0; i < out.length; i++) {
+            if (at[i] == null) continue;
+            double[] v = volcanoes.get(i);
+            int cell = PlanetTectonics.cellOf(at[i]);
+            double[] c = PlanetMap.unitOf(cell % GW * G, GR0 + cell / GW * G);
+            double sum = 0;
+            for (int k = 0; k < out.length; k++) {
+                if (at[k] == null) continue;
+                double d = R_KM * Math.acos(Math.max(-1, Math.min(1, at[k][0] * c[0] + at[k][1] * c[1] + at[k][2] * c[2])));
+                double r = volcanoes.get(k)[3];
+                if (d <= 6 * l[k]) sum += w0[k] * keiN(Math.sqrt(d * d + .25 * r * r) / l[k]);
+            }
+            double plate = Math.max(1, ageG[cell] - v[7]), swell = swellE0.get((int) v[6]), own = w0[i] * keiN(.5 * v[3] / l[i]);
+            out[i] = new Life((int) v[6], v[1], v[2], v[7], plate, v[3], v[10], swell, Math.max(0, sum - own), swell - depthOfAge(plate) - own + v[10]);
+        }
+        return out;
+    }
+
+    /** In worlds with {@link Reefs}: how far (m) under the sea the summit lies that carries a ring, NaN for every other volcano; else null. */
+    transient volatile float[] ringed;
+
     private static double swellAt(float[] s, double[] c) {
         return s[PlanetTectonics.cellOf(c)];
     }
@@ -947,6 +986,7 @@ final class PlanetSeaFloor implements java.io.Serializable {
         for (int i = 1; i < 4; i++) if (cw[i] > cw[best]) best = i;
         int[] list = bucket[ck[best]];
         if (list == null) return 0;
+        float[] deep = ringed;
         double add = 0;
         for (int i : list) {
             double dot = x[0] * vx[i] + x[1] * vy[i] + x[2] * vz[i];
@@ -954,7 +994,8 @@ final class PlanetSeaFloor implements java.io.Serializable {
             if (dk >= vr[i]) continue;
             double xr = dk / vr[i];
             double zz = z + vh[i] * shape(xr);
-            if (vkind[i] == V_GUYOT) zz = Math.min(zz, vcap[i]);
+            if (deep != null && !Float.isNaN(deep[i])) zz = Math.min(zz, -deep[i]);
+            else if (vkind[i] == V_GUYOT) zz = Math.min(zz, vcap[i]);
             else if (vkind[i] == V_ATOLL && dk < vtop[i]) zz = dk > 0.75 * vtop[i] || vtop[i] < 2.5 ? 2 : -35;   // reef rim, lagoon
             add = Math.max(add, zz - z);
         }

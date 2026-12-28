@@ -176,6 +176,7 @@ public final class WorldScaleManager {
         RiverWater.setActive(false);
         WorldDeltas.set(WorldDeltas.ALL);
         WorldSeaDepth.set(WorldSeaDepth.TRUE_SHALLOWS);
+        WorldReefs.set(WorldReefs.ATOLLS);
         KeptMouths.close();
         // the explorer, used with no world open, shows the original continents
         ContinentSize.set(ContinentSize.DEFAULT);

@@ -70,6 +70,10 @@ public final class WorldSwitchCheck {
         setting("older_brooks", () -> WorldBrooks.set(WorldBrooks.SWINGING));
         setting("older_mouths", () -> WorldDeltas.set(WorldDeltas.BY_MOUTH));
         setting("older_sea_floor", () -> WorldSeaDepth.set(WorldSeaDepth.ROOT));
+        add("planet_no_atolls", SEED, ContinentSize.SUPERCONTINENT, true, 8, Map.of(), () -> {
+            WorldTectonics.set(WorldTectonics.PLATES);
+            WorldReefs.set(WorldReefs.NONE);
+        });
         setting("biomes_off", () -> AzonalBiomeToggles.setDisabled(AzonalBiomeToggles.TOGGLEABLE));
         option("coastline_evolution", "true");
         option("river_meanders", TerrainDiffusionConfig.riverMeanders() ? "false" : "true");
@@ -93,6 +97,7 @@ public final class WorldSwitchCheck {
             WorldBrooks.set(WorldBrooks.SWINGING);
             WorldDeltas.set(WorldDeltas.BY_MOUTH);
             WorldSeaDepth.set(WorldSeaDepth.ROOT);
+            WorldReefs.set(WorldReefs.NONE);
         });
     }
 
