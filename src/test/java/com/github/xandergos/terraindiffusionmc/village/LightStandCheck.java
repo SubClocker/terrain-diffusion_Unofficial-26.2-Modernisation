@@ -69,6 +69,12 @@ public class LightStandCheck {
     }
 
     /** What the chunks have built, on ground that is stone, water and air. */
+    static void delete(java.nio.file.Path dir) throws java.io.IOException {
+        try (var l = java.nio.file.Files.walk(dir)) {
+            for (java.nio.file.Path p : l.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.delete(p);
+        }
+    }
+
     static final class Built implements BlockSink {
         final Map<Long, BlockState> put = new HashMap<>();
         private final IntBinaryOperator height;

@@ -307,6 +307,7 @@ public final class IndoorClimate {
         if (!applies(level)) return Float.NaN;
         ThermalProps props = InsulationTable.props();
         BlockPos eye = BlockPos.containing(x, eyeY, z);
+        if (!Loaded.at(level, eye)) return Float.NaN;
         BlockPos at = props.passable(Block.getId(level.getBlockState(eye))) ? eye : eye.below();
         Reading r = readingAt(level, at, false);
         return r != null ? r.draught() : Float.NaN;
@@ -337,6 +338,7 @@ public final class IndoorClimate {
         if (!(p.level() instanceof ServerLevel level) || !applies(level)) return null;
         ThermalProps props = InsulationTable.props();
         BlockPos feet = p.blockPosition();
+        if (!Loaded.at(level, feet)) return null;
         if (props.passable(Block.getId(level.getBlockState(feet)))) return readingAt(level, feet, true);
         BlockPos eye = BlockPos.containing(p.getX(), p.getEyeY(), p.getZ());
         if (props.passable(Block.getId(level.getBlockState(eye)))) return readingAt(level, eye, true);
@@ -344,7 +346,7 @@ public final class IndoorClimate {
         RoomScanner.Outdoors why = RoomScanner.Outdoors.NOT_PASSABLE;
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
             BlockPos n = feet.relative(d);
-            if (!props.passable(Block.getId(level.getBlockState(n)))) continue;
+            if (!Loaded.at(level, n) || !props.passable(Block.getId(level.getBlockState(n)))) continue;
             Reading r = readingAt(level, n, true);
             if (r != null) return r;
             if (lastOutdoors != null) why = lastOutdoors;

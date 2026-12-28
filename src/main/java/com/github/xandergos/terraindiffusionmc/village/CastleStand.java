@@ -64,6 +64,7 @@ final class CastleStand extends LoneStand {
     static int window(Castles.Site s) { return Math.max(s.radius() + ROUND, Math.max(Math.abs(s.road().x() - s.x()), Math.abs(s.road().z() - s.z())) + 48); }
 
     private static CastleStand plan(Castles.Site s) {
+        java.nio.file.Path maps = TownMap.folder();
         int r = window(s);
         Terrain t = Terrain.box(s.x() - r, s.z() - r, 2 * r, 2 * r);
         boolean[] road = roads(t);
@@ -87,6 +88,7 @@ final class CastleStand extends LoneStand {
             else m.way(t, road, o.x(), o.y(), o.z(), d.getStepX(), d.getStepZ(), c.town().x(), c.town().s().z(), how, kind, pal, c.seed());
         }
         m.mark(plan.sites, 8);   // (no cover for anybody before the walls)
+        TownMap.note("a castle", plan::map, maps);
         return m;
     }
 

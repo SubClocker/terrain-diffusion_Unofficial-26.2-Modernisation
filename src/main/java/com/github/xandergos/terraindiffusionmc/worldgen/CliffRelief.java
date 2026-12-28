@@ -7,6 +7,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -282,9 +283,19 @@ public final class CliffRelief {
         return shifted;
     }
 
+    /**
+     * What to add to a place for its slot in a cache. In the last 512 blocks before the seam of a planet and near its poles two places are asked
+     * in turn for every single row, one a whole or half a circumference west of the other. Those lengths are multiples of every cache's width,
+     * so both had the same slot and threw each other out each time. There, and nowhere else, the western one gets a slot of its own.
+     */
+    static int twin(int x, int z, int away) {
+        if (x >= 0 || !WorldPlanet.active()) return 0;
+        return x < 16 - WorldPlanet.periodBlocks() / 2 || WorldPlanet.poleBlocks() - Math.abs(z) < LocalTerrainProvider.POLE_BAND + 16 ? away : 0;
+    }
+
     private static ColumnState column(int x, int z, int surface) {
         long stamp = LocalTerrainProvider.cacheStamp();
-        int slot = ((x & 63) << 6) | (z & 63);
+        int t = twin(x, z, 32), slot = ((x + t & 63) << 6) | (z + t & 63);
         ColumnState c = COLUMNS.get()[slot];
         if (c.x == x && c.z == z && c.stamp == stamp && c.surface == surface) return c;
         c.x = x;
@@ -520,7 +531,8 @@ public final class CliffRelief {
 
     private static float node(int gx, int gz, ColumnState c, int y) {
         long stamp = LocalTerrainProvider.cacheStamp();
-        Node n = NODES.get()[((gx & 15) << 4) | (gz & 15)];
+        int t = twin(gx * GRID, gz * GRID, 8);
+        Node n = NODES.get()[((gx + t & 15) << 4) | (gz + t & 15)];
         if (n.x != gx || n.z != gz || n.stamp != stamp || n.hard == null
                 || y < n.lo || y >= n.lo + n.hard.length) {
             int lo = c.lo, hi = c.hi;

@@ -145,7 +145,7 @@ public final class SettlementIndex {
     }
 
     /** A region being made, and whether it is made ahead of time ({@link LocalTerrainProvider.Behind}). */
-    private record Making(CompletableFuture<Region> region, boolean early) {
+    private record Making(Shared<Region> region, boolean early) {
     }
 
     /** Regions being made: who comes second waits for the first. */
@@ -351,7 +351,7 @@ public final class SettlementIndex {
     /** Whether something was left out of what this thread was told since the last call, because it may not wait. */
     public static boolean missed() {
         boolean[] m = MISSED.get();
-        boolean r = m[0];
+        boolean r = m[0] | LocalTerrainProvider.refused();
         m[0] = false;
         return r;
     }
@@ -377,13 +377,13 @@ public final class SettlementIndex {
         }
         // making a region asks for no other one, so nobody can wait here for somebody who waits for him
         Key mk = new Key(h, k);
-        Making mine = new Making(new CompletableFuture<>(), LocalTerrainProvider.Behind.isCurrent()), other = MAKING.putIfAbsent(mk, mine);
+        Making mine = new Making(new Shared<>(), LocalTerrainProvider.Behind.isCurrent()), other = MAKING.putIfAbsent(mk, mine);
         if (other != null) {
             if (other.early) LocalTerrainProvider.Behind.hurry();
             r = other.region.join();
-            // (work ahead of time ends when the world is closed; who still needs the region, for a chunk that is finished and
-            // saved, makes it himself then)
-            if (r == null && other.early && h.still()) return region(cx, cz, true);
+            // (work ahead of time, and what a chunk needs that is not begun, ends when the world is closed; who still needs the
+            // region, for a chunk that is finished and saved, makes it himself then)
+            if (r == null && (other.early || other.region.again()) && h.still()) return region(cx, cz, true);
             if (r == null) MISSED.get()[0] = true;
             return r;
         }
@@ -400,12 +400,14 @@ public final class SettlementIndex {
         } catch (java.util.concurrent.CancellationException e) {
             MISSED.get()[0] = true;   // the world was closed
         } catch (Exception e) {
-            if (!warned) LoggerFactory.getLogger(SettlementIndex.class).warn("No settlements in region {}, {}", rx, rz, e);
-            warned = true;
+            if (!warned && !LocalTerrainProvider.letGo()) {
+                LoggerFactory.getLogger(SettlementIndex.class).warn("No settlements in region {}, {}", rx, rz, e);
+                warned = true;
+            }
             MISSED.get()[0] = true;
         } finally {
             MAKING.remove(mk, mine);
-            mine.region.complete(r);
+            mine.region.done(r, r == null);
         }
         return r;
     }
@@ -926,7 +928,13 @@ public final class SettlementIndex {
 
     private static Cand search(int cx, int cz, Region r, int at, Home h) {
         Cand s, c = r.cands[at];
+        boolean before = missed();
         SiteSearch.Area area = area(cx, cz, c);
+        if (missed()) {   // a neighbour is not known, and it would stand on his land: not decided, asked again the next time
+            MISSED.get()[0] = true;
+            return NONE;
+        }
+        if (before) MISSED.get()[0] = true;
         double[] q = range(cx, cz, c);   // (near() looks for it nowhere else)
         area.line(q[0], 0, -1, 0, 0);
         area.line(0, q[1], 0, -1, 0);

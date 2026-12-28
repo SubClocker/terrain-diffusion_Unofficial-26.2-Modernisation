@@ -371,6 +371,16 @@ def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
 }
 check.dependsOn finishedRiversCheck
 
+// The maps of settlements: every kind of building has a use and a name, and no damaged file is taken for a map (a few seconds; see the class).
+def townMapCheck = tasks.register('townMapCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a building has no use, name or symbol on the map of a settlement, or a kept map comes back wrong.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.TownMapCheck'
+    maxHeapSize = '330m'
+}
+check.dependsOn townMapCheck
+
 // Nothing worked out for one world may be there in the next one of the same game (a few seconds; see the class).
 def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
     group = 'verification'
@@ -401,6 +411,16 @@ def fallCornersCheck = tasks.register('fallCornersCheck', JavaExec) {
 }
 check.dependsOn fallCornersCheck
 
+// A player waits for his land as long as somebody makes it, and only then does the game wait instead (a second or two; see the class).
+def playerWaitsCheck = tasks.register('playerWaitsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a player gives up waiting for land that is being made, or waits for land that nobody makes.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.PlayerWaitsCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn playerWaitsCheck
+
 // The rapids of a river may not depend on who asked for them first (a few seconds; see the class).
 def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
     group = 'verification'
@@ -410,6 +430,21 @@ def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
     maxHeapSize = '256m'
 }
 check.dependsOn rapidsCheck
+
+// Every option has its place on a page of the settings screen and its texts, and wiki/All-Settings.md, which is written from them (--args=wiki), says
+// the same (some 4 s of one core, and only when a source, a text or that page has changed).
+def configOptionsCheck = tasks.register('configOptionsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when an option is missing on the pages of the settings screen, has no text, or the wiki\'s page of all settings is out of date.'
+    def done = layout.buildDirectory.file('configOptionsCheck.txt')
+    inputs.files(files('src/main/java', 'src/client/java', 'src/main/resources', 'wiki/All-Settings.md'))
+    outputs.file(done)
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.ConfigOptionsCheck'
+    maxHeapSize = '256m'
+    doLast { done.get().asFile.text = 'passed\n' }
+}
+check.dependsOn configOptionsCheck
 
 // A small village with its fields, drawn chunk by chunk on made-up ground: no drawing may look beyond its chunk or break off, no herd get out, every door have a way to it.
 // At the end no seedling may come up by itself on a country road or right beside it (ClearAirCheck, a part of it).
