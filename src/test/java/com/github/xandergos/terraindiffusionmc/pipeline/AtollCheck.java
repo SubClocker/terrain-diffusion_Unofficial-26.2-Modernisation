@@ -22,6 +22,95 @@ public final class AtollCheck {
         System.out.println((ok ? "ok   " : "BAD  ") + String.format(Locale.ROOT, what, v));
     }
 
+    /** One cut from the reef's edge straight out to sea, measured as at Bikini: degrees of the straight line that fits best from below the terrace to 366 m, degrees of the steepest 91 m, how open it lies, how much the ring bends outwards there (0: as a circle), metres of terrace. */
+    record Cut(double mean, double steepest, double open, double point, double terrace) {
+    }
+
+    /** @return cuts at even distances along the ring of an atoll whose volcano stands at {@code cx}, {@code cz} */
+    static Cut[] cuts(Atoll a, double cx, double cz, int many) {
+        double[][] q = a.ring();
+        int n = q[0].length, w = n / 20;
+        Cut[] all = new Cut[many];
+        for (int k = 0; k < many; k++) {
+            int i = k * n / many, b = (i + n - w) % n, f = (i + w) % n;
+            double tx = q[0][(i + 1) % n] - q[0][(i + n - 1) % n], tz = q[1][(i + 1) % n] - q[1][(i + n - 1) % n], l = Math.hypot(tx, tz);
+            double[] h = new double[2500];
+            for (int j = 0; j < h.length; j++) h[j] = a.height(cx + q[0][i] + tz / l * j, cz + q[1][i] - tx / l * j);
+            int terrace = 0;
+            for (int j = 0; j < 600; j++) if (h[j] < -10 && h[j] > -17) terrace++;
+            int from = 0;
+            while (h[from] > -20) from++;
+            int to = from;
+            while (to < h.length - 1 && h[to] > -366) to++;
+            double c = to - from + 1, sx = 0, sy = 0, xx = 0, xy = 0, most = 0;
+            for (int j = from; j <= to; j++) {
+                sx += j;
+                sy += h[j];
+                xx += (double) j * j;
+                xy += j * h[j];
+            }
+            for (int j = from, e = from; j <= to; j++) {
+                while (e < h.length - 1 && h[e] > h[j] - 91.4) e++;
+                if (h[e] <= h[j] - 91.4 && e <= to) most = Math.max(most, Math.toDegrees(Math.atan((h[j] - h[e]) / (e - j))));
+            }
+            double x1 = q[0][i] - q[0][b], z1 = q[1][i] - q[1][b], x2 = q[0][f] - q[0][i], z2 = q[1][f] - q[1][i];
+            all[k] = new Cut(Math.toDegrees(Math.atan((sx * sy - c * xy) / (c * xx - sx * sx))), most, q[2][i], Math.atan2(x1 * z2 - z1 * x2, x1 * x2 + z1 * z2) * 10 / Math.PI - 1, terrace);
+        }
+        return all;
+    }
+
+    /** The atoll the check planet has at column 126.51, row 203.74, with the numbers the planet gives it. */
+    static Atoll ofThePlanet(long seed) {
+        return new Atoll(new Atoll.Volcano(0, 0, 3407.3694136429226, 643.2760722966641, 8.514355871641746E-6, 21.51233315490723, -5817.142020136872, 5584.67076714163, 28399.347515587117), seed, 0.7853981852531433, 0.75, 2.1952950954437256);
+    }
+
+    static final long SEED = -3577689497077408856L;
+
+    /** Limits set before the slope was made; Bikini has 37.5 degrees on average, 53 at most, 5.4 more in the lee than to windward and 49.2 on its steepest 91 m. */
+    private static void slope() {
+        Atoll one = ofThePlanet(SEED);
+        Cut[] c = cuts(one, 0, 0, 24);
+        double[] m = steepness(c);
+        is(Math.abs(m[0] - 37.5) <= 3 && m[1] >= 6 && m[1] <= 11 && m[2] <= 60 && m[3] >= 3 && m[3] <= 8, "outer slope, 24 cuts: %.1f degrees on average, spread %.1f, %.1f at most, in the lee %.1f more than to windward; the steepest 91 m %.1f", m[0], m[1], m[2], m[3], mean(c, x -> true, Cut::steepest));
+        double[] all = new double[4];
+        int few = 0, wrong = 0, wide = 0;
+        double most = 0, sum = 0;
+        for (int k = 0; k < 20; k++) {
+            Cut[] d = cuts(ofThePlanet(k + 1), 0, 0, 24);
+            double[] v = steepness(d);
+            for (int i = 0; i < 4; i++) all[i] += v[i] / 20;
+            for (Cut x : d) {
+                if (x.open > 0.75 && x.point < -0.2) {
+                    few++;
+                    sum += x.terrace;
+                    if (x.terrace < 60) wrong++;
+                }
+                if (x.open < 0.3 || x.point > 0.5) {
+                    most = Math.max(most, x.terrace);
+                    if (x.terrace > 40) wide++;
+                }
+            }
+        }
+        is(Math.abs(all[0] - 37.5) <= 3 && all[1] >= 6 && all[1] <= 11 && all[2] <= 60 && all[3] >= 3 && all[3] <= 8, "the same on average of 20 other atolls: %.1f, %.1f, %.1f, %.1f", all[0], all[1], all[2], all[3]);
+        is(few > 20 && wrong == 0 && sum / few > 100, "a terrace to windward in the bends inwards: %.0f m wide on average of %d cuts, %d without", sum / few, few, wrong);
+        is(wide <= 2, "none in the lee and off the points: at most %.0f m between 10 and 17 m deep, %d cuts with more than 40", most, wide);
+    }
+
+    private static double[] steepness(Cut[] c) {
+        double m = mean(c, x -> true, Cut::mean), sd = 0, most = 0;
+        for (Cut x : c) {
+            sd += (x.mean - m) * (x.mean - m) / (c.length - 1);
+            most = Math.max(most, x.mean);
+        }
+        double[] open = java.util.Arrays.stream(c).mapToDouble(Cut::open).sorted().toArray();
+        double half = (open[c.length / 2 - 1] + open[c.length / 2]) / 2;
+        return new double[]{m, Math.sqrt(sd), most, mean(c, x -> x.open < half, Cut::mean) - mean(c, x -> x.open > half, Cut::mean)};
+    }
+
+    private static double mean(Cut[] all, java.util.function.Predicate<Cut> of, java.util.function.ToDoubleFunction<Cut> what) {
+        return java.util.Arrays.stream(all).filter(of).mapToDouble(what).average().orElse(Double.NaN);
+    }
+
     public static void main(String[] args) throws IllegalAccessException {
         double wave = Math.PI / 4;
         Atoll a = new Atoll(volcano(0, 0), 5, wave, 0.75, 2.2), b = new Atoll(volcano(0, 0), 5, wave, 0.75, 2.2), other = new Atoll(volcano(0, 0), 6, wave, 0.75, 2.2);
@@ -117,6 +206,7 @@ public final class AtollCheck {
             }
         }
         is(lee > 100 && astray < 0.02 * lee, "the quiet strip lies behind islets, seen from the sea: %d of %d places do not", astray, lee);
+        slope();
         java.util.Map<Integer, String> zones = new java.util.TreeMap<>();
         String twice = "";
         for (java.lang.reflect.Field f : CoastStep.class.getFields())

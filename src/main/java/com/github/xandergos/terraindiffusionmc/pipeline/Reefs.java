@@ -27,7 +27,7 @@ final class Reefs {
     private static final double PX = 30;
     private static final int CELL = WorldPlanet.CELL_PX;
     /** Out to {@link #OWN} metres outside a ring only its reef counts, from {@link #SHARED} on the ground of the terrain model as well. */
-    private static final double OWN = 100, SHARED = 300;
+    private static final double OWN = 100, SHARED = 450;
     /** An islet's beach reaches up to this height (m); behind it an islet stands at least one whole block over the sea. That is a choice for the game: at 4 m a block its true 2 to 4 m would vanish. */
     private static final double BEACH = 0.75;
     /** Side of a piece of the 30 m ground that is kept, in pixels. */

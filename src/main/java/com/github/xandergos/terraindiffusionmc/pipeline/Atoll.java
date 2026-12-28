@@ -9,7 +9,7 @@ import java.util.List;
  *
  * <p>What comes from where. <b>The volcano</b> gives the middle, the size of the ring (where its shore stood when the reef began) and how deep
  * its flank lies there. <b>Growth</b> ({@link AtollSection}) gives the reef across: outer wall, flat, the slope and the terrace behind it and the
- * lagoon's floor, for the side the waves come from and for the lee. <b>The tide</b> gives the number of deep passes, from the cross-section
+ * lagoon's floor, for the side the waves come from and for the lee. <b>The outer slope</b> below the edge is as steep and as uneven as measured at Bikini ({@link AtollSlope}). <b>The tide</b> gives the number of deep passes, from the cross-section
  * it keeps open (O'Brien's relation). <b>Eight real atolls</b> give the spread of what is drawn by the seed: how long and crooked the ring is, how long
  * the islets on it and the gaps between them are ({@link #LAND}, {@link #GAPS}). <b>Set by hand</b>: the islets' height and
  * distance from the edge, the strip where the waves break, spurs and grooves on the outer wall, the size of a pass and the heads of coral in the lagoon;
@@ -41,7 +41,7 @@ public final class Atoll {
     private static final double CREST = 14;
     /** Width (m) of the quiet strip behind an islet, to the lagoon (chosen): mangroves may stand there. */
     private static final double QUIET = 25;
-    /** How far outside the ring (m) the reef still counts, at 45 degrees deeper than any sea floor; and the depth (m) under which no coral is laid. */
+    /** How far outside the ring (m) the reef still counts, by then deeper than any sea floor; and the depth (m) under which no coral is laid. */
     static final double REACH = 12_000, DARK = 45;
 
     /** What the sea floor knows of the volcano: metres, and metres a year. */
@@ -60,8 +60,8 @@ public final class Atoll {
     private final long seed;
     private final double[] px, pz, exposed, reach, seaward;
     private final double length, radius;
-    private final double[] most = new double[(int) (REACH / 50)];
     private final AtollSection open, lee;
+    private final AtollSlope slope;
     private final double deepest;
     private final List<double[]> islets = new ArrayList<>();
     private final double[] passes;
@@ -128,14 +128,10 @@ public final class Atoll {
         double far0 = 0;
         for (int i = 0; i < n; i++) far0 = Math.max(far0, Math.hypot(px[i], pz[i]));
         this.radius = far0;
-        for (int i = most.length - 1; i >= 0; i--) {
-            most[i] = i == most.length - 1 ? -1e9 : most[i + 1];
-            for (double out = 50 * i; out < 50 * i + 55; out += 5)
-                most[i] = Math.max(most[i], Math.max(open.at(-out), lee.at(-out)) - Math.max(0, out - AtollSection.OUTSIDE + 100));
-        }
         // ---- how far inwards, and outwards, a place on the ring stays the nearest one: islets and grooves end before that, or a bend would cut them off with a wall
         this.reach = new double[n];
         this.seaward = new double[n];
+        double[] clear = new double[n];
         for (int i = 0; i < n; i++) {
             double tx = px[(i + 1) % n] - px[(i + n - 1) % n], tz = pz[(i + 1) % n] - pz[(i + n - 1) % n], l = Math.hypot(tx, tz), far = 100;
             while (far < 1500 && nearest(px[i] - tz / l * (far + 25), pz[i] + tx / l * (far + 25))[0] > far + 24) far += 25;
@@ -143,8 +139,15 @@ public final class Atoll {
             double off = 0;
             while (off < 120 && nearest(px[i] + tz / l * (off + 20), pz[i] - tx / l * (off + 20))[0] < -off - 19) off += 20;
             seaward[i] = off;
+            double no = 2560;
+            for (off = 0; no - off > 20; ) {
+                double mid = (off + no) / 2;
+                if (nearest(px[i] + tz / l * mid, pz[i] - tx / l * mid)[0] < -mid + 1) off = mid;
+                else no = mid;
+            }
+            clear[i] = off;
         }
-        for (double[] far : new double[][]{reach, seaward})
+        for (double[] far : new double[][]{reach, seaward, clear})
             for (int round = 0; round < 2; round++) {
                 for (int i = 0; i < n; i++) far[(i + 1) % n] = Math.min(far[(i + 1) % n], far[i] + STEP / 2);
                 for (int i = n - 1; i >= 0; i--) far[i] = Math.min(far[i], far[(i + 1) % n] + STEP / 2);
@@ -163,6 +166,7 @@ public final class Atoll {
                 }
             }
         }
+        this.slope = new AtollSlope(px, pz, exposed, clear, len, radius, v.ring, passes, seed);
         // ---- islets and gaps in turn, until the ring is closed
         double at = 0;
         for (int i = 0, misses = 0; misses < 20; i++) {
@@ -212,15 +216,17 @@ public final class Atoll {
         double e = near[0], s = near[1];
         if (e < -REACH) return null;
         double w = near[2] * Math.min(1, Math.max(0, 1 + e / 300));   // deep down both sides are one slope: no step where two of them meet
-        double h = lee.at(e) + w * (open.at(e) - lee.at(e)), rim = lee.rim() + w * (open.rim() - lee.rim()), ashore = 0;
-        if (e < 100 - AtollSection.OUTSIDE) h += e + AtollSection.OUTSIDE - 100;
+        double inside = Math.max(0, e), h = lee.at(inside) + w * (open.at(inside) - lee.at(inside)), rim = lee.rim() + w * (open.rim() - lee.rim()), ashore = 0;
+        if (e < 0) h = slope.height(x, z, -e, s, h);
         Part part = e < 0 ? h < -DARK ? Part.WALL : Part.FRONT : e < CREST * (1 + w) ? Part.CREST : e < rim ? Part.FLAT : h > -12 ? Part.BACK : Part.FLOOR;
         if (part == Part.FRONT && e > -80) {
-            // spurs and grooves: the grooves lie every 40 m or so and run out from the edge
-            double g = Math.min(1, (Math.cos(2 * Math.PI * (s + 6 * Math.sin(s / 90)) / 40) - 0.2) / 0.6) * Math.min(1, Math.min((along(seaward, s) + e) / 40, (h + DARK) / 15));
+            // spurs and grooves: the grooves lie every 40 m or so and run out from the edge, down to the terrace where there is one
+            double g = Math.min(1, (groove(s) - 0.2) / 0.6) * Math.min(1, Math.min((along(seaward, s) + e) / 40, (h + DARK) / 15));
             if (g > 0) {
-                h -= 4 * (0.3 + 0.7 * near[2]) * g * Math.min(1, Math.min(-e / 12, (e + 80) / 30));
-                if (g > 0.5) part = Part.GROOVE;
+                double cut = 4 * (0.3 + 0.7 * near[2]) * g * Math.min(1, Math.min(-e / 12, (e + 80) / 30)), some = slope.terrace(x, z);
+                cut = (1 - some) * cut + some * Math.min(cut, Math.max(0, h + AtollSlope.TERRACE - AtollSlope.FALLS + 1));
+                h -= cut;
+                if (g > 0.5 && cut > 0.5) part = Part.GROOVE;
             }
         }
         if (e > -100 && e < rim + 400) {
@@ -256,8 +262,12 @@ public final class Atoll {
 
     /** The highest (m over the sea) the reef can stand {@code out} metres outside the ring; the farther, the lower. */
     double most(double out) {
-        int i = (int) (out / 50);
-        return i <= 0 ? 10 : i >= most.length ? -out / 2 : most[i];
+        return out <= 0 ? 10 : slope.most(out);
+    }
+
+    /** From 1 in the middle of a groove to -1 in the middle of a spur, by the metres along the ring. */
+    private static double groove(double s) {
+        return Math.cos(2 * Math.PI * (s + 6 * Math.sin(s / 90)) / 40);
     }
 
     /** Sand and rubble the waves have thrown up on the flat, a ridge to the sea and lower ground behind it: {height, metres from its shore, metres out from its shore to the lagoon}; null where there is none and more than {@link #QUIET} m behind it. */

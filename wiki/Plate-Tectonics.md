@@ -229,10 +229,16 @@ slowly in warm water keeps its reef and gets a ring; one that sinks too fast dro
 been tested. Reefs round islands that still stand above the water (fringing and barrier reefs) are not made yet.
 The [Explorer](HUD-Settings-and-Maps.md) marks them with a small ring under *Landmasses & peaks*; click one for its name and size.
 
-**What they look like.** The width of the rim, the depth of the lagoon and the slopes come from a growth model along one section of the
+**What they look like.** The width of the rim and the depth of the lagoon come from a growth model along one section of the
 reef; the size of the ring, the warmth, the sinking, the waves and the tide come from the planet. One number of the growth model is fitted to
 the rim of Rangiroa. The outline of the ring and the lengths of its islets are drawn by the seed, with the spread measured on 8 real atolls.
 How many deep passes stay open follows the tide.
+
+**The slope to the deep sea** follows Bikini, measured on 24 profiles and published in 1954. Down to 366 m it falls by 37.5 degrees on average, steeper in the lee than to
+windward and steepest off the points of the ring. Where the ring bends inwards on the windward side, a terrace some 15 m deep lies in front of the reef, up to 365 m wide at
+Bikini and at most 8 % of the ring's radius here. In the lee parts of the edge have slid off and left cliffs. Sand runs down in gullies 170 to 600 m wide and 3 to 30 m deep, as
+measured on another atoll, Xuande. Two parts are ours. How much the steepness changes from place to place is worked out from the mean and the steepest of the 24 profiles, since the paper does not say.
+How many gullies and slides there are, the ledges, and everything deeper than 366 m are chosen by hand. Bikini is one atoll, and others will differ.
 
 **What grows on the islets** follows the mod's own rule for plants, by climate: mostly coconut palms, with figs and a few others between them. The beach is bare, and
 40 m from the shore they stand as thick as they can. The ground is salt at the shore and fresh in the middle, as under real islets, where rain
@@ -262,6 +268,9 @@ than 1 m to the surface.
 | Raroia | 46 m | 68 m | **misses**, 32 % too shallow |
 | Takaroa | 32 m | 48 m | **misses**, 33 % too shallow |
 | Rangiroa | 56 m | 38 or 63 m | two sources disagree |
+| Outer slope down to 366 m, on average | 37.1 degrees; 37.4 on 20 others | Bikini 37.5, Rongelap 35.7 | set by Bikini, Rongelap not used |
+| Steepest 91 m of each profile, on average | 45.5 degrees | Bikini 49.2, Rongelap 46.3 | a little too even |
+| Lee steeper than windward by | 6.5 degrees; 4.6 on 20 others | Bikini 5.4, Rongelap 3.7 | set by Bikini |
 | Deep passes of Tetiaroa, Puka Puka, Tikehau and Hao | 0, 0, 1, 2 | 0, 0, 1, 1 | fits |
 | Ten measures of the outline and the islets, against 8 atolls that were not used for drawing | 9 of 10 inside their range | | |
 
@@ -270,7 +279,7 @@ allowed. Two of those four were outside, and all four too shallow, so **the dept
 large ones comes out right. The first limits, from the summaries of a web search, were missed by 1.5 to 3.4 m in three of four lagoons. The six rims still have only such summaries behind them. No number was moved after any of this. The ten measures were also taken for 24 other seeds: 15 had at most one outside the range, and 4 had three or four.
 
 **Known limits.** Waves break on the reef's edge only where dry land lies within about 90 blocks; where the ring is bare of islets they run over it
-without breaking. The windward side and the lee side of a ring come out alike. The rings are long and crooked because real ones are, but the volcano
+without breaking. The reef flat to windward and in the lee comes out alike. The rings are long and crooked because real ones are, but the volcano
 below ours is a round cone. About three times as many volcanoes drown as get a ring, because each is pressed down by its
 own weight and its neighbours'. The Hawaiian chain does the same: of its volcanoes between 5 and 30 million years old about 65 % carry land or a reef at the top, of ours
 in warm water 48 %, and many of the others went under within a million years there as here. What ours get wrong is the end of the highest islands: their last rock is gone after 4 million
