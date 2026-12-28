@@ -338,7 +338,8 @@ public final class RiverDeltaCheck {
 
     /**
      * The edges between the cells do not show: a river crossing one is as wide and as deep on both sides. Rivers with a mouth of their own
-     * and no delta are only counted: they widen towards the sea within their mouth's cell alone (known, see the wiki).
+     * near by and no delta are told apart; in worlds made before {@link com.github.xandergos.terraindiffusionmc.world.WorldBrooks#MOUTHS} they are
+     * wider on the sea's side of an edge (known, see the wiki).
      */
     private static void widths(WorldPipeline p, String name, RiverDelta d) {
         int cell = HydroNetwork.CELL, size = (int) (d.n * d.px), crossings = 0, alone = 0, wideI = 0, wideJ = 0, mouths = 0, wider = 0;
@@ -387,7 +388,7 @@ public final class RiverDeltaCheck {
                         }
                 }
             }
-        say(crossings > mouths && width <= 1.05f && depth <= 1.05f, "%s: %d rivers cross from one cell into the next, as wide on both sides to %.3f times (at %d %d) and as deep to %.3f times (at most 1.05); %d end on an edge; of %d with a mouth of their own near by %d are wider on one side, the largest of them %.1f m from its middle to its bank", name, crossings, width, wideI, wideJ, depth, alone, mouths, wider, widest);
+        say(crossings > mouths && width <= 1.05f && depth <= 1.05f && (wider == 0 || !com.github.xandergos.terraindiffusionmc.world.WorldBrooks.mouths()), "%s: %d rivers cross from one cell into the next, as wide on both sides to %.3f times (at %d %d) and as deep to %.3f times (at most 1.05); %d end on an edge; of %d with a mouth of their own near by %d are wider on one side, the largest of them %.1f m from its middle to its bank", name, crossings, width, wideI, wideJ, depth, alone, mouths, wider, widest);
     }
 
     /** What rivers raise of the low ground beside them ends on neither side of an edge between two cells in a step. */

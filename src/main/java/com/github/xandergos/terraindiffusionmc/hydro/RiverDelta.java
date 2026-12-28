@@ -1,6 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.hydro;
 
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
+import com.github.xandergos.terraindiffusionmc.world.WorldBrooks;
+import com.github.xandergos.terraindiffusionmc.world.WorldDeltas;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 
 import java.util.ArrayList;
@@ -43,7 +45,7 @@ public final class RiverDelta {
     final RiverRouter.Reach river;
     /** The same as wide as its water makes it ({@link #unopened}). */
     private RiverRouter.Reach laid;
-    /** Whether it has the later form ({@link com.github.xandergos.terraindiffusionmc.world.WorldDeltas#BENDS}): the river's last way to the first fork in bends, and brooks that wind. */
+    /** Whether it has the later form ({@link WorldDeltas#BENDS}): the river's last way to the first fork in bends, and brooks that wind. */
     private final boolean bends;
     final int head;
     /** The arms, each from its fork to its end, counted as the river. */
@@ -67,8 +69,8 @@ public final class RiverDelta {
     /** Where rivers end on the way to the sea, by the grid: the cell a creek runs to from each cell, -1 in water. */
     private int[] down;
 
-    /** The delta of the river {@code r} of cell (ci, cj) from its vertex {@code head} on, as it has grown on its grid, whose corner is at (li, lj), counted as the river's places are. */
-    public RiverDelta(int ci, int cj, int li, int lj, RiverRouter.Reach r, int head, float radius, DeltaGrowth grown, boolean bends) {
+    /** The delta of the river {@code r} of cell (ci, cj) from its vertex {@code head} on, as it has grown on its grid, whose corner is at (li, lj), counted as the river's places are; {@code form}: {@link WorldDeltas}. */
+    public RiverDelta(int ci, int cj, int li, int lj, RiverRouter.Reach r, int head, float radius, DeltaGrowth grown, int form) {
         DeltaGrowth.Site s = grown.s;
         this.ci = ci;
         this.cj = cj;
@@ -81,8 +83,8 @@ public final class RiverDelta {
         this.px = s.dx / RES;
         this.n = s.n;
         this.river = r;
-        this.bends = bends;
-        laid = unopened(r);
+        bends = form >= WorldDeltas.BENDS;
+        laid = unopened(r, WorldBrooks.mouths() || form >= WorldDeltas.MOUTHS);
         this.radius = radius;
         this.q = s.q;
         this.seed = s.seed;
@@ -767,14 +769,14 @@ public final class RiverDelta {
      * The delta's river as it runs above any mouth. Laid as if there were no delta, it widens up to three times towards its old
      * mouth, as an estuary does, and shoals over that mouth's bar; there is land now, and where the river comes over its cell's
      * edge on that last stretch, the cell above has laid it plainly: it stood twice as wide on one side of the edge as on the
-     * other, with square shoulders.
+     * other, with square shoulders. {@code behind}: whether it was laid to widen only behind that edge ({@link RiverRouter#openings}).
      */
-    private static RiverRouter.Reach unopened(RiverRouter.Reach r) {
+    private static RiverRouter.Reach unopened(RiverRouter.Reach r, boolean behind) {
         if (r.discharge == null) return r;
         int n = r.n, a = 0;
-        float[] hw = r.halfWidth.clone(), depth = r.depth.clone(), bank = r.bank.clone(), plain = r.plain == null ? null : r.plain.clone(), open = new float[n];
+        float[] hw = r.halfWidth.clone(), depth = r.depth.clone(), bank = r.bank.clone(), plain = r.plain == null ? null : r.plain.clone(),
+                open = RiverRouter.openings(r.discharge, r.along, r.detail, n, behind);
         for (int k = 0; k < n; k++) {
-            open[k] = RiverRouter.opening(r.discharge[k], r.along[n - 1] - r.along[k]);
             if (open[k] <= 1f || r.detail[k] <= 0f) a = k;
         }
         // (from there on with the share of its water's width that its banks give it where the opening begins, and the depth)

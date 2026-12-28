@@ -472,6 +472,16 @@ def pondWaysCheck = tasks.register('pondWaysCheck', JavaExec) {
 }
 check.dependsOn pondWaysCheck
 
+// The land about the mouths of rivers: no wall along the edge of a router's cell, no line across the valley's sides (some seconds; see the class).
+def mouthEdgesCheck = tasks.register('mouthEdgesCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a river near its mouth is cut off at the edge of its cell, or its valley has a step across it.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.MouthEdgesCheck'
+    maxHeapSize = '300m'
+}
+check.dependsOn mouthEdgesCheck
+
 // Narrow brooks in blocks run on without a break, on land and through ponds, near the middle and far out (half a minute; see the class).
 def brooksRunOnCheck = tasks.register('brooksRunOnCheck', JavaExec) {
     group = 'verification'

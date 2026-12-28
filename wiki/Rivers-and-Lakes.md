@@ -211,7 +211,10 @@ Channel width and depth follow hydraulic geometry laws of real rivers, scaled up
   reaches in the United States the width at each gauge's median flow is `7.09 x Q^0.42` (R² 0.61, all kinds of bed
   together; Chang and others 2023, [arXiv:2312.11476](https://arxiv.org/abs/2312.11476), table 9). That is the ordinary flow, not the bankfull one this law gives, so it does not test the law; a
   comparison with measured bankfull widths of rivers in sand and gravel is still to be made.
-- **Depth at the centre line:** `D = Q^0.45` metres.
+- **Depth at the centre line:** `D = Q^0.45` metres. That is two to four times what real rivers of that flow have, on purpose:
+  at scale 8 a block is 3.75 m, and a river of 40 m³/s with its true depth would be half a block deep. Outer bends are scoured to
+  about one and a half times to twice that again (Beck 1988, see the bed below), as real ones are. Below sea level the world's heights are squeezed,
+  so a number such as −250 m in the height data under a large river near its mouth stands for 14 blocks of water, which are about 50 m of its bed.
 - **Valley:** the ground beside the channel is reshaped out to where the valley's sides meet it, at most 420 m (see
   [Flood plain and valley sides](#flood-plain-and-valley-sides)).
 
@@ -395,7 +398,12 @@ Where a river reaches the open sea:
   file is damaged or gone, the delta is grown anew. A game that ends while a file is written leaves the older one. The folder
   may be deleted.
 - **Estuaries.** Every other river mouth widens into an estuary: the channel funnels out to three times its width
-  over its last kilometre or more (at least eight channel widths).
+  over its last kilometre or more (at least eight channel widths). A river is laid cell by cell, 7.7 km to a side, and the cell above
+  the mouth's knows nothing of the mouth. In worlds made after preview 39b it therefore comes over the cell's edge as wide as it
+  was, and widens only behind it, no faster than an estuary does at its steepest (from one to three times its width over a kilometre,
+  or over eight channel widths where that is more). A river that has little way left behind the edge ends in a narrower mouth. In older worlds
+  the two sides of such an edge do not fit: one river in 73 cells of real ground was 968 m wide on one side and 394 m on the other,
+  with a wall about 80 blocks long and up to 18 blocks high (`feature_versions` key `brooks`, 3 in new worlds).
 - **Tidal reaches wind.** Where a river has to run on over flat land at sea level to reach the open sea, it does so along
   a sine-generated curve (Langbein and Leopold 1966) about twelve widths long, each bend with a length and swing of its
   own, not in a straight line.
@@ -419,7 +427,9 @@ Where a river reaches the open sea:
 - Where a river still standing over the sea passes a small inlet that its channel cuts into, a bank as high as its water
   keeps it in. It flows out at its mouth only.
 - At the mouth the water comes down smoothly to sea level over the last few channel widths, so the river meets the
-  shore without a bank holding it up.
+  shore without a bank holding it up. The ground beside it may be cut less deep by the shore (8 m) than inland (about 23 m);
+  in worlds made after preview 39b the one passes into the other over 100 m or half the river's width. Before, that change was a
+  step, and a line one block wide ran straight across the valley's sides there.
 - **Steep coasts.** A river held up behind a rise of the coast cuts down through it, at 0.8 % at most from the sea up,
   but never deeper than a river of its size cuts: about 2.5 m for 0.05 m³/s, 6 m for 1 m³/s, 13 m for 10 m³/s and 35 m
   for 100 m³/s. (This table is a choice of this mod: 1.5 to 6 m that its water lies below the ground anyway, and four times the depth of its
@@ -484,7 +494,7 @@ that both sides meet, and the short piece from there to the first fork had kept 
 running mean of itself over about its own width. The brooks that ended on the old shore and run on over the new land wind like other
 brooks (see *Bend by bend* above). And the low bank that rivers build beside them no longer ends in a step where a river at the
 sea's level runs along such an edge. Worlds made with preview 39 keep what they have (`feature_versions` key `deltas`: 1 there, 2 in
-new worlds). In still older worlds a mouth that has its delta from preview 39 keeps it as it is, and one that is first asked for later
+worlds of preview 39b, 3 in new worlds). In still older worlds a mouth that has its delta from preview 39 keeps it as it is, and one that is first asked for later
 gets the new form; `river_mouths.txt` holds the number of the form for each mouth.
 
 All mouths together carry what the river brings. Where waves could carry off more than six times the river's sand it builds nothing.
@@ -803,10 +813,11 @@ versions 1 to 3 keep the mouths they have (`feature_versions` key `deltas`).
   3.8 km beyond it; a lagoon that runs on further counts as open. Two large rivers that reach the same lagoon in different
   cells may cut an outlet each. Lagoons with two outlets exist, so this stays. In older worlds the outlet is one block deep.
   Rivers under 40 m³/s cut none. A river that ends in a lagoon builds no delta in it.
-- To mend after preview 39: a river mouth without a delta widens within its own drainage cell only. Where the river comes
-  into that cell less than about a kilometre before the sea, it is suddenly wider at the cell's border, with a straight edge.
-  Measured on real ground, before that river had a delta: 164 m of half width before the border and 294 m after it, for a river of
-  1,479 m³/s. Above a delta this is mended.
+- In worlds made with preview 39 or 39b, and at mouths already decided in older worlds, a river mouth without a delta can be cut off straight
+  at the border of its drainage cell, wider on the sea's side of it (see "Estuaries" above). Among 174 cells of recorded real ground
+  from three worlds, 28 rivers and brooks at least 7.5 m wide at their mouths come over such a border on their last stretch; one had a wall there, three small
+  ones differed in width without a step in the ground. In worlds older than preview 39 large mouths that no one has been near yet get the
+  mended form, smaller ones keep theirs.
 - To mend after preview 39, in new worlds only: cliffs on old low land beside large mouths. In planet worlds the step that raises cliffed
   coasts (`PlanetCliffs`) also raises the flood plain of a river there, though a flood plain is flat. It keeps clear of the channel by
   the height of the rise, 250 m at most, whatever the river's size. Measured on real ground: of the dry low land within 250 m of river water
