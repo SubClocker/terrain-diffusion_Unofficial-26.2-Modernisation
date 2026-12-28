@@ -1,5 +1,5 @@
 {
-  "type": "minecraft:block_column",
+  "type": "terrain-diffusion-mc:standing_column",
   "config": {
     "allowed_placement": {
       "type": "minecraft:any_of",

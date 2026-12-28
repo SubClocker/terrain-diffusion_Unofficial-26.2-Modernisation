@@ -30,6 +30,7 @@ import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.trees.core.CrownKind;
 import com.github.xandergos.terraindiffusionmc.trees.core.Neighbours;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
@@ -1159,7 +1160,7 @@ public final class FloraFeature {
                 v *= s.realmFactor(rpRealm);
             }
             if (!s.province.isEmpty()) {
-                if (rpProv == null) rpProv = BiomeClassifier.province(mx, mz);
+                if (rpProv == null) rpProv = RockCountry.around(mx, mz);
                 v *= s.provinceFactor(rpProv);
             }
             return v;

@@ -9,11 +9,13 @@ package com.github.xandergos.terraindiffusionmc.world;
  *   edges of the router's cells.</li>
  *   <li>{@link #BENDS} (1): laid bend by bend, in waves that look round at the world's scale. New worlds get it; a world
  *   of one block to the metre has bends of nature's size whatever this says.</li>
+ *   <li>{@link #THROUGH_PONDS} (2): and where a brook's pond is too shallow for water to stand in blocks, it has a channel
+ *   through it (see {@code hydro.PondWays}); before, it broke off there.</li>
  * </ul>
  */
 public final class WorldBrooks {
-    public static final int SWINGING = 0, BENDS = 1;
-    public static final int CURRENT = BENDS;
+    public static final int SWINGING = 0, BENDS = 1, THROUGH_PONDS = 2;
+    public static final int CURRENT = THROUGH_PONDS;
     /** Key in the world's {@code feature_versions} map. */
     public static final String KEY = "brooks";
 
@@ -28,6 +30,11 @@ public final class WorldBrooks {
 
     public static boolean bends() {
         return version >= BENDS;
+    }
+
+    /** Whether brooks keep a channel through ponds too shallow to stand in blocks. */
+    public static boolean throughPonds() {
+        return version >= THROUGH_PONDS;
     }
 
     /** @return true if it changed (terrain caches must then be dropped) */

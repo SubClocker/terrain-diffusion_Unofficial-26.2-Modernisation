@@ -11,6 +11,7 @@ import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.world.WorldShapes;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -342,7 +343,7 @@ public final class CliffRelief {
         float contrast = 0.6f + 0.4f * CONTRAST.GetNoise(x * res / 1100f, z * res / 1100f);
         c.amp = ampBlocks * contrast * w;
         c.rowAmp = WorldShapes.measured() ? MEASURED_ROWS * c.amp : c.amp;
-        BiomeClassifier.Province prov = BiomeClassifier.province(x * (double) res, z * (double) res);
+        BiomeClassifier.Province prov = RockCountry.at(x * (double) res, (surface - HeightConverter.seaLevel()) * (double) res, z * (double) res);
         footAndAlcoves(c, prov, res, w);
         float extra = c.notchDepth;
         for (int k = 0; k < c.alcoveCount; k++) extra = Math.max(extra, c.alcoves[6 * k + 5]);

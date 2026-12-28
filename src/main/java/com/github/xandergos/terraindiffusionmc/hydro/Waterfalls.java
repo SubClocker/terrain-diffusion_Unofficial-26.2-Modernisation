@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.hydro;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.world.WorldFalls;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -268,7 +269,7 @@ public final class Waterfalls {
             if (Math.abs(r.curvature[v]) * wl > 0.12f) return null;
         }
         // soft rock makes rapids, not falls; layered rock keeps a cap rock and a high, clean fall
-        BiomeClassifier.Province p = BiomeClassifier.province((oj + (double) r.j[a]) * RES, (oi + (double) r.i[a]) * RES);
+        BiomeClassifier.Province p = RockCountry.at((oj + (double) r.j[a]) * RES, r.level[a], (oi + (double) r.i[a]) * RES);
         if (p == BiomeClassifier.Province.SOFT_SEDIMENT) return null;
         boolean layered = p == BiomeClassifier.Province.SANDSTONE || p == BiomeClassifier.Province.LIMESTONE
                 || p == BiomeClassifier.Province.VOLCANIC;

@@ -1,6 +1,9 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
@@ -16,6 +19,27 @@ import net.minecraft.world.level.biome.Biome;
  */
 final class ColumnFeatureUtil {
     private ColumnFeatureUtil() {}
+
+    /**
+     * The first free block over the ground of a column as the map has it: before anything was decorated, so the same whichever
+     * chunk asks and whatever its neighbours have put there. {@code fallback} where the map of the place is not at hand.
+     */
+    static int mapGround(int x, int z, int fallback) {
+        LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.peekTile(x, z);
+        if (d == null) return fallback;
+        int size = TerrainDiffusionConfig.tileSize();
+        return HeightConverter.convertToMinecraftHeight(d.heightmap[Math.min(d.height - 1, Math.floorMod(z, size))][Math.min(d.width - 1, Math.floorMod(x, size))]);
+    }
+
+    /** The same for the water where some stands over the ground: the first free block over both. */
+    static int mapSurface(int x, int z, int fallback) {
+        LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.peekTile(x, z);
+        int y = mapGround(x, z, fallback);
+        if (d == null) return y;
+        int size = TerrainDiffusionConfig.tileSize();
+        short w = d.water == null ? LocalTerrainProvider.HeightmapData.NO_WATER : d.water[Math.min(d.height - 1, Math.floorMod(z, size))][Math.min(d.width - 1, Math.floorMod(x, size))];
+        return w == LocalTerrainProvider.HeightmapData.NO_WATER ? y < HeightConverter.seaLevel() ? HeightConverter.seaLevel() : y : Math.max(y, HeightConverter.convertToMinecraftHeight(w));
+    }
 
     static FastNoiseLite simplex(long worldSeed, int salt, int octaves) {
         FastNoiseLite n = new FastNoiseLite((int) (worldSeed ^ (worldSeed >>> 32)) * 31 + salt);

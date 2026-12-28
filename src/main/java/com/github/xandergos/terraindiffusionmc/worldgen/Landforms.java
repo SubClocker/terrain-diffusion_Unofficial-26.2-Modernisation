@@ -8,7 +8,9 @@ import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
+import com.github.xandergos.terraindiffusionmc.world.WorldRock;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 
 /**
  * Step three of 2.5D terrain ({@link WorldRelief#LANDFORMS} worlds): landforms the heightmap
@@ -244,6 +246,12 @@ public final class Landforms {
         return f;
     }
 
+    /** The rock a form is worn out of. */
+    private static BiomeClassifier.Province country(Form f, float res) {
+        int y = WorldRock.history() ? CliffRelief.heightAt((int) Math.round(f.cx), (int) Math.round(f.cz)) - HeightConverter.seaLevel() : 0;
+        return RockCountry.at(f.cx * res, y * res, f.cz * res);
+    }
+
     /** Hoodoo: in fields on dry, gentle-to-moderate ground of soft or volcanic rock. */
     private static Form hoodoo(int ci, int cj, float res) {
         if (!com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.hoodoos()) return null;
@@ -252,7 +260,7 @@ public final class Landforms {
         float field = FIELD.GetNoise((float) (ci * cell / 520.0), (float) (cj * cell / 520.0));
         if (field < 0.3f || unit(h) > 0.65) return null;
         Form f = base(HOODOO, ci, cj, res, h);
-        BiomeClassifier.Province p = BiomeClassifier.province(f.cx * res, f.cz * res);
+        BiomeClassifier.Province p = country(f, res);
         if (p != BiomeClassifier.Province.SANDSTONE && p != BiomeClassifier.Province.SOFT_SEDIMENT
                 && p != BiomeClassifier.Province.VOLCANIC) return null;
         int x = (int) Math.round(f.cx), z = (int) Math.round(f.cz);
@@ -275,7 +283,7 @@ public final class Landforms {
     private static Form arch(int ci, int cj, float res) {
         long h = hash(ci, cj, SALT[ARCH]);
         Form f = base(ARCH, ci, cj, res, h);
-        BiomeClassifier.Province p = BiomeClassifier.province(f.cx * res, f.cz * res);
+        BiomeClassifier.Province p = country(f, res);
         double chance = p == BiomeClassifier.Province.SANDSTONE ? 0.5 : p == BiomeClassifier.Province.LIMESTONE ? 0.12 : 0;
         if (unit(h) >= chance) return null;
         int x = (int) Math.round(f.cx), z = (int) Math.round(f.cz);
