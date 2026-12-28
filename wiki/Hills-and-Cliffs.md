@@ -249,17 +249,6 @@ lake and show fully from 56 m above it. A river has its say in this as far as 25
 it, and it lies on the bench that caught it. The scree is as thick as the wall is high, the climate frosty and moist, and the
 rock hard: it leans on the foot of the wall as a slope of some 34°, higher where a chute ends.
 
-### Cliffs between ledges in granite
-
-New worlds (preview 40 and later) mend the gap at the steepest walls of rock without beds. On the real ground of the Teton Range and
-the Black Canyon of the Gunnison high steps go with how much a wall rises *across* its faces over some 60 m: where that is more than
-twice the way back, a quarter to a half of its height is in steps of eight blocks and more; along the faces of the same wall it is a
-tenth, however steep it is. So walls that are both high and very steep stand in cliffs between ledges some 14 m deep. Along the wall
-nothing changes, and a cliff ends below the gentle ground on top of it.
-
-- **Slope.** It begins where the ground rises by 2.1 blocks for each block back, and shows fully from 2.8 (some 65 to 70°).
-- **Rock.** Rock without beds only. The numbers are fitted to the two places named above.
-
 ### Beds do not follow the walls
 
 In canyon country the strong beds make the cliffs and the weak ones the slopes between them. The ground of this mod comes from a model
