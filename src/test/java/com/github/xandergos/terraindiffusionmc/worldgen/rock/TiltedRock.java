@@ -4,8 +4,8 @@ import java.util.List;
 
 /**
  * Rock whose answers are known by heart, to try caves and cliffs on: limestone, shale and sandstone in turn, each 100 m
- * thick, tilted evenly, and one normal fault that has dropped the pile above it by {@code slip} along its dip. No world is
- * needed.
+ * thick, tilted evenly, and one normal fault that has dropped the pile above it by {@code slip} along its dip. One set of
+ * upright joints, one every 50 m of x, 1000 m long. No world is needed.
  */
 public final class TiltedRock implements RockField {
     private static final RockKind[] PILE = {RockKind.LIMESTONE, RockKind.SHALE, RockKind.SANDSTONE};
@@ -85,7 +85,15 @@ public final class TiltedRock implements RockField {
             out.ny = (float) up[1];
             out.nz = (float) up[2];
         }
-        if ((parts & JOINTS) != 0) out.joints = 0;
+        if ((parts & JOINTS) != 0) {
+            out.joints = 1;
+            out.jointNormal[0] = 1f;
+            out.jointNormal[1] = out.jointNormal[2] = 0f;
+            out.jointSpacing[0] = 50f;
+            out.jointNumber[0] = (int) Math.rint(x / 50);
+            out.jointDistance[0] = (float) (50.0 * out.jointNumber[0] - x);
+            out.jointLength[0] = 1000f;
+        }
         if ((parts & FAULT) != 0) {
             boolean near = Math.abs(d) <= FAULT_REACH;
             out.fault = near ? fault : null;
