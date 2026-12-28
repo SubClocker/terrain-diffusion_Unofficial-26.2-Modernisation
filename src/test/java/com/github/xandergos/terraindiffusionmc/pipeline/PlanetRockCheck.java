@@ -30,12 +30,12 @@ import java.util.Random;
  */
 public final class PlanetRockCheck {
     private static final int G = PlanetMap.G, GW = PlanetMap.GW, GH = PlanetMap.GH;
-    private static final double M = PlanetMap.M_PER_CELL, CELL = G * M;
+    private static final double M = PlateHistory.M_PER_CELL, CELL = G * M;
     private static int bad;
     private static boolean ready;
 
     /** The map of a planet; with {@code -Dplanets=folder} it is kept there for the next time. {@code -Dgame=folder} has the models' table of climates. */
-    public static PlanetMap map(long seed) throws Exception {
+    static KeptPlanet.Planet planet(long seed) throws Exception {
         if (!ready) {
             net.minecraft.SharedConstants.tryDetectVersion();
             net.minecraft.server.Bootstrap.bootStrap();
@@ -43,30 +43,37 @@ public final class PlanetRockCheck {
             ready = true;
         }
         String dir = System.getProperty("planets");
-        if (dir == null || PlanetOrogeny.KEEP_PLATES) return new PlanetMap(seed, ContinentSize.EARTH, true);
+        if (dir == null) return KeptPlanet.of(seed, ContinentSize.EARTH, WorldTectonics.PLATES, true);
         Path own = Path.of(dir, Long.toString(seed));
         Files.createDirectories(own);
         KeptPlanet.open(own, seed);
-        PlanetMap m = KeptPlanet.of(seed, ContinentSize.EARTH, WorldTectonics.PLATES);
-        for (int i = 0; i < 600 && !Files.exists(own.resolve("planet/map.bin")); i++) Thread.sleep(100);
-        return m;
+        KeptPlanet.Planet p = KeptPlanet.of(seed, ContinentSize.EARTH, WorldTectonics.PLATES, true);
+        for (int i = 0; i < 600 && !Files.exists(own.resolve("planet/plates.bin")); i++) Thread.sleep(100);
+        return p;
+    }
+
+    /** The rock of a planet, for other tests and probes; see {@link #planet}. */
+    public static RockHistory rock(long seed) throws Exception {
+        KeptPlanet.Planet p = planet(seed);
+        return new RockHistory(new PlanetSource(seed, p.plates(), p.map()));
     }
 
     /** All of one planet. (A method of its own, so that nothing holds one planet while the next is made.) */
-    private static double[] planet(long seed) throws Exception {
+    private static double[] one(long seed) throws Exception {
         long t0 = System.nanoTime();
-        PlanetMap map = map(seed);
+        KeptPlanet.Planet p = planet(seed);
+        PlanetMap map = p.map();
         System.out.printf(Locale.ROOT, "planet %d: made in %.1f s, %d MB in use%n", seed, (System.nanoTime() - t0) / 1e9, Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory() >> 20);
-        RockHistory h = new RockHistory(new PlanetSource(seed, map));
-        plates(map.orogeny.tect, map::ownHeight, h);
+        RockHistory h = new RockHistory(new PlanetSource(seed, p.plates(), map));
+        plates(map.orogeny.tect, map::trueElevation, h);
         map.orogeny.tect = null;
-        return earth(seed, map::ownHeight, h);
+        return earth(seed, map::trueElevation, h);
     }
 
     public static void main(String[] a) throws Exception {
         String[] seeds = a.length > 0 ? a : new String[]{"16", "17", "18", "19", "20"};
         List<double[]> earth = new ArrayList<>();
-        for (String s : seeds) earth.add(planet(Long.parseLong(s)));
+        for (String s : seeds) earth.add(one(Long.parseLong(s)));
         bad += judge();
         bad += RockEarthCheck.judge(earth.toArray(new double[0][]));
         System.out.println(bad == 0 ? "PlanetRockCheck: all right" : "PlanetRockCheck: " + bad + " FAILED");

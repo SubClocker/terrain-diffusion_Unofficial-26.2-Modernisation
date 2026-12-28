@@ -366,7 +366,7 @@ public final class RockFaces {
      * The rock at a block column whose ground stands at surfaceM (m), regionalM in the mean over about 1 km.
      */
     public static Rock rock(int x, int z, float surfaceM, float regionalM) {
-        Geology.Column c = new Geology.Column(x, z, surfaceM, regionalM, 0f);
+        Geology.Column c = Geology.Column.byRegion(x, z, surfaceM, regionalM);
         Rock r = new Rock();
         r.pile = -1;
         for (int i = 1; i < RAMPS; i++) if (PILES[i].seq == c.seq) r.pile = i;

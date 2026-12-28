@@ -89,13 +89,12 @@ public interface RockSource {
     }
 
     /**
-     * A world without plates: high ground was pressed together, the rest is drawn from the seed. Belts of old mountains lie
+     * A world without plates (one that comes round again after {@code period} metres, if that is not 0): high ground was pressed together, the rest is drawn from the seed. Belts of old mountains lie
      * anywhere, as on Earth.
      */
-    record Seeded(long seed, Height of) implements RockSource {
-        @Override
-        public double period() {
-            return 0;
+    record Seeded(long seed, double period, Height of) implements RockSource {
+        public Seeded(long seed, Height of) {
+            this(seed, 0, of);
         }
 
         @Override
@@ -110,23 +109,23 @@ public interface RockSource {
 
         @Override
         public double pressedOnce(double x, double z) {
-            return ramp(0.1, 0.45, RockDice.noise(seed ^ 0x51, x, z, 491_520, 0)) * 0.95;
+            return ramp(0.1, 0.45, RockDice.noise(seed ^ 0x51, x, z, 491_520, period)) * 0.95;
         }
 
         @Override
         public double stretched(double x, double z) {
-            return ramp(0.1, 0.5, RockDice.noise(seed ^ 0x52, x, z, 368_640, 0)) * (1 - pressed(x, z));
+            return ramp(0.1, 0.5, RockDice.noise(seed ^ 0x52, x, z, 368_640, period)) * (1 - pressed(x, z));
         }
 
         @Override
         public double molten(double x, double z) {
-            double n = ramp(0.05, 0.5, RockDice.noise(seed ^ 0x53, x, z, 245_760, 0));
+            double n = ramp(0.05, 0.5, RockDice.noise(seed ^ 0x53, x, z, 245_760, period));
             return Math.min(1, 0.08 + n * 0.75 + 0.35 * pressed(x, z));
         }
 
         @Override
         public double strike(double x, double z) {
-            return Math.PI * (0.5 + 0.9 * RockDice.noise(seed ^ 0x54, x, z, 983_040, 0));
+            return Math.PI * (0.5 + 0.9 * RockDice.noise(seed ^ 0x54, x, z, period > 0 ? 995_328 : 983_040, period));
         }
     }
 

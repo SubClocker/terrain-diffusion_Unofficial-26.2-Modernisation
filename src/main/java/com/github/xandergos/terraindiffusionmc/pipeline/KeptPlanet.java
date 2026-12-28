@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
+import com.github.xandergos.terraindiffusionmc.world.WorldRock;
 import com.github.xandergos.terraindiffusionmc.world.WorldTectonics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,6 +56,10 @@ import java.util.zip.InflaterInputStream;
  * What must not be in it, or cannot be, is let go of when the map is finished. {@code KeptPlanetCheck}, part of the build, fails
  * when a field could not be written.
  *
+ * <p>In worlds whose rock has a history ({@link WorldRock}) a second file, {@code plates.bin}, holds what the plates did to each
+ * country ({@link PlateHistory}). It is worked out from the plates while they are there, right after the map is made; the map itself knows
+ * nothing of it, so older planets keep the file they have.
+ *
  * <p>Whether a file fits says its key: seed, size and settings of the world, the numbers of the data tables, and the code of
  * every class that has a part in making the map ({@link #CODE}, compared by the same check with the calls the constructor
  * makes). Whoever changes the map need not think of old files. Other compilers make other code: that costs one new map.
@@ -68,8 +73,24 @@ public final class KeptPlanet {
     private KeptPlanet() {
     }
 
+    private static final String KEEP_PLATES = "td.planet.keepPlates";
+    private static final boolean PLATES_STAY;
+
+    /**
+     * {@link PlanetOrogeny} lets go of the plates at its end unless a switch for test programs says otherwise when that class is loaded. It is
+     * loaded here with the switch on: {@link #made} looks at the plates and lets go of them. (The class itself must stay as it is, or every
+     * planet made before would have to make its map again.)
+     */
+    static {
+        String had = System.getProperty(KEEP_PLATES);
+        System.setProperty(KEEP_PLATES, "true");
+        PLATES_STAY = PlanetOrogeny.KEEP_PLATES;
+        if (had == null) System.clearProperty(KEEP_PLATES);
+        else System.setProperty(KEEP_PLATES, had);
+    }
+
     private static final Logger LOG = LoggerFactory.getLogger(KeptPlanet.class);
-    private static final String FILE = "map.bin", FRESH = "map.bin.tmp";
+    private static final String FILE = "map.bin", PLATES_FILE = "plates.bin";
     /** The first bytes of the file, with the form of the file in the last one. */
     private static final int MAGIC = 0x54445001;
     private static final String MOD = "com.github.xandergos.terraindiffusionmc.";
@@ -79,12 +100,12 @@ public final class KeptPlanet {
             "pipeline.PlanetMap$PolarConfig", "pipeline.PlanetOrogeny", "pipeline.PlanetPeninsulas", "pipeline.PlanetPeninsulas$Chain",
             "pipeline.PlanetPeninsulas$Info", "pipeline.PlanetSeaFloor", "pipeline.PlanetLandforms", "pipeline.PlanetLandforms$Prov",
             "pipeline.PolarContinent", "pipeline.PolarContinent$Wedge", "pipeline.PolarContinent$Range", "pipeline.OceanRidges",
-            "pipeline.OceanRidges$Ridge", "pipeline.TectonicRelief$Grids", "pipeline.PlateHistory", "pipeline.FastNoiseLite",
+            "pipeline.OceanRidges$Ridge", "pipeline.TectonicRelief$Grids", "pipeline.FastNoiseLite",
             "pipeline.FastNoiseLite$NoiseType", "pipeline.FastNoiseLite$RotationType3D", "pipeline.FastNoiseLite$TransformType3D",
             "pipeline.FastNoiseLite$FractalType", "pipeline.FastNoiseLite$CellularDistanceFunction",
             "pipeline.FastNoiseLite$CellularReturnType", "pipeline.FastNoiseLite$DomainWarpType");
     /** The other classes that have a part in making it. */
-    private static final Set<String> MAKERS = names("pipeline.PlateHistory$Cell", "lem.ContinentalErosion", "lem.ContinentalErosion$Flexure",
+    private static final Set<String> MAKERS = names("lem.ContinentalErosion", "lem.ContinentalErosion$Flexure",
             "lem.ContinentalErosion$Grid", "lem.ContinentalErosion$Params", "lem.ContinentalErosion$Result",
             "lem.ContinentalErosion$Thickening", "lem.LandscapeEvolution", "lem.LandscapeEvolution$Heap",
             "pipeline.ContinentalIsostasy", "pipeline.PlanetLandforms$CellTest",
@@ -97,6 +118,9 @@ public final class KeptPlanet {
             "world.ContinentSize", "world.WorldPlanet");
     /** All classes that have a part in making the map, in a fixed order. */
     static final List<String> CODE = Stream.concat(KEPT.stream(), MAKERS.stream()).sorted().toList();
+
+    /** What the plates did ({@link PlateHistory}), kept beside the map in a file of its own, and the class that helps to make it. Not part of the map's key. */
+    static final Set<String> PLATES = names("pipeline.PlateHistory", "pipeline.PlateHistory$Cell");
 
     /** What else may be in the file: lists and what they hold them in, numbers, and what enums and numbers are made of. No maps: their keys' hashes can be made to take for ever. */
     static final Set<String> JAVA = Set.of("java.util.ArrayList", "java.lang.Object", "java.lang.Double", "java.lang.Integer",
@@ -135,24 +159,52 @@ public final class KeptPlanet {
         writer = null;
     }
 
+    /** The map of a planet; and what its plates did, where somebody asks for it and there are plates, else null. */
+    record Planet(PlanetMap map, PlateHistory plates) {
+    }
+
     /**
      * The map of a planet: the one kept with the open world if it fits, else a new one, which is then kept.
      *
-     * @param plates {@link WorldTectonics#version()}
+     * @param plates  {@link WorldTectonics#version()}
+     * @param history whether to tell what the plates did, too
      */
-    static PlanetMap of(long seed, ContinentSize size, int plates) {
+    static Planet of(long seed, ContinentSize size, int plates, boolean history) {
         Place p = place;
-        byte[] key = null;
+        boolean moved = plates >= WorldTectonics.PLATES, told = history && moved;
+        byte[] key = null, own = null;
         // (with a test switch set, the map is another one, and nobody should find it in a world)
         if (p != null && p.seed == seed && System.getProperties().stringPropertyNames().stream().noneMatch(n -> n.startsWith("td.planet."))) {
             try {
                 key = key(seed, size, plates);
+                if (told) own = key(key);
             } catch (IOException e) {
                 LOG.warn("Planet map: not kept with the world ({})", e.toString());
+                key = null;
             }
         }
-        return key == null ? made(() -> new PlanetMap(seed, size, plates >= WorldTectonics.PLATES))
-                : of(p, key, PlanetMap.class, () -> new PlanetMap(seed, size, plates >= WorldTectonics.PLATES));
+        if (key == null) return made(() -> made(seed, size, moved, told));
+        PlateHistory h = told ? read(p.dir.resolve(PLATES_FILE), own, PlateHistory.class) : null;
+        if (told && h == null) {
+            // (the plates are gone by the time a map is kept: it is made once more, and comes out the same)
+            Planet made = made(() -> made(seed, size, true, true));
+            keep(p, new Kept(FILE, key, made.map), new Kept(PLATES_FILE, own, made.plates));
+            return made;
+        }
+        return new Planet(of(p, key, PlanetMap.class, () -> made(seed, size, moved, false).map), h);
+    }
+
+    private static Planet made(long seed, ContinentSize size, boolean moved, boolean told) {
+        PlanetMap map = new PlanetMap(seed, size, moved);
+        PlanetOrogeny o = map.orogeny;
+        PlateHistory h = null;
+        if (told && o != null && o.tectonics != null) {
+            // (a rock without plates would be another one than next time)
+            if (!PLATES_STAY || o.tect == null) throw new IllegalStateException("the plates of planet " + seed + " are gone before the rock has read them");
+            h = new PlateHistory(o.tect, seed);
+        }
+        if (o != null && !Boolean.getBoolean(KEEP_PLATES)) o.tect = null;
+        return new Planet(map, h);
     }
 
     /** What is kept at a place under this key, else what {@code maker} makes, which is then kept. (Not only maps, so that the check can do without one.) */
@@ -160,7 +212,7 @@ public final class KeptPlanet {
         T map = read(p.dir.resolve(FILE), key, kind);
         if (map != null) return map;
         map = made(maker);
-        keep(p, key, map);
+        keep(p, new Kept(FILE, key, map));
         return map;
     }
 
@@ -171,11 +223,15 @@ public final class KeptPlanet {
         return map;
     }
 
-    /** Has a new map written, unless its world was closed while it was made. */
-    private static synchronized void keep(Place p, byte[] key, Object made) {
+    /** One file to be written. */
+    private record Kept(String file, byte[] key, Object what) {
+    }
+
+    /** Has something new written, unless its world was closed while it was made. */
+    private static synchronized void keep(Place p, Kept... made) {
         if (place != p) return;
         if (writer != null) writer.giveUp();   // (made anew for the same world, with other settings)
-        writer = new Writer(p.dir, key, made);
+        writer = new Writer(p.dir, made);
         writer.start();
     }
 
@@ -198,14 +254,31 @@ public final class KeptPlanet {
         for (float[] t : SyntheticMapFactory.dataTables()) numbers(o, t);
         numbers(o, SyntheticMapFactory.tempStdConstants());
         for (String c : CODE) {
-            try (InputStream in = KeptPlanet.class.getResourceAsStream("/" + c.replace('.', '/') + ".class")) {
-                if (in == null) throw new FileNotFoundException("code of " + c);
-                byte[] b = in.readAllBytes();
-                o.writeInt(b.length);
-                o.write(b);
-            }
+            byte[] b = code(c);
+            o.writeInt(b.length);
+            o.write(b);
         }
         return sum.digest();
+    }
+
+    /** The key of what the plates did: that of their map, and the code that reads it off them. */
+    private static byte[] key(byte[] map) throws IOException {
+        MessageDigest sum;
+        try {
+            sum = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException(e);
+        }
+        sum.update(map);
+        for (String c : PLATES.stream().sorted().toList()) sum.update(code(c));
+        return sum.digest();
+    }
+
+    private static byte[] code(String c) throws IOException {
+        try (InputStream in = KeptPlanet.class.getResourceAsStream("/" + c.replace('.', '/') + ".class")) {
+            if (in == null) throw new FileNotFoundException("code of " + c);
+            return in.readAllBytes();
+        }
     }
 
     private static void numbers(DataOutputStream o, float[] a) throws IOException {
@@ -265,7 +338,7 @@ public final class KeptPlanet {
         Class<?> c = i.serialClass();
         if (c == null) return ObjectInputFilter.Status.UNDECIDED;   // (only the numbers above were asked about)
         while (c.isArray()) c = c.getComponentType();
-        return c.isPrimitive() || KEPT.contains(c.getName()) || JAVA.contains(c.getName()) ? ObjectInputFilter.Status.ALLOWED
+        return c.isPrimitive() || KEPT.contains(c.getName()) || PLATES.contains(c.getName()) || JAVA.contains(c.getName()) ? ObjectInputFilter.Status.ALLOWED
                 : ObjectInputFilter.Status.REJECTED;
     }
 
@@ -273,26 +346,24 @@ public final class KeptPlanet {
     // Writing
     // ------------------------------------------------------------------------------------------------------------
 
-    /** Writes one map into its world's folder. The map no longer changes, so everybody can go on using it. */
+    /** Writes a map, and what goes with it, into its world's folder. They no longer change, so everybody can go on using them. */
     private static final class Writer extends Thread {
         private final Path dir;
-        private final byte[] key;
-        private Object map;
+        private Kept[] files;
         private volatile boolean givenUp;
 
-        Writer(Path dir, byte[] key, Object map) {
+        Writer(Path dir, Kept[] files) {
             super("td-planet-map");
             this.dir = dir;
-            this.key = key;
-            this.map = map;
+            this.files = files;
             setDaemon(true);
             setPriority(MIN_PRIORITY);
         }
 
         @Override
         public void run() {
-            write(dir, key, map, () -> givenUp);
-            map = null;
+            for (Kept k : files) if (!write(dir, k.file, k.key, k.what, () -> givenUp)) break;
+            files = null;
         }
 
         void giveUp() {
@@ -307,8 +378,12 @@ public final class KeptPlanet {
 
     /** Writes a map: whole and under its name, or not at all, as when {@code stop} says so. Never throws. @return whether it was written */
     static boolean write(Path dir, byte[] key, Object map, BooleanSupplier stop) {
+        return write(dir, FILE, key, map, stop);
+    }
+
+    private static boolean write(Path dir, String file, byte[] key, Object map, BooleanSupplier stop) {
         long t0 = System.nanoTime();
-        Path fresh = dir.resolve(FRESH);
+        Path fresh = dir.resolve(file + ".tmp");
         try {
             // (the world's own folder must be there: one that was deleted meanwhile is not made again)
             if (!Files.isDirectory(dir.getParent().getParent())) throw new NoSuchFileException(dir.getParent().getParent().toString());
@@ -334,8 +409,8 @@ public final class KeptPlanet {
             }
             if (stop.getAsBoolean()) throw new InterruptedIOException("the world was closed");
             long size = Files.size(fresh);
-            Files.move(fresh, dir.resolve(FILE), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            LOG.info("Planet map: kept with the world in {} ms ({} MB)", (System.nanoTime() - t0) / 1_000_000, size >> 20);
+            Files.move(fresh, dir.resolve(file), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            LOG.info("Planet map: {} kept with the world in {} ms ({} MB)", file, (System.nanoTime() - t0) / 1_000_000, size >> 20);
             return true;
         } catch (IOException | RuntimeException e) {
             LOG.warn("Planet map: not kept with the world ({})", e.toString());

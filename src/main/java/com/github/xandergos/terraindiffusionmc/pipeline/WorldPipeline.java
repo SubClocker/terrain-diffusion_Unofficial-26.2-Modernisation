@@ -56,18 +56,20 @@ public final class WorldPipeline implements AutoCloseable {
      * each hint channel is followed (SNR) and the matching model input log(SNR / 8), as in
      * training. Replaced as a whole, between tiles.
      */
-    private record Conditioning(HintMap map, float[] snr, float[] vals, ContinentSize size, PlanetMap planet, boolean plates) {
+    private record Conditioning(HintMap map, float[] snr, float[] vals, ContinentSize size, PlanetMap planet, boolean plates, PlateHistory history) {
         static Conditioning of(long seed, ContinentSize size, boolean planet) {
             float[] snr = size.condSnr(CONFIG_COND_SNR);
             float[] vals = new float[snr.length];
             for (int i = 0; i < snr.length; i++) vals[i] = (float) Math.log(snr[i] / 8.0);
             if (planet) {
                 boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
-                PlanetMap pm = KeptPlanet.of(seed, size, com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version());
+                KeptPlanet.Planet kept = KeptPlanet.of(seed, size, com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version(),
+                        com.github.xandergos.terraindiffusionmc.world.WorldRock.history());
+                PlanetMap pm = kept.map();
                 LOG.info("Planet world (seed {}, {}, relief {}): {}", seed, size, plates ? "from plates" : "placed", pm.polarSummary());
-                return new Conditioning(pm, snr, vals, size, pm, plates);
+                return new Conditioning(pm, snr, vals, size, pm, plates, kept.plates());
             }
-            return new Conditioning(new SyntheticMapFactory(seed, size.frequencyMult(CONFIG_FREQUENCY_MULT), size.seaShift, size.continentCells), snr, vals, size, null, false);
+            return new Conditioning(new SyntheticMapFactory(seed, size.frequencyMult(CONFIG_FREQUENCY_MULT), size.seaShift, size.continentCells), snr, vals, size, null, false, null);
         }
     }
 
@@ -208,6 +210,11 @@ public final class WorldPipeline implements AutoCloseable {
     /** The planet hint of this world, or null when it is not a planet. */
     public PlanetMap planet() {
         return conditioning.planet();
+    }
+
+    /** What this planet's plates did to each country, or null when its rock does not ask for it or it has none. */
+    public PlateHistory plateHistory() {
+        return conditioning.history();
     }
 
     /**

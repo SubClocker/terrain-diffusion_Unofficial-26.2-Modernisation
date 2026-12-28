@@ -38,6 +38,7 @@ public final class FeatureVersions {
         changed |= WorldDunes.setFromWorld(s);
         changed |= WorldBrooks.set(s.getFeatureVersion(WorldBrooks.KEY, WorldBrooks.SWINGING));
         changed |= WorldDeltas.set(s.getFeatureVersion(WorldDeltas.KEY, WorldDeltas.BY_MOUTH));
+        changed |= WorldRock.set(s.getFeatureVersion(WorldRock.KEY, WorldRock.PROVINCES));
         WorldPatches.set(s.getFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED));
         WorldCastles.set(s.getFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED));
         // worlds made before the setting too: what is not built yet follows it
@@ -56,6 +57,7 @@ public final class FeatureVersions {
         WorldDunes.setFromConfig();
         WorldBrooks.set(WorldBrooks.CURRENT);
         WorldDeltas.set(WorldDeltas.forNewWorld());
+        WorldRock.set(WorldRock.forNewWorld());
         WorldPatches.set(WorldPatches.CURRENT);
         WorldCastles.set(WorldCastles.CURRENT);
         WorldStructures.set(WorldStructures.pendingOrDefault());
@@ -71,6 +73,7 @@ public final class FeatureVersions {
         WorldDunes.setFromOldOption();
         WorldBrooks.set(WorldBrooks.SWINGING);
         WorldDeltas.set(WorldDeltas.BY_MOUTH);
+        WorldRock.set(WorldRock.PROVINCES);
         WorldPatches.set(WorldPatches.SCATTERED);
         WorldCastles.set(WorldCastles.POINTED);
         WorldStructures.set(WorldStructures.DEFAULT);
@@ -86,6 +89,7 @@ public final class FeatureVersions {
         WorldDunes.store(s);
         s.setFeatureVersion(WorldBrooks.KEY, WorldBrooks.CURRENT);
         s.setFeatureVersion(WorldDeltas.KEY, WorldDeltas.version());
+        s.setFeatureVersion(WorldRock.KEY, WorldRock.version());
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.CURRENT);
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.CURRENT);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.pendingOrDefault());
@@ -101,6 +105,7 @@ public final class FeatureVersions {
         WorldDunes.store(s);
         s.setFeatureVersion(WorldBrooks.KEY, WorldBrooks.SWINGING);
         s.setFeatureVersion(WorldDeltas.KEY, WorldDeltas.BY_MOUTH);
+        s.setFeatureVersion(WorldRock.KEY, WorldRock.PROVINCES);
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED);
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT);

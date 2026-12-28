@@ -18,8 +18,8 @@ public final class PlanetSource implements RockSource {
     /** Heights of cells, whoever asks first works them out: 22 bits of the row, 13 of the column, 29 of the height. */
     private final AtomicLongArray heights = new AtomicLongArray(8192);
 
-    public PlanetSource(long seed, PlanetMap map) {
-        this(seed, map.plateHistory(), (x, z) -> map.ownHeight(x / CELL, z / CELL));
+    public PlanetSource(long seed, PlateHistory plates, PlanetMap map) {
+        this(seed, plates, (x, z) -> PlateHistory.height(map, x / CELL, z / CELL));
     }
 
     public PlanetSource(long seed, PlateHistory plates, Height own) {
@@ -91,7 +91,7 @@ public final class PlanetSource implements RockSource {
 
     /** At right angles to the way to the core; where no belt is near, any way that turns slowly. */
     private double strike(int part, double x, double z) {
-        double t = 2 * Math.PI * RockDice.noise(seed ^ 0x54, x, z, 983_040, PERIOD);
+        double t = 2 * Math.PI * RockDice.noise(seed ^ 0x54, x, z, 995_328, PERIOD);
         double nx = plates.at(part, x, z) + 0.03 * Math.cos(t), nz = plates.at(part + 1, x, z) + 0.03 * Math.sin(t);
         return Math.atan2(-nx, nz);
     }

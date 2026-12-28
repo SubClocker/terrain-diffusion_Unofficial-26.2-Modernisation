@@ -23,11 +23,13 @@ public final class RockHistoryCheck {
         boolean planet = a.length > 0 && a[0].startsWith("planet:");
         long seed = a.length > 0 ? Long.parseLong(a[0].substring(planet ? 7 : 0)) : 4711;
         only = a.length > 1 ? a[1] : "";
-        RockHistory h = planet ? new RockHistory(new PlanetSource(seed, PlanetRockCheck.map(seed))) : world(seed);
+        RockHistory h = planet ? PlanetRockCheck.rock(seed) : world(seed);
         if (planet) land(h);
         what(h);
         say("a section is its points, bit for bit", () -> sections(h, h, 90) == 0);
         say("a section said to be one rock is one", () -> whole(h, false) == 0);
+        say("the place in a bed that a section gives is that of its points, to 2 m but for one in a thousand", () -> placed(h, 0));
+        say("a world that comes round again is the same after a round", () -> round(39_813_120));
         say("four threads in four orders, one emptying the caches", () -> order(h));
         say("faults: there and back", () -> faults(h, 1, 0));
         say("folds: there and back", () -> back(h, false));
@@ -46,6 +48,8 @@ public final class RockHistoryCheck {
         System.out.println("planted:");
         say("a section a centimetre off is found", () -> sections(h, new Moved(h, 0.01), 90) > 0);
         say("a section said to be one rock that has a block of another is found", () -> whole(h, true) > 0);
+        say("a place in a bed 3 m off is found", () -> !placed(h, 3));
+        say("a round that is a kilometre too long is found", () -> !round(39_814_144));
         say("an answer that depends on the last question is found", () -> !order(new Remembers(h)));
         say("a fault whose way back is a thousandth too short is found", () -> !faults(h, 0.999, 0));
         say("a fault that swells the rock by three parts in a million is found", () -> !faults(h, 1, 3e-6));
@@ -146,6 +150,48 @@ public final class RockHistoryCheck {
         }
         line("%d of %d points differ (%d changes of layer in them)", wrong, n * RockSection.SIZE, layers);
         return wrong;
+    }
+
+    /** Whether a section says for what blocks need how far up in its bed each of them lies. */
+    private static boolean placed(RockHistory h, double off) {
+        Random rnd = new Random(19);
+        RockSection s = new RockSection();
+        Rock r = new Rock();
+        long n = 0, far = 0;
+        double sum = 0, most = 0;
+        for (int t = 0; t < 1500; t++) {
+            double step = t % 3 == 0 ? 1 : t % 3 == 1 ? 3.75 : 7.5;
+            double[] p = spot(rnd, t);
+            h.section(p[0], p[1], p[2], step, RockField.BLOCKS, s);
+            for (int k = 0; k < 40; k++) {
+                int q = rnd.nextInt(RockSection.SIZE);
+                h.at(p[0] + ((q & 15) + 0.5) * step, p[1] + ((q >> 8) + 0.5) * step, p[2] + ((q >> 4 & 15) + 0.5) * step, RockField.KIND, r);
+                if (!r.kind.layered || Float.isNaN(r.above) && Float.isNaN(s.above[q])) continue;
+                double d = Math.abs(r.above - s.above[q] + off);
+                n++;
+                sum += d;
+                most = Math.max(most, d);
+                if (!(d <= 2)) far++;
+            }
+        }
+        line("%d points in beds: off by %.3f m on the mean, %.1f m at most, %.3f %% by more than 2 m", n, sum / n, most, 100.0 * far / n);
+        return far <= 0.001 * n;
+    }
+
+    /** Whether a world without plates that comes round after {@code round} metres is the same there. */
+    private static boolean round(double round) {
+        RockHistory h = new RockHistory(new RockSource.Seeded(5, round, (x, z) -> 700 + 1500 * RockDice.noise(77, x, z, 491_520, round)));
+        Random rnd = new Random(29);
+        Rock a = new Rock(), b = new Rock();
+        int wrong = 0, n = 4000;
+        for (int t = 0; t < n; t++) {
+            double x = -round / 2 + 60_000 * (rnd.nextDouble() - 0.5), y = -1500 + 4000 * rnd.nextDouble(), z = (rnd.nextDouble() - 0.5) * 1.8e7;
+            h.at(x, y, z, RockField.KIND, a);
+            h.at(x + round, y, z, RockField.KIND, b);
+            if (a.kind != b.kind || a.layer != b.layer) wrong++;
+        }
+        line("%d of %d places are another rock a round further on", wrong, n);
+        return wrong <= n / 1000;   // (right at a face the last digits decide)
     }
 
     /** Blocks that are something else than {@link RockField#whole} says of their section. */

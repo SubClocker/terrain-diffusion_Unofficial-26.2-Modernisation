@@ -53,6 +53,7 @@ public final class RockHistory implements RockField {
         final Joints joints = new Joints();
         final Corners corners = new Corners();
         final double[] moving = new double[6], heat = new double[2], cuts = new double[8];
+        final float[] above = new float[8];
 
         Desk(RockHistory h) {
             walk = new RockWalk(h);
@@ -500,6 +501,11 @@ public final class RockHistory implements RockField {
         return RockTone.of(calendar, layer);
     }
 
+    /** How likely (0..1) a place lies in the old, quiet core of a continent; without plates nobody knows, and it is the same small chance everywhere. */
+    public double old(double x, double z) {
+        return seas ? source.quiet(x, z) : 0.25;
+    }
+
     // ---- many points
 
     private static final int SMALL = 4;
@@ -729,7 +735,28 @@ public final class RockHistory implements RockField {
         double xa = x0 + (i0 + 0.5) * step, ya = y0 + (j0 + 0.5) * step, za = z0 + (k0 + 0.5) * step, more = (size - 1) * step;
         Rock r = d.rock;
         if (whole(xa, ya, za, xa + more, ya + more, za + more, n, d, r)) {
-            for (int k = k0; k < k0 + size; k++) for (int i = i0; i < i0 + size; i++) for (int j = j0; j < j0 + size; j++) put(r, out, RockSection.index(i, j, k));
+            byte kind = (byte) r.kind.ordinal();
+            int layer = r.layer;
+            // the place in the layer from the corners of the box
+            float[] c = d.above;
+            if (r.kind.layered) for (int q = 0; q < 8; q++) {
+                point(d.near, n, (q & 1) == 0 ? xa : xa + more, (q & 2) == 0 ? ya : ya + more, (q & 4) == 0 ? za : za + more, KIND, d, r);
+                c[q] = r.above;
+            }
+            else Arrays.fill(c, Float.NaN);
+            float part = 1f / (size - 1);
+            for (int j = 0; j < size; j++) {
+                float v = j * part, e0 = c[0] + v * (c[2] - c[0]), e1 = c[1] + v * (c[3] - c[1]), e2 = c[4] + v * (c[6] - c[4]), e3 = c[5] + v * (c[7] - c[5]);
+                for (int k = 0; k < size; k++) {
+                    float w = k * part, low = e0 + w * (e2 - e0), more1 = (e1 + w * (e3 - e1) - low) * part;
+                    int q = RockSection.index(i0, j0 + j, k0 + k);
+                    for (int i = 0; i < size; i++, q++) {
+                        out.kind[q] = kind;
+                        out.layer[q] = layer;
+                        out.above[q] = low + i * more1;
+                    }
+                }
+            }
             return;
         }
         if (size > SMALL) {
@@ -750,6 +777,7 @@ public final class RockHistory implements RockField {
     private static void put(Rock r, RockSection out, int q) {
         out.kind[q] = (byte) r.kind.ordinal();
         out.layer[q] = r.layer;
+        out.above[q] = r.above;
     }
 
     @Override

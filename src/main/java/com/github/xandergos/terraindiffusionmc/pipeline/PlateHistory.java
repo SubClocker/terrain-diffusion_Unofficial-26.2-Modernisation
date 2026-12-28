@@ -6,10 +6,12 @@ import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
  * What the plates ({@link PlanetTectonics}) did to each country, for the rock below it
  * ({@link com.github.xandergos.terraindiffusionmc.worldgen.rock.RockHistory}): where they press it together and since when, where
  * they pressed it once, where it is torn, where melt comes up, which way the belts run and on which side their core lies, and
- * how old the sea floor is. Cells of 30.7 km, one byte each, spread between them. Kept with the map ({@link KeptPlanet}); the
+ * how old the sea floor is. Cells of 30.7 km, one byte each, spread between them. Kept beside the map ({@link KeptPlanet}); the
  * plates' own grids are gone by the time anybody asks for rock.
  */
 public final class PlateHistory implements java.io.Serializable {
+    /** Metres per cell of the map's own grid. */
+    static final double M_PER_CELL = 7680;
     private static final int GW = PlanetMap.GW, GH = PlanetMap.GH, N = GW * GH;
 
     /** Parts of 0..1 (in 200 steps). */
@@ -171,9 +173,14 @@ public final class PlateHistory implements java.io.Serializable {
         of[part + 1][k] = (byte) Math.round(125 * z / l);
     }
 
+    /** A planet's own height (m above the sea) at any (col, row), before the terrain model draws it. */
+    public static float height(PlanetMap map, double col, double row) {
+        return map.trueElevation(col, row);
+    }
+
     /** One of the parts at a place, metres east and south of the middle of the map. */
     public double at(int part, double x, double z) {
-        double[] cr = PlanetMap.canon(x / PlanetMap.M_PER_CELL, z / PlanetMap.M_PER_CELL);
+        double[] cr = PlanetMap.canon(x / M_PER_CELL, z / M_PER_CELL);
         double gx = cr[0] / PlanetMap.G, gz = (cr[1] - PlanetMap.GR0) / PlanetMap.G;
         long c = (long) Math.floor(gx);
         int g = (int) Math.max(0, Math.min(GH - 2, Math.floor(gz))), a = Math.floorMod(c, GW), b = Math.floorMod(c + 1, GW);
@@ -195,7 +202,7 @@ public final class PlateHistory implements java.io.Serializable {
         if (part < PRESSED_SINCE) return v / 200;
         if (part < CORE_X) return 3 * v;
         // (past a pole the map is laid down again upside down)
-        boolean turned = (part == CORE_Z || part == OLD_Z || part == TORN_Z) && WorldPlanet.rowMirrored((long) Math.floor(z / PlanetMap.M_PER_CELL), PlanetMap.ZP);
+        boolean turned = (part == CORE_Z || part == OLD_Z || part == TORN_Z) && WorldPlanet.rowMirrored((long) Math.floor(z / M_PER_CELL), PlanetMap.ZP);
         return turned ? -v / 125 : v / 125;
     }
 

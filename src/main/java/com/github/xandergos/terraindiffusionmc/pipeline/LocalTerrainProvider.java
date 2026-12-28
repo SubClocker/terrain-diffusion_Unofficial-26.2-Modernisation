@@ -569,6 +569,30 @@ public final class LocalTerrainProvider {
     }
 
     /**
+     * Mean heights (m) of coarse cells (rows ci0..ci1, columns cj0..cj1) as the terrain models draw them, row by row. Any thread:
+     * the one that runs the models works them out itself, the others wait for it.
+     */
+    public static float[] coarseHeights(int ci0, int cj0, int ci1, int cj1) {
+        Callable<float[]> task = () -> {
+            FloatTensor t = getInstance().pipeline.getCoarseSlice(ci0, cj0, ci1, cj1);
+            int n = (ci1 - ci0) * (cj1 - cj0);
+            float[] out = new float[n];
+            for (int k = 0; k < n; k++) {
+                float w = t.data[6 * n + k], e = w > 1e-6f ? t.data[k] / w : 0f;
+                out[k] = Math.signum(e) * e * e;
+            }
+            return out;
+        };
+        try {
+            return onInferenceThread() ? task.call() : submitToInferenceThread(task);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("the coarse heights of cells " + ci0 + ", " + cj0, e);
+        }
+    }
+
+    /**
      * Drainage of n x n coarse cells ({@link com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork#survey}): needs
      * the coarse step of the terrain models only. In a world without rivers the discharge is 0 and no cell is a river.
      */
@@ -920,7 +944,7 @@ public final class LocalTerrainProvider {
 
     /**
      * The versions of the features added after the ground version that change a tile, packed (0 = all classic). Each has
-     * bits of its own; 28 to 30 are free, 20 to 25 taken.
+     * bits of its own; 28 to 30 are free, 20 to 23 and 25 taken.
      * Plants by species, soils and disturbance are not here: they change no tile.
      */
     private static int laterOptions() {
@@ -943,6 +967,7 @@ public final class LocalTerrainProvider {
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() & 1) << 18;  // 2 bits (which mouths get them, and their form): this one,
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() >> 1) << 27;  // and this one
         f |= com.github.xandergos.terraindiffusionmc.world.WorldShapes.version() << 19;      // 1 bit
+        f |= com.github.xandergos.terraindiffusionmc.world.WorldRock.version() << 24;        // 1 bit
         return f;
     }
 
@@ -961,6 +986,12 @@ public final class LocalTerrainProvider {
     public static PlanetMap planetMap() {
         LocalTerrainProvider p = INSTANCE;
         return p == null ? null : p.pipeline.planet();
+    }
+
+    /** What the plates of the current world did to each country, or null when its rock knows of none (see {@link WorldRock}). */
+    public static PlateHistory plateHistory() {
+        LocalTerrainProvider p = INSTANCE;
+        return p == null ? null : p.pipeline.plateHistory();
     }
 
     /** This world's river courses, or null when the world has no rivers. Inference thread only. */

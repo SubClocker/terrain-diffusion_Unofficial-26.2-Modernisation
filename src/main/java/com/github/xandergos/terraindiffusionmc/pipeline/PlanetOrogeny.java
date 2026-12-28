@@ -80,8 +80,6 @@ final class PlanetOrogeny implements java.io.Serializable {
     float gainA = 1, gainB = 1;
     /** The plates' structure below the model's reach (fold belts, volcanic fields), or null. */
     final TectonicRelief.Grids tectGrids;
-    /** With the plates: what they did to each country, for the rock. */
-    final PlateHistory plateHistory;
     /** The placed rift chains (no plates): {x[], y[], z[]} on the sphere, grid frame (read by Volcanism). */
     final List<double[][]> riftLines = new ArrayList<>();
     /** The placed chains, for maps and tests: {kind, length km, crest m, lon0, lat0, lon1, lat1}. */
@@ -237,7 +235,6 @@ final class PlanetOrogeny implements java.io.Serializable {
         }
         this.fromPlates = plates;
         this.tectGrids = tect != null ? new TectonicRelief.Grids(tect) : null;
-        this.plateHistory = tect != null ? new PlateHistory(tect, seed) : null;
         this.tectonics = tect == null ? null : PlanetMap.Tectonics.of(tect);
         if (KEEP_PLATES) this.tect = tect;
         final PlanetTectonics tc = tect;

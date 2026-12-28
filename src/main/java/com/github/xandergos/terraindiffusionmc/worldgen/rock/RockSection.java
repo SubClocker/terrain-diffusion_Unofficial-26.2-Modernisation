@@ -15,6 +15,11 @@ public final class RockSection {
     /** As in {@link Rock}. */
     public final int[] layer = new int[SIZE];
     public final float[] hard = new float[SIZE], dissolves = new float[SIZE];
+    /**
+     * With {@link RockField#BLOCKS} only: metres above the base of the layer, as in {@link Rock}. Within one bed it is worked out at the corners of
+     * a box of points and spread between them, so on a bent bed it may be off by a metre or so.
+     */
+    public final float[] above = new float[SIZE];
     /** The kind of every point if they are all of one kind, else null. */
     public RockKind single;
 

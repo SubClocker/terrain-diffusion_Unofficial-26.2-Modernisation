@@ -23,7 +23,7 @@ import java.util.List;
 public interface RockField {
     /** Parts of an answer, to be added up. */
     int KIND = 1, PLANE = 2, JOINTS = 4, FAULT = 8, ALL = 15;
-    /** For {@link #section}, in place of KIND: only the kind and the layer, which is all a block needs. It can be much cheaper. */
+    /** For {@link #section}, in place of KIND: only the kind, the layer and the place in it, which is all a block needs. It can be much cheaper. */
     int BLOCKS = 16;
 
     /** Faults further away than this (m) are not reported by {@link #at} and {@link #section}. */
@@ -55,6 +55,7 @@ public interface RockField {
                         out.layer[q] = r.layer;
                         out.hard[q] = r.hard;
                         out.dissolves[q] = r.dissolves;
+                        out.above[q] = r.above;
                         if (first == null) first = r.kind;
                         one &= r.kind == first;
                     }
