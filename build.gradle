@@ -483,6 +483,16 @@ def pondWaysCheck = tasks.register('pondWaysCheck', JavaExec) {
 }
 check.dependsOn pondWaysCheck
 
+// Steep rivers of some width fall in drops of two blocks and more with level pools between them (a second; see the class).
+def steepWaterCheck = tasks.register('steepWaterCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a steep river comes down in one-block sills, or its water is raised.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.SteepWaterCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn steepWaterCheck
+
 // The land about the mouths of rivers: no wall along the edge of a router's cell, no line across the valley's sides (some seconds; see the class).
 def mouthEdgesCheck = tasks.register('mouthEdgesCheck', JavaExec) {
     group = 'verification'

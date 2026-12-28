@@ -14,11 +14,13 @@ package com.github.xandergos.terraindiffusionmc.world;
  *   <li>{@link #MOUTHS} (3): and a river or brook that ends in the sea comes over the edge of the router's cell as wide as it was,
  *   and widens only then; before, it stood up to three times as wide on one side of the edge as on the other. Here and not with
  *   the deltas ({@link WorldDeltas}), as it holds for mouths of every size and in worlds without deltas too.</li>
+ *   <li>{@link #STEEP} (4): and a river that comes down by a block and more within its own width does so in drops of two blocks and
+ *   more, with level pools between them (see {@code hydro.SteepWater}); before, in one-block sills from bank to bank.</li>
  * </ul>
  */
 public final class WorldBrooks {
-    public static final int SWINGING = 0, BENDS = 1, THROUGH_PONDS = 2, MOUTHS = 3;
-    public static final int CURRENT = MOUTHS;
+    public static final int SWINGING = 0, BENDS = 1, THROUGH_PONDS = 2, MOUTHS = 3, STEEP = 4;
+    public static final int CURRENT = STEEP;
     /** Key in the world's {@code feature_versions} map. */
     public static final String KEY = "brooks";
 
@@ -43,6 +45,11 @@ public final class WorldBrooks {
     /** Whether what ends in the sea widens only after it has come over its cell's edge. */
     public static boolean mouths() {
         return version >= MOUTHS;
+    }
+
+    /** Whether steep water of some width falls from pool to pool. */
+    public static boolean steepWater() {
+        return version >= STEEP;
     }
 
     /** @return true if it changed (terrain caches must then be dropped) */

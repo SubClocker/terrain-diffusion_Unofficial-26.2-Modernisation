@@ -2269,12 +2269,29 @@ public final class RiverRouter {
         // the valleys the rivers now lie in, once their levels are settled
         int backed = LongProfile.backwater(reaches, fg);
         if (backed > 0) res.notes.append(" [backed up ").append(backed).append("]");
-        ValleyShape.apply(reaches, fg, in(ci), in(cj), r -> laterMouth(ci, cj, r.discharge == null ? 0f : r.discharge[r.n - 1]));
+        java.util.function.Predicate<Reach> later = r -> laterMouth(ci, cj, r.discharge == null ? 0f : r.discharge[r.n - 1]);
+        if (WorldBrooks.steepWater() && !ExactPlaces.on()) stepDown(ci, cj, reaches, res, fg, later);
+        ValleyShape.apply(reaches, fg, in(ci), in(cj), later);
         if (WorldBrooks.throughPonds()) {
             int ways = PondWays.lay(ci, cj, reaches, lakes, fg, this::hash01);
             if (ways > 0) res.notes.append(" [through ponds ").append(ways).append("]");
         }
         return res;
+    }
+
+    /** Lets the cell's steep water of some width fall from pool to pool ({@link SteepWater}) wherever no waterfall ({@link Waterfalls}) takes its drop. */
+    private void stepDown(int ci, int cj, List<Reach> reaches, CellRivers res, FineGround fg, java.util.function.Predicate<Reach> later) {
+        float bm = RES / WorldScaleManager.getCurrentScale();
+        List<SteepWater.Stretch> steep = SteepWater.stretches(reaches, bm);
+        if (steep.isEmpty()) return;
+        // (the falls are chosen among the courses as they lie in their valleys)
+        CellRivers as = new CellRivers(ci, cj, new ArrayList<>(reaches), res.lakes, res.pondRise, res.info);
+        ValleyShape.apply(as.reaches, fg, in(ci), in(cj), later);
+        for (SteepWater.Stretch f : Waterfalls.zones(as, bm)) steep.removeIf(s -> s.reach() == f.reach() && s.a() < f.b() && f.a() < s.b());
+        List<Reach> made = SteepWater.lay(reaches, steep, res.oi, res.oj, bm);
+        if (made.isEmpty()) return;
+        res.notes.append(" [steep water ").append(made.size()).append("]");
+        meetRivers(reaches, made);
     }
 
     /** Relief version 7: steepest (m/m) a stream comes down to the river it hangs over. */
@@ -2302,6 +2319,13 @@ public final class RiverRouter {
      * @return how many reaches were lowered
      */
     static int meetRivers(List<Reach> reaches) {
+        return meetRivers(reaches, null);
+    }
+
+    /** As {@link #meetRivers(List)}, only for what joins one of {@code lower} (and in turn those lowered for them); null: any. */
+    private static int meetRivers(List<Reach> reaches, List<Reach> lower) {
+        java.util.Set<Reach> to = lower == null ? null : java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        if (to != null) to.addAll(lower);
         int lowered = 0;
         for (int pass = 0; pass < 4; pass++) {
             int changed = 0;
@@ -2314,6 +2338,7 @@ public final class RiverRouter {
                 for (int o = 0; o < reaches.size(); o++) {
                     if (o == idx) continue;
                     Reach p = reaches.get(o);
+                    if (to != null && !to.contains(p)) continue;
                     if (ei < p.minI - HANG_NEAR_PX || ei > p.maxI + HANG_NEAR_PX || ej < p.minJ - HANG_NEAR_PX || ej > p.maxJ + HANG_NEAR_PX) continue;
                     for (int k = 0; k + 1 < p.n; k++) {
                         float di = p.i[k + 1] - p.i[k], dj = p.j[k + 1] - p.j[k];
@@ -2347,6 +2372,7 @@ public final class RiverRouter {
                 o.kind = r.kind;
                 o.meandered = r.meandered;
                 reaches.set(idx, o);
+                if (to != null) to.add(o);
                 changed++;
             }
             lowered += changed;
