@@ -460,6 +460,9 @@ public final class ShaderPackInstaller {
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag + "    mat3 td_tbn = mat3(tbn[0], tbn[1], td_fall_found ? td_fall_side : td_fall_level ? vec3(0.0, 1.0, 0.0) : tbn[2]);\n"
                                 + "    vec3 td_at = td_fall_found || td_fall_level ? td_fall_scene : position_scene;\n#define tbn td_tbn\n#define position_scene td_at\n#endif\n\n"
                                 + "    // Shadows\n\n#ifndef NO_NORMAL\n"),
+                // (Photon's shadow falls whole where a side turns away from the light; the sheet has round corners, and there it comes on slowly)
+                new Edit(gt, "    // Diffuse lighting\n",
+                        "#if defined PROGRAM_GBUFFERS_WATER\n    if (td_fall_found) shadows *= td_fall_turned(td_fall_side, light_dir); " + tag + "#endif\n\n    // Diffuse lighting\n"),
                 new Edit(gt, "    if (material.ssr_multiplier > eps) {\n",
                         "    td_wave_reflection_material(material, normal); " + tag + "    if (material.ssr_multiplier > eps) {\n"),
                 new Edit(gt, "    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n",
@@ -517,6 +520,7 @@ public final class ShaderPackInstaller {
                                 + "    td_surf_eye = length(position_scene);\n"
                                 + "    td_surf_layer(layer_dist, direction_world);\n"
                                 + "    if (td_surf_gone() || material_mask == MATERIAL_WATER && !td_surf_on() && td_fall_hidden(position_scene, tbn[2], isEyeInWater != 1)) { discard; return; }\n"
+                                + "    if (material_mask == MATERIAL_WATER && td_wake_behind(position_scene)) { discard; return; }\n"
                                 + "#endif\n\n    // Get material and normal\n"),
                 new Edit(gt, "    // Specular reflections\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag

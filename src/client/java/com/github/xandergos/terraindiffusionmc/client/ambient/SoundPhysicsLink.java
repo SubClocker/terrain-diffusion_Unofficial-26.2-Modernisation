@@ -10,6 +10,7 @@ import com.mojang.logging.LogUtils;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.ChannelAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
@@ -217,9 +218,11 @@ public final class SoundPhysicsLink {
         ClientLevel level = Minecraft.getInstance().level;
         if (!on || level == null) return;
         Vec3 own = new Vec3(s.x(), s.y(), s.z()), ear = Minecraft.getInstance().gameRenderer.mainCamera().position();
-        Vec3 from = way(level, s, own, ear), heard = bend(own, from, ear);
-        // (what starts silent may start at the very place; what is loud at once has to be as far off as it is)
-        s.begin(heard, s.silent() && !theirs ? from.subtract(own) : heard);
+        Vec3 from = way(level, s, own, ear), heard = bend(own, from, ear), there = from.subtract(own);
+        // (that mod finds the walls between the ear and the place told: the very place then, and not one on the way to it that is as
+        // near as the sound's own. Only what is loud at once and softer with the distance has to be as far off as it is.)
+        boolean flat = s.getAttenuation() == SoundInstance.Attenuation.NONE;
+        s.begin(flat && theirs ? there : heard, flat || s.silent() && !theirs ? there : heard);
     }
 
     /**
