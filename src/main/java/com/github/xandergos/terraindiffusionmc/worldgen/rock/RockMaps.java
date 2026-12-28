@@ -48,7 +48,7 @@ final class RockMaps {
         double p = h.period, height = f.height(x, z), pressed = f.pressed(x, z), once = f.pressedOnce(x, z);
         double left2 = left(h, 2, x, z, height, pressed), left1 = left(h, 1, x, z, height, pressed), left0 = left1 + left(h, 0, x, z, height, pressed);
         // Where every cover is worn off at the mean height of the land, a massif has come up: there the covers are gone from its peaks too.
-        double worn = Math.max(0, -Math.max(left2, Math.max(left1, left0))), gone = 900 * (1 - Math.exp(-worn / 150));
+        double worn = Math.max(0, -Math.max(left2, Math.max(left1, left0))), gone = 1200 * (1 - Math.exp(-worn / 60));
         double b2 = height - left2 + gone, b1 = height - left1 + gone, b0 = height - left0 + gone;
         double hills = RockDice.noise(s ^ 0x71, x, z, 7_680, p);
         for (int e = 0; e < RockCalendar.PILES; e++) {
