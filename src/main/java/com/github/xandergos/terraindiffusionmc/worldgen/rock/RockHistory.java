@@ -495,6 +495,11 @@ public final class RockHistory implements RockField {
         };
     }
 
+    /** The family of colours of a layer, by its number ({@link Rock#layer}). */
+    public RockTone tone(int layer) {
+        return RockTone.of(calendar, layer);
+    }
+
     // ---- many points
 
     private static final int SMALL = 4;
