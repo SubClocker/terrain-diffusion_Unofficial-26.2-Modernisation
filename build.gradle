@@ -419,7 +419,7 @@ def villageCheck = tasks.register('villageCheck', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.github.xandergos.terraindiffusionmc.village.GrowthCheck'
     def folder = layout.buildDirectory.dir('village-check').get().asFile
-    args folder.path, '220', '8'
+    args folder.path, '220', '8', '17'   // (two of the 220 places: one of 13 people, and one of 41 houses with paved streets and trees)
     systemProperty 'fields', 'true'
     maxHeapSize = '450m'
     doFirst { folder.deleteDir(); folder.mkdirs() }   // (the check puts empty files where the game would fetch the terrain models)
