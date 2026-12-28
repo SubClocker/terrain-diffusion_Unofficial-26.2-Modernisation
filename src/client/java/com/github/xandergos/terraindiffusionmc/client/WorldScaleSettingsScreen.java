@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
+import com.github.xandergos.terraindiffusionmc.client.far.FarView;
 import com.github.xandergos.terraindiffusionmc.cubic.TallSwitch;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles;
@@ -315,9 +316,13 @@ public final class WorldScaleSettingsScreen extends Screen {
             trueSizeButton.setValue(false);
         }
         trueSizeButton.active = can;
-        trueSizeButton.setTooltip(Tooltip.create(Component.translatable(MOD_ID + ".world_settings.true_size."
-                + (can ? "tooltip" : TallSwitch.ON ? "planets_only" : "switched_off"))));
-        setCentered(scaleHelpWidget, (trueSize ? Component.translatable(MOD_ID + ".world_settings.true_size.help") : SCALE_HELP).copy().withStyle(ChatFormatting.GRAY));
+        // (another mod that draws far land: it stays the player's choice, but is said)
+        String other = can ? FarView.inTheWay() : null;
+        var tooltip = Component.translatable(MOD_ID + ".world_settings.true_size." + (can ? "tooltip" : TallSwitch.ON ? "planets_only" : "switched_off"));
+        trueSizeButton.setTooltip(Tooltip.create(other == null ? tooltip
+                : Component.translatable(MOD_ID + ".world_settings.true_size.in_the_way", other).append("\n\n").append(tooltip)));
+        setCentered(scaleHelpWidget, trueSize && other != null ? Component.translatable(MOD_ID + ".world_settings.true_size.in_the_way.help", other).withStyle(ChatFormatting.YELLOW)
+                : (trueSize ? Component.translatable(MOD_ID + ".world_settings.true_size.help") : SCALE_HELP).copy().withStyle(ChatFormatting.GRAY));
         scaleTextField.setValue(trueSize ? "1:1" : typedScale);
         scaleTextField.setEditable(!trueSize);
         scaleTextField.active = !trueSize;

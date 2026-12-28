@@ -8,6 +8,7 @@ Contents:
 - [From metres to blocks](#from-metres-to-blocks)
 - [World scales](#world-scales)
 - [Scales 7 and 8: the lowered sea](#scales-7-and-8-the-lowered-sea)
+- [1:1 worlds (test)](#11-worlds-test)
 - [World creation options](#world-creation-options)
 - [Terrain versions and decor versions](#terrain-versions-and-decor-versions)
 - [Smooth coastlines](#smooth-coastlines)
@@ -165,6 +166,30 @@ To keep the rest of the game working with a sea that is not at Y 63:
 
 Scales 7 and 8 are **experimental**. The lowered sea touches many vanilla systems; expect odd cases with structures,
 mob spawning heights and other mods that assume a sea level of 63.
+
+## 1:1 worlds (test)
+
+**Experimental.** One block is one metre, in width and in height. The sea lies at Y 0 and the world reaches from Y -11,104 to
+Y 11,983, so the deepest trench and the highest summit fit in without being squeezed. The planet is 39,813 km around.
+
+- **How to make one:** on the world creation screen open *Terrain Settings*, choose the continents *Earth* or *Supercontinent* (the
+  two planets) and switch on *1:1 (1 block = 1 metre)*. The world scale does not count then. The other kinds of worlds cannot be 1:1.
+- **What the terrain model gives and what the mod adds:** the model has one point every 30 m, so 900 columns share one of its
+  points. Smaller shapes between them (gullies, ledges, the roughness of rock, river beds, beaches) are the mod's own.
+- **Distant land:** Distant Horizons and Voxy cannot store such heights. The mod draws the land beyond the chunks itself, with Iris and Photon +
+  TD Weather, up to 490 km out (option *Distant Land in 1:1 Worlds*). Distant Horizons may stay installed: it rests in a 1:1 world
+  (also in its Nether and End) and draws again in every other one, with the settings you gave it. Voxy has to be taken out while you play a 1:1 world,
+  or nothing is drawn beyond the chunks.
+
+What is missing or different in this first version:
+
+- The rock is solid: no caves, lava tubes or karst caves, also where those biomes are switched on.
+- No villages, no roads and none of the game's own buildings.
+- No atolls. The sea bed close to the shore is made deeper than the model has it, but not enough for real surf.
+- Land appears behind fast flying: the terrain model has to make it first.
+- Monsters and animals come only within the uppermost 128 blocks of the ground, not deep down in mines.
+- In the polar summer it does not get dark, so no monsters come there then.
+- Other scales cannot be turned into 1:1 worlds, nor 1:1 worlds into another scale.
 
 ## World creation options
 
