@@ -2227,6 +2227,10 @@ public final class RiverRouter {
         int backed = LongProfile.backwater(reaches, fg);
         if (backed > 0) res.notes.append(" [backed up ").append(backed).append("]");
         ValleyShape.apply(reaches, fg, in(ci), in(cj));
+        if (WorldBrooks.throughPonds()) {
+            int ways = PondWays.lay(ci, cj, reaches, lakes, fg, this::hash01);
+            if (ways > 0) res.notes.append(" [through ponds ").append(ways).append("]");
+        }
         return res;
     }
 

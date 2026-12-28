@@ -1,5 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.hydro;
 
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -39,7 +42,9 @@ public final class RiverDelta {
     /** The river it grew from (as laid before it), and the vertex where its delta begins. */
     final RiverRouter.Reach river;
     /** The same as wide as its water makes it ({@link #unopened}). */
-    private final RiverRouter.Reach laid;
+    private RiverRouter.Reach laid;
+    /** Whether it has the later form ({@link com.github.xandergos.terraindiffusionmc.world.WorldDeltas#BENDS}): the river's last way to the first fork in bends, and brooks that wind. */
+    private final boolean bends;
     final int head;
     /** The arms, each from its fork to its end, counted as the river. */
     public final List<RiverRouter.Reach> arms = new ArrayList<>();
@@ -63,7 +68,7 @@ public final class RiverDelta {
     private int[] down;
 
     /** The delta of the river {@code r} of cell (ci, cj) from its vertex {@code head} on, as it has grown on its grid, whose corner is at (li, lj), counted as the river's places are. */
-    public RiverDelta(int ci, int cj, int li, int lj, RiverRouter.Reach r, int head, float radius, DeltaGrowth grown) {
+    public RiverDelta(int ci, int cj, int li, int lj, RiverRouter.Reach r, int head, float radius, DeltaGrowth grown, boolean bends) {
         DeltaGrowth.Site s = grown.s;
         this.ci = ci;
         this.cj = cj;
@@ -76,8 +81,8 @@ public final class RiverDelta {
         this.px = s.dx / RES;
         this.n = s.n;
         this.river = r;
+        this.bends = bends;
         laid = unopened(r);
-        this.head = head;
         this.radius = radius;
         this.q = s.q;
         this.seed = s.seed;
@@ -96,7 +101,9 @@ public final class RiverDelta {
         age = land(growth.born, 1f);
         open = land(growth.open, 1f);
         ridges = ridges(s.dx);
-        build(s);
+        build(s, head);
+        this.head = bends ? bend(head) : head;
+        head = this.head;
         int m = 0;
         for (RiverRouter.Reach a : arms) m += a.n - 1;
         float[] l = new float[8 * (m + r.n)];
@@ -282,7 +289,7 @@ public final class RiverDelta {
     /** Depth (m) by which an arm is still cut below the sea floor at its mouth, fading to none where it ends. */
     private static final float SEA_CUT = 8f;
 
-    private void build(DeltaGrowth.Site s) {
+    private void build(DeltaGrowth.Site s, int head) {
         int count = growth.arms.size();
         // the river's own levels along its old course, by the way (m) left to the old mouth
         float all = river.along[river.n - 1];
@@ -310,7 +317,7 @@ public final class RiverDelta {
         for (int a = 0; a < count; a++) {
             DeltaGrowth.Arm m = growth.arms.get(a);
             if (m.dead || m.share <= 0f || m.n < 3) continue;
-            RiverRouter.Reach r = reach(s, a, m, first[a], all);
+            RiverRouter.Reach r = reach(s, a, m, first[a], all, head);
             if (r != null) arms.add(r);
         }
     }
@@ -350,7 +357,7 @@ public final class RiverDelta {
 
     private float quarter;
 
-    private RiverRouter.Reach reach(DeltaGrowth.Site s, int id, DeltaGrowth.Arm m, float from, float all) {
+    private RiverRouter.Reach reach(DeltaGrowth.Site s, int id, DeltaGrowth.Arm m, float from, float all, int head) {
         float step = 0.25f * s.dx;
         float w0 = growth.width(id, 0);
         int skip = Math.max(1, Math.round(Math.max(25f, 0.3f * w0) / step));
@@ -425,6 +432,119 @@ public final class RiverDelta {
         return o;
     }
 
+    /**
+     * The river's way from the cell's edge to the first fork, bent as a river of its size bends. The router lays it straight for some way
+     * behind the edge, so that both cells meet, and from there in straight stretches between points far apart; that is mended where a river
+     * runs through a cell, but not on this short piece. Its course becomes a running mean of itself over about its width: no corner is left,
+     * and it still leaves the edge and comes to the fork where it did, and at the edge in the same direction.
+     *
+     * @return the vertex of {@link #laid} at the delta's head, for it has more of them now
+     */
+    private int bend(int head) {
+        RiverRouter.Reach t = arms.isEmpty() || growth.arms.get(0).dead || growth.arms.get(0).share <= 0f || growth.arms.get(0).n < 3 ? null : arms.get(0);
+        if (t == null || laid.n < 2) return head;
+        int core = t.n - (growth.arms.get(0).mouth ? OUT : 0);
+        float w = 2f * laid.halfWidth[head], above = laid.along[head] - laid.along[0], end = above + Math.min(t.along[core - 1], 3f * w);
+        if (end < w) return head;
+        // both stretches as one course, with a point every so often
+        int m = head + core;
+        float[] i = new float[m], j = new float[m], s = new float[m];
+        for (int k = 0; k < m; k++) {
+            RiverRouter.Reach o = k <= head ? laid : t;
+            int v = k <= head ? k : k - head;
+            i[k] = o.i[v];
+            j[k] = o.j[v];
+            s[k] = k <= head ? laid.along[k] - laid.along[0] : above + t.along[v];
+        }
+        int many = Math.max(12, Math.round(end / Math.max(10f, w / 12f)));
+        float step = end / many, sigma = BEND * w / step;
+        int far = (int) Math.ceil(2.5f * sigma);
+        float[] y = new float[many + 1 + 2 * far], x = new float[y.length];
+        for (int k = 0; k < y.length; k++) {
+            // (beyond its ends it goes on straight)
+            float at = (k - far) * step;
+            int v = 1;
+            while (v < m - 1 && s[v] < at) v++;
+            float f = (at - s[v - 1]) / Math.max(1e-3f, s[v] - s[v - 1]);
+            y[k] = i[v - 1] + f * (i[v] - i[v - 1]);
+            x[k] = j[v - 1] + f * (j[v] - j[v - 1]);
+        }
+        float[] di = new float[many + 1], dj = new float[many + 1];
+        for (int k = 0; k <= many; k++) {
+            float sum = 0f, a = 0f, b = 0f;
+            for (int u = -far; u <= far; u++) {
+                float g = (float) Math.exp(-0.5f * u * u / (sigma * sigma));
+                sum += g;
+                a += g * y[k + far + u];
+                b += g * x[k + far + u];
+            }
+            float ease = smooth(k * step / w) * smooth((end - k * step) / w);
+            di[k] = ease * (a / sum - y[k + far]);
+            dj[k] = ease * (b / sum - x[k + far]);
+        }
+        // the river above the head, with more points; and the first arm
+        int more = head < 1 ? 1 : Math.max(head + 1, 1 + Math.round(above / Math.max(25f, 0.25f * w)));
+        if (head >= 1) {
+            float[] at = new float[more + laid.n - head - 1];
+            for (int k = 0; k < at.length; k++) at[k] = k < more ? laid.along[0] + above * k / (more - 1f) : laid.along[head + 1 + k - more];
+            laid = moved(laid, at, laid.along[0], step, di, dj);
+        }
+        arms.set(0, moved(t, t.along, -above, step, di, dj));
+        return more - 1;
+    }
+
+    /** Over how many of its widths (as a standard deviation) the river's course above the first fork is a mean. */
+    private static final float BEND = 0.8f;
+
+    /** A reach with vertices at these places along it, moved by {@code di, dj}, which are given every {@code step} metres from the place {@code from} on. */
+    private static RiverRouter.Reach moved(RiverRouter.Reach r, float[] at, float from, float step, float[] di, float[] dj) {
+        RiverRouter.Reach o = at(r, at);
+        for (int k = 0; k < at.length; k++) {
+            float t = (at[k] - from) / step;
+            if (t < 0f || t >= di.length - 1) continue;
+            int v = (int) t;
+            o.i[k] += di[v] + (t - v) * (di[v + 1] - di[v]);
+            o.j[k] += dj[v] + (t - v) * (dj[v + 1] - dj[v]);
+        }
+        return again(o);
+    }
+
+    /** A reach with vertices at these places along it (m, rising). */
+    private static RiverRouter.Reach at(RiverRouter.Reach r, float[] at) {
+        RiverRouter.Reach o = new RiverRouter.Reach(at(r, r.i, at), at(r, r.j, at), at(r, r.level, at), at(r, r.halfWidth, at), at(r, r.depth, at), at(r, r.bank, at),
+                at(r, r.reachLimit, at), r.mouth, at(r, r.along, at), at(r, r.curvature, at), at(r, r.braid, at), at(r, r.detail, at));
+        o.junction = r.junction;
+        o.discharge = at(r, r.discharge, at);
+        o.floor = at(r, r.floor, at);
+        o.plain = at(r, r.plain, at);
+        o.fill = at(r, r.fill, at);
+        o.side = at(r, r.side, at);
+        o.cut = at(r, r.cut, at);
+        o.kind = r.kind;
+        o.oxbowAge = r.oxbowAge;
+        o.meandered = r.meandered;
+        return o;
+    }
+
+    private static float[] at(RiverRouter.Reach r, float[] a, float[] at) {
+        if (a == null) return null;
+        float[] o = new float[at.length];
+        for (int k = 0, v = 1; k < at.length; k++) {
+            while (v < r.n - 1 && r.along[v] < at[k]) v++;
+            float l = r.along[v] - r.along[v - 1], t = l > 0f ? Math.max(0f, Math.min(1f, (at[k] - r.along[v - 1]) / l)) : 0f;
+            o[k] = t == 0f ? a[v - 1] : t == 1f ? a[v] : a[v - 1] + t * (a[v] - a[v - 1]);
+        }
+        return o;
+    }
+
+    /** A reach whose vertices were moved, with its length, bends and bounds reckoned again. */
+    private static RiverRouter.Reach again(RiverRouter.Reach r) {
+        for (int k = 1; k < r.n; k++) r.along[k] = r.along[k - 1] + (float) Math.hypot(r.i[k] - r.i[k - 1], r.j[k] - r.j[k - 1]) * RES;
+        float[] turns = turns(r.i, r.j);
+        for (int k = 0; k < r.n; k++) r.curvature[k] = turns[k] * r.detail[k];
+        return r.with(r.halfWidth, r.depth, r.bank, r.plain);
+    }
+
     /** {@link RiverRouter.Reach#kind} of a delta's arm. */
     public static final int ARM = 6;
     /** Vertices by which an arm that reaches the coast goes on into the sea. */
@@ -465,15 +585,16 @@ public final class RiverDelta {
         List<RiverRouter.Reach> list = new ArrayList<>();
         boolean home = b.ci == ci && b.cj == cj;
         boolean[] used = new boolean[n * n];   // by the creeks of this cell
+        List<RiverRouter.Reach> creeks = new ArrayList<>();
         for (int k = 0; k < b.reaches.size(); k++) {
             RiverRouter.Reach r = b.reaches.get(k);
             if (home && same(r)) {
-                if (head >= 2) list.add(part(laid, head + 1, false).moved(bi, bj));
+                if (head >= 1) list.add(part(laid, head + 1, false).moved(bi, bj));
                 continue;
             }
             // (what led the river on from its old mouth into the sea)
             if (home && r.mouth && Math.hypot(r.i[0] - mouthI, r.j[0] - mouthJ) < 1.5f) continue;
-            RiverRouter.Reach c = clipped(r, i0, j0, used);
+            RiverRouter.Reach c = clipped(r, i0, j0, used, b.reaches, creeks);
             if (c != null) list.add(c == r ? cell.reaches.get(k) : c.moved(bi, bj));
         }
         for (RiverRouter.Reach a : arms) {
@@ -517,7 +638,7 @@ public final class RiverDelta {
      * Another river of a cell the delta reaches into: it ends in the first arm it meets; and where its old mouth now lies
      * on the delta's land, it runs on as a creek to the nearest arm or the sea.
      */
-    private RiverRouter.Reach clipped(RiverRouter.Reach r, float i0, float j0, boolean[] used) {
+    private RiverRouter.Reach clipped(RiverRouter.Reach r, float i0, float j0, boolean[] used, List<RiverRouter.Reach> beside, List<RiverRouter.Reach> creeks) {
         if (r.maxI < li || r.maxJ < lj || r.minI > li + n * px || r.minJ > lj + n * px) return r;
         int n = r.n;
         for (int k = 0; k < n; k++) {
@@ -576,7 +697,70 @@ public final class RiverDelta {
         if (o.cut != null) Arrays.fill(o.cut, Math.max(0, n - 6), len, 20f);
         o.kind = r.kind;
         o.meandered = r.meandered;
+        if (bends) creeks.add(o = winding(o, n - 1, beside, r, creeks));
         return narrowed(o, true);
+    }
+
+    /**
+     * A brook that runs on over the delta's land, from its vertex {@code from} on in the bends such a brook makes ({@link StreamBends}): the way
+     * found down the grid is only its guide. It ends in the arm or the brook it ended in.
+     */
+    private RiverRouter.Reach winding(RiverRouter.Reach r, int from, List<RiverRouter.Reach> beside, RiverRouter.Reach self, List<RiverRouter.Reach> creeks) {
+        // (a little of the brook above comes along, or a corner would stay at its old mouth)
+        while (from > 1 && self.along[self.n - 1] - r.along[from] < 60f) from--;
+        List<StreamBends.Course> all = new ArrayList<>();
+        StreamBends.Course c = course(r, from, 1f);
+        float[] guide = c.y.clone();
+        guide[0] = r.along[from];
+        for (int k = 1; k < c.n; k++) guide[k] = guide[k - 1] + (float) Math.hypot(c.y[k] - c.y[k - 1], c.x[k] - c.x[k - 1]);
+        int x0 = Math.max(0, Math.min(n * n - 1, (int) ((r.i[from] - li) / px) * n + (int) ((r.j[from] - lj) / px)));
+        c.dice = salt -> chance(x0, 0x5b1d + salt);
+        all.add(c);
+        float i0 = Float.MAX_VALUE, j0 = i0, i1 = -i0, j1 = -i0, room = 300f / RES;
+        for (int k = from; k < r.n; k++) {
+            i0 = Math.min(i0, r.i[k] - room);
+            j0 = Math.min(j0, r.j[k] - room);
+            i1 = Math.max(i1, r.i[k] + room);
+            j1 = Math.max(j1, r.j[k] + room);
+        }
+        // (onto the middle of another brook of the new land, not just to its edge)
+        for (RiverRouter.Reach a : creeks) if (a.maxI > i0 && a.maxJ > j0 && a.minI < i1 && a.minJ < j1) all.add(river(course(a, 0, 0.01f)));
+        for (RiverRouter.Reach a : arms) if (a.maxI > i0 && a.maxJ > j0 && a.minI < i1 && a.minJ < j1) all.add(river(course(a, 0, 1f)));
+        for (RiverRouter.Reach a : beside)
+            if (a != self && a.kind != RiverRouter.OXBOW && !same(a) && a.maxI > i0 && a.maxJ > j0 && a.minI < i1 && a.minJ < j1) all.add(river(course(a, 0, 1f)));
+        c.joins = StreamBends.near(all, 0);
+        StreamBends.Look look = ExactPlaces.on() ? StreamBends.Look.METRE : StreamBends.Look.blocks(RES / WorldScaleManager.getCurrentScale());
+        StreamBends.lay(all, n * px * RES, look, (y, x) -> 1f);
+        float[] s = new float[from + c.n];
+        for (int k = 0; k < s.length; k++) s[k] = k < from ? r.along[k] : c.s != null ? r.along[from] + c.s[k - from] : guide[k - from];
+        RiverRouter.Reach o = at(r, s);
+        for (int k = from + 1; k < s.length; k++) {
+            o.i[k] = li + c.y[k - from] / RES;
+            o.j[k] = lj + c.x[k - from] / RES;
+        }
+        return again(o);
+    }
+
+    private static StreamBends.Course river(StreamBends.Course c) {
+        c.river = true;
+        return c;
+    }
+
+    /** A reach from one of its vertices on, in metres from the grid's corner, {@code wide} times as wide. */
+    private StreamBends.Course course(RiverRouter.Reach r, int from, float wide) {
+        StreamBends.Course c = new StreamBends.Course();
+        c.n = r.n - from;
+        c.y = new float[c.n];
+        c.x = new float[c.n];
+        c.width = new float[c.n];
+        c.level = Arrays.copyOfRange(r.level, from, r.n);
+        c.q = r.discharge == null ? new float[c.n] : Arrays.copyOfRange(r.discharge, from, r.n);
+        for (int k = 0; k < c.n; k++) {
+            c.y[k] = (r.i[from + k] - li) * RES;
+            c.x[k] = (r.j[from + k] - lj) * RES;
+            c.width[k] = 2f * wide * r.halfWidth[from + k];
+        }
+        return c;
     }
 
     /**
