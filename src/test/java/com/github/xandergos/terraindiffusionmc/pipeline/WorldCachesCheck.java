@@ -59,7 +59,7 @@ public final class WorldCachesCheck {
                 "trees.LivingTreePlacer.SCRATCH", "trees.TreeFelling.QUIET", "trees.TreeFelling.CUT", "trees.TreeSeeds.TREE",
                 "weather.ClientWeather.DEW_OUT", "weather.ClientWeather.POINT", "weather.ClientWeather.DIAG", "weather.ClientWeather.UVI",
                 "weather.LegacyRegionalView.DRIVER_SCRATCH", "weather.WeatherNet.SCRATCH", "weather.WindHazards.SCRATCH",
-                "weather.WorldHooks.jobAir", "weather.core.AirModel.SCRATCH", "weather.core.LocalWindKernel.SCRATCH",
+                "weather.WorldHooks.jobAir", "world.KnownSearch.RUNNING", "weather.core.AirModel.SCRATCH", "weather.core.LocalWindKernel.SCRATCH",
                 "weather.sun.LocalSun.CONTEXT");
         not("the last answer for one block in one tick, and compares both",
                 "farming.FarmGrowth.last", "weather.sun.LocalSun.TICK_CACHE");
