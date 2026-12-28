@@ -39,6 +39,8 @@ runs on your GPU (or CPU) while you play.
 - The world is generated in square **tiles** (256 x 256 blocks by default, see `tile_size` below) as you explore. A
   tile is a pure function of its position, the world scale and the seed, so the same world gives the same terrain in
   every session.
+  Between a processor and a graphics card, or two different cards, the same seed can differ by single blocks: they round
+  differently.
 - The models (about 2.3 GB) are downloaded on the first launch.
 
 The overworld's vanilla terrain noise is switched off entirely: the only thing deciding where ground stands is the

@@ -62,14 +62,14 @@ public class IceShelfFeature extends Feature<IceShelfFeature.Config> {
                 int floor = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z) - 1;
                 if (floor >= sea) continue;  // grounded / land: leave to the surface rules
 
-                float t = thick.GetNoise(x / 220f, z / 220f) * 0.5f + 0.5f;
+                float t = thick.at(x / 220.0, z / 220.0) * 0.5f + 0.5f;
                 // thinning towards the seaward front
                 float e = ColumnFeatureUtil.smoothstep(0.2f, 0.8f, grid.edgeFactor(x, z, 8));
                 int above = cfg.minAbove() + Math.round(range * t * (0.5f + 0.5f * e));
                 int below = Math.max(1, Math.round(cfg.below() * (above + 1f) / (cfg.maxAbove() + 1f)));
 
                 // crevasses: thin ridged lines cutting 1-3 blocks into the top
-                float c = 1f - Math.abs(crev.GetNoise(x / 90f, z / 30f)) * 18f;
+                float c = 1f - Math.abs(crev.at(x / 90.0, z / 30.0)) * 18f;
                 int cut = c > 0 ? 1 + Math.round(2 * c) : 0;
 
                 int yTop = sea + above;

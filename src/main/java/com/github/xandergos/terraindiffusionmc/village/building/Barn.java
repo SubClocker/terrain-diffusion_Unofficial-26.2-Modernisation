@@ -188,7 +188,7 @@ final class Barn {
         r.anywhere(Inside.barrel());
     }
 
-    /** Barn on two levels: byre in the stone storey below, entered from the side; the threshing floor above, reached by an earth ramp from the street. */
+    /** Barn on two levels: byre in the stone storey below, entered from the side; the threshing floor above, reached by a ramp of stone from the street. */
     private void bank() {
         int c = w / 2, z0 = 6, back = d > 14 && k.roll(323) < 0.55 ? 2 : 0, y = 4;
         Box up = new Box(1, z0, w - 2, d - 2), b = new Box(1, z0, w - 2, d - 2 - back);
@@ -204,16 +204,16 @@ final class Barn {
         sh.storey(up, java.util.List.of(up), y, y + 2, over, false);
         for (Direction q : Frame.SIDES) sh.plate(f.face(up, q), y + 3, over);
         sh.roof(up, y + 4, up.w() >= up.d(), k.roll(326) < l.hip, 1, false);
-        // ramp: steps of stone between low walls, the earth sloping away on both sides
-        for (int j = 0; j < 5; j++) for (int o = -4; o <= 4; o++) {
+        // ramp: steps of stone between low walls; no earth heaped against them, as a slope of blocks shows the bare sides of its steps
+        for (int j = 0; j < 5; j++) for (int o = -2; o <= 2; o++) {
             int x = c + o, z = 1 + j, h = j == 4 ? 3 : j, side = Math.abs(o);
             if (side < 2) {
                 for (int q = 0; q < h; q++) k.set(x, q, z, l.p.rubble());
                 k.set(x, h, z, j < 4 ? stair(l.p.rubbleStairs(), Direction.SOUTH, false) : l.p.rubble());
-            } else if (side == 2) {
+            } else {
                 for (int q = 0; q <= h; q++) k.set(x, q, z, l.stone.at(x, q, z));
                 if (j % 2 == 0) k.set(x, h + 1, z, bottom(l.stoneSlab));
-            } else if (x > 0 && x < w - 1) for (int q = 0; q <= h - side + 2; q++) k.set(x, q, z, B(q == h - side + 2 ? k.h(x, 1, z) < 0.85 ? "grass_block" : "coarse_dirt" : "dirt"));
+            }
         }
         Face n = f.face(up, Direction.NORTH);
         int i0 = n.n / 2;
@@ -645,6 +645,7 @@ final class Barn {
 
     /** Stalls along a wall: hay at the wall, partitions, gates to the way before them. {@code deep}: cells from the wall to the gates. */
     private void stalls(Room r, Face a, int deep, int bay) {
+        java.util.List<Runnable> set = new java.util.ArrayList<>();
         for (int i = 1; i < a.n - 1; i++) {
             boolean post = (i - 1) % bay == bay - 1;
             for (int o = 1; o <= deep; o++) {
@@ -654,9 +655,10 @@ final class Barn {
                 if (post) { a.set(i, 0, -o, o == deep ? l.post : l.board); a.set(i, 1, -o, o == deep ? l.post : l.fence); }
                 else if (o == deep) a.set(i, 0, -o, facing(l.gate, Direction.NORTH));
                 else if (o == 1 && (i - 1) % bay == 0) a.set(i, 0, -o, hay(Direction.Axis.X));
-                else if (o == 1 && (i - 1) % bay == 1 && beasts < 2) { beasts++; k.animal(x, 0, z, mount()); k.mark(BuildingCatalogue.PLACE_STALL, x, 0, z); }
+                else if (o == 1 && (i - 1) % bay == 1 && beasts < 2) { beasts++; int c = i; String m = mount(); set.add(() -> k.stall(a, c, c - 1, deep, m)); }
             }
         }
+        set.forEach(Runnable::run);
     }
 
     /** A groom's corner: trough, saddle rack, someone at work. */
@@ -697,6 +699,7 @@ final class Barn {
         Room r = m.floor(g);
         for (int z = b.z0() + 1; z < b.z1(); z++) for (int x = w / 2 - 1; x <= w / 2 + (w % 2 == 0 ? 0 : 1); x++) r.keep(x, z);
         int deep = w / 2 - 3;
+        java.util.List<Runnable> set = new java.util.ArrayList<>();
         for (Direction q : new Direction[]{Direction.EAST, Direction.WEST}) {
             Face a = g.face(q);
             for (int i = 1; i < a.n - 1; i++) {
@@ -710,10 +713,11 @@ final class Barn {
                     if (post) { a.set(i, 0, -o, o == deep ? l.post : l.board); a.set(i, 1, -o, o == deep ? l.post : l.fence); }
                     else if (o == deep) a.set(i, 0, -o, facing(l.gate, Direction.NORTH));
                     else if (o == 1 && e % 3 == 1) a.set(i, 0, -o, hay(Direction.Axis.X));
-                    else if (o == 1 && beasts < 2 && e % 3 == 2) { beasts++; k.animal(x, 0, z, mount()); k.mark(BuildingCatalogue.PLACE_STALL, x, 0, z); }
+                    else if (o == 1 && beasts < 2 && e % 3 == 2) { beasts++; int c = i, hay = q == Direction.EAST ? i - 1 : i + 1; String m = mount(); set.add(() -> k.stall(a, c, hay, deep, m)); }
                 }
             }
         }
+        set.forEach(Runnable::run);
         groom(r);
         in.lamps(r);
     }

@@ -50,7 +50,12 @@ final class Country {
         Sheet s = SHEETS.get(k);
         if (s != null) return s;
         Home h = Home.now();
-        s = source.sheet(sx * SHEET, sz * SHEET);
+        try {
+            s = source.sheet(sx * SHEET, sz * SHEET);
+        } catch (RuntimeException e) {   // (as when the world is being closed)
+            SettlementIndex.miss();
+            throw e;
+        }
         MADE.incrementAndGet();
         if (SHEETS.size() >= MAX_SHEETS) SHEETS.clear();
         return h.put(SHEETS, k, s);
@@ -122,7 +127,7 @@ final class Country {
             Arrays.fill(cost, Float.POSITIVE_INFINITY);
             sx0 = Math.floorDiv(cx0, K);
             sz0 = Math.floorDiv(cz0, K);
-            sn = Math.floorDiv(Math.max(cx0, cz0) + n, K) - Math.min(sx0, sz0) + 2;
+            sn = (n - 1) / K + 2;   // (whatever sheet the first cell lies in, and however far from there it is to the middle of the world)
             sheets = new Sheet[sn * sn];
         }
 

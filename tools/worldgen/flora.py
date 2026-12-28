@@ -560,7 +560,7 @@ def fallen_logs(b: FeatureSink, label: str, log_block: str, avg, length=(5, 9), 
 
 def columns(b: FeatureSink, label: str, layers, avg, tries=8, xz=4, step=LOCAL, base_pred=None):
     """Pillars (stone forests, hoodoos, termite mounds, basalt stacks)."""
-    cf = REG.cf(f"{b.bid}/{label}", "block_column", {
+    cf = REG.cf(f"{b.bid}/{label}", td("standing_column"), {   # (the same whichever chunk is made first)
         "allowed_placement": p_any(P_AIR, p_tag("replaceable")), "direction": "up", "prioritize_tip": False,
         "layers": [{"height": h, "provider": provider(p)} for h, p in layers]})
     pred = p_solid((0, -1, 0)) if base_pred is None else base_pred
@@ -575,7 +575,7 @@ def ground_patch(b: FeatureSink, label: str, ground, avg, radius=(2, 5), veg_cf=
                  replaceable="#minecraft:moss_replaceable", step=LOCAL):
     """Patch of a different ground block (moss, podzol, coarse dirt...) optionally carrying vegetation."""
     veg = inline("simple_block", {"to_place": simple(S("air"))}) if veg_cf is None else {"feature": veg_cf, "placement": []}
-    cf = REG.cf(f"{b.bid}/{label}", "vegetation_patch", {
+    cf = REG.cf(f"{b.bid}/{label}", td("standing_patch"), {   # (the same whichever chunk is made first)
         "surface": "floor", "depth": depth, "vertical_range": 5, "extra_bottom_block_chance": 0.0,
         "extra_edge_column_chance": 0.3, "vegetation_chance": veg_chance, "xz_radius": uniform(*radius),
         "replaceable": replaceable, "ground_state": provider(ground), "vegetation_feature": veg})

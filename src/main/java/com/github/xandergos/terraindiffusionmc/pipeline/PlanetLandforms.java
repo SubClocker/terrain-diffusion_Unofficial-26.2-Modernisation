@@ -30,7 +30,7 @@ import java.util.SplittableRandom;
  * repeats east-west and folds over the poles exactly. Each world draws its own mix: a type may be missing, and the
  * counts and sizes vary.
  */
-final class PlanetLandforms {
+final class PlanetLandforms implements java.io.Serializable {
     static boolean enabled = !"false".equals(System.getProperty("td.planet.landforms"));
     /** Types switched off for tests, by name (comma separated). */
     private static final String OFF = System.getProperty("td.planet.lfOff", "");
@@ -57,7 +57,7 @@ final class PlanetLandforms {
     }
 
     /** An areal province: centre and frame (grid frame), radius, and its own numbers. */
-    private static final class Prov {
+    private static final class Prov implements java.io.Serializable {
         int type;
         double cx, cy, cz, tx, ty, tz, nx, ny, nz;
         double rad, cosReach, p0, p1, p2, p3, off;

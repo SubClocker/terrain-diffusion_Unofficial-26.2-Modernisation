@@ -266,7 +266,7 @@ final class PlazaLook {
         List<int[]> at = new ArrayList<>();
         for (int z = q.z0; z < q.z0 + q.h; z++)
             for (int x = q.x0; x < q.x0 + q.w; x++) {
-                if (!g.free(x, z) || g.near[g.i(x, z)] <= 2) continue;
+                if (!g.free(x, z) || g.near[g.i(x, z)] <= 2 || l.trunk(x, z, 2)) continue;   // a tree in the line takes the place of a piece of it
                 boolean edge = false, deep = false, near = false;
                 for (int dz = -1; dz <= 1; dz++)
                     for (int dx = -1; dx <= 1; dx++) {
@@ -383,7 +383,7 @@ final class PlazaLook {
     /** An old tree with a seat of stone round it. */
     private void tree(int x, int z, int y, boolean old, long v) {
         Things.Tree k = Things.treeOf(pal, true, SettlementIndex.unit(v));
-        if (k == Things.Tree.NONE) return;
+        if (!KeptTree.grows(l, x, z, k)) return;
         // a living trunk stands in the middle of its column, and an old one fills the columns round it too
         int a = KeptTree.living() ? -2 : -1;
         for (int dz = a; dz <= 2; dz++)
@@ -396,15 +396,36 @@ final class PlazaLook {
         Things.tree(l, x, z, y, k, Things.Age.OLD, Things.Use.SQUARE, v);
     }
 
-    /** A young or grown tree in a pit of its own; true where it found room. */
+    /** A young or grown tree in a pit of its own, here or, where that is no place for one, a block beside; true where it found room. */
     private boolean small(int x, int z, Things.Tree k, long v) {
-        if (!g.fits(x, z, 1, 1, 1) || k == Things.Tree.NONE) return false;
+        Direction to = (v >>> 21 & 1) == 0 ? Direction.EAST : Direction.SOUTH;
+        return stands(x, z, k, v) || stands(x + to.getStepX(), z + to.getStepZ(), k, v) || stands(x - to.getStepX(), z - to.getStepZ(), k, v);
+    }
+
+    private boolean stands(int x, int z, Things.Tree k, long v) {
+        if (!g.fits(x, z, 1, 1, 1) || !KeptTree.grows(l, x, z, k) || !l.alone(x, z) || f.stall(x, z) || f.faces(x, z)) return false;
         for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < 2.5 + Things.crown(p.kind(), p.old())) return false;
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.at(x + dx, z + dz) == Layout.PLOT && Math.abs(dx) + Math.abs(dz) < 5) return false;   // not against a wall
         int y = l.y(x, z);
-        Greens.pit(l, x, z, y, q.stage, pal);
-        Things.tree(l, x, z, y, k, Things.ageOf(0.05, v), Things.Use.SQUARE, v);
+        if (!Greens.sits(l, x, z, y)) return false;
+        Greens.pit(l, x, z, y, Greens.pit(q.stage, q.seed), false, pal, st, f.p.tAnn);
+        Things.Age age = Things.ageOf(0.05, v);
+        // an old plane is two blocks thick: it has a seat of its own ({@link #tree}) or none
+        Things.tree(l, x, z, y, k, k == Things.Tree.PLANE && age == Things.Age.OLD ? Things.Age.GROWN : age, Things.Use.SQUARE, v);
         return true;
+    }
+
+    /** Takes the free columns round the old trees of the square, so that no stall comes to stand before a trunk; gives back which. */
+    private List<int[]> shade() {
+        List<int[]> all = new ArrayList<>();
+        for (Things.Planting p : l.trees) if (q.in(p.x(), p.z()))
+            for (int dz = -PlanFurniture.STALL; dz <= PlanFurniture.STALL + 1; dz++) for (int dx = -PlanFurniture.STALL; dx <= PlanFurniture.STALL + 1; dx++) {
+                int x = p.x() + dx, z = p.z() + dz;
+                if (l.taken(x, z)) continue;
+                l.take(x, z);
+                all.add(new int[]{x, z});
+            }
+        return all;
     }
 
     /** The trees of the square: an arrangement by its kind and size, another where that finds no room, two on the largest. */
@@ -438,7 +459,7 @@ final class PlazaLook {
         switch (want) {
             case ONE -> {
                 int[] at = q.area >= 150 ? g.spot(big(), big(), 1, 0.1, q.seed + 41) : null;
-                if (at != null) {
+                if (at != null && !f.faces(at[0] + big() - 3, at[1] + big() - 3) && !f.faces(at[0] + big() - 2, at[1] + big() - 2)) {
                     tree(at[0] + big() - 3, at[1] + big() - 3, l.y(at[0] + 1, at[1] + 1), true, q.seed + 43);
                     done++;
                 } else {
@@ -522,6 +543,7 @@ final class PlazaLook {
                 boolean rows = q.stage >= 3 && r.next() < 0.6 || q.kind == Plaza.Kind.LONG;
                 Direction face = Direction.from2DDataValue((int) (r.next() * 4));
                 int[] last = null;
+                List<int[]> shade = shade();
                 for (int e = 0; e < most; e++) {
                     Plot b = Plot.of(BuildingType.MARKET_STALL, (int) (r.next() * 2), rows ? face : Direction.from2DDataValue((int) (r.next() * 4)), 0);
                     int[] at = null;
@@ -543,6 +565,7 @@ final class PlazaLook {
                     done++;
                     g.count();
                 }
+                for (int[] c : shade) l.taken[l.t.i(c[0], c[1])] = false;
             }
             case POTS, TIMBER, HAY, CLOTH, WAGONS -> {
                 int most = Math.max(1, Math.min(4, q.area / 150));
@@ -637,7 +660,7 @@ final class PlazaLook {
                     if (q.rim(x, z) > 2 || !g.free(x, z)) continue;
                     for (Direction d : Direction.Plane.HORIZONTAL) {
                         Direction a = d.getClockWise();
-                        boolean ok = true;
+                        boolean ok = !l.trunk(x, z);
                         for (int k = -1; k <= 1 && ok; k++) {
                             int bx = x + a.getStepX() * k, bz = z + a.getStepZ() * k;
                             ok = g.free(bx, bz) && l.lv[l.t.i(bx, bz)] == l.lv[l.t.i(x, z)] && l.walkable(bx + d.getStepX(), bz + d.getStepZ()) && !l.taken(bx + d.getStepX(), bz + d.getStepZ()) && !l.walkable(bx - 2 * d.getStepX(), bz - 2 * d.getStepZ());
@@ -706,6 +729,7 @@ final class PlazaLook {
             long h = SettlementIndex.mix(q.seed, x, z);
             switch (want) {
                 case BOLLARDS -> {
+                    if (l.trunk(x, z)) continue;
                     Things.bollard(l, x, z, y, pal);
                     wait = 3;
                 }
@@ -715,7 +739,7 @@ final class PlazaLook {
                     wait = 5 + (int) (r.next() * 5);
                 }
                 case BENCHES -> {
-                    if (!two || !wall && !q.open[c[2]]) continue;
+                    if (!two || !wall && !q.open[c[2]] || l.trunk(x, z) || l.trunk(x + al.getStepX(), z + al.getStepZ())) continue;
                     Things.bench(l, x, z, y, al, in, 2, pal, q.stage >= 4 && (q.seed & 8) == 0);
                     wait = 7 + (int) (r.next() * 5);
                 }
@@ -1066,7 +1090,7 @@ final class PlazaLook {
         else sett(x, z);
     }
 
-    /** What time and neglect do: moss in the joints by the walls, grass where nobody walks, stones gone and gravel in their place. */
+    /** What time and neglect do: moss in the joints, stones gone and gravel in their place, and in poor places grass at the foot of the walls. */
     private void wear(int x, int z, int e, int way, double v, double fine) {
         if (q.stage < 2) return;
         BlockState top = l.top[l.t.i(x, z)];
@@ -1075,8 +1099,33 @@ final class PlazaLook {
         for (Direction d : Direction.Plane.HORIZONTAL) rim |= l.walkable(x + d.getStepX(), z + d.getStepZ()) && l.lv[l.t.i(x + d.getStepX(), z + d.getStepZ())] < l.lv[l.t.i(x, z)];
         double bad = (1 - q.upkeep) * (1 - q.upkeep), quiet = way > 3 ? 1 : way > 1 ? 0.45 : 0.1, patch = Layout.noise(x, z, 5, q.seed + 9);
         if (st.mossy() != st.sett() && fine < f.damp * (e < 2 ? 0.3 : 0.05 + 0.5 * bad) * (patch > 0.5 ? 1.5 : 0.4)) put(x, z, st.mossy(), st.mossySlab());
-        else if (rim) return;
-        else if (patch > 1 - 1.1 * bad * quiet && f.damp > 0.12) put(x, z, s(Blocks.GRASS_BLOCK), null);
-        else if (patch < 0.42 * bad && v < 0.6) put(x, z, s(Blocks.GRAVEL), null);
+        else if (rim || top == st.flag() || top == st.drain() && top != st.sett()) return;   // the bands are the best stones, and last
+        else if (patch > 1 - 1.1 * bad * quiet && f.damp > 0.12) {
+            if (way > 1 && f.wealth < 0.4 && corner(x, z)) put(x, z, s(Blocks.GRASS_BLOCK), null);
+            else if (st.mossy() != st.sett() && fine < 0.45) put(x, z, st.mossy(), st.mossySlab());
+            else if (fine > 0.9) put(x, z, s(Blocks.GRAVEL), null);
+        } else if (patch < 0.42 * bad && v < 0.6) put(x, z, s(Blocks.GRAVEL), null);
     }
+
+    /** Where nobody steps: right at a wall, a fence or a trunk, two blocks clear of all doors and of everything that is put up on the square. */
+    private boolean corner(int x, int z) {
+        boolean at = false;
+        for (int dz = -2; dz <= 2; dz++)
+            for (int dx = -2; dx <= 2; dx++) {
+                int cx = x + dx, cz = z + dz;
+                byte k = l.at(cx, cz);
+                boolean by = Math.abs(dx) < 2 && Math.abs(dz) < 2, tree = l.trunk(cx, cz, 1);
+                if (by && (tree || k == Layout.PLOT || k == Layout.WALL || k == Layout.FENCE)) at = true;
+                if (k == Layout.THING || l.walkable(cx, cz) && l.taken(cx, cz) && !tree) return false;
+            }
+        if (!at) return false;
+        if (thresholds == null) {
+            thresholds = new java.util.ArrayList<>();
+            for (Plot o : f.plots) if (!o.gone) for (int[] d : f.doorsOf(o)) thresholds.add(new int[]{o.wx(d[0], d[1]), o.wz(d[0], d[1])});
+        }
+        for (int[] d : thresholds) if (Math.max(Math.abs(d[0] - x), Math.abs(d[1] - z)) < 4) return false;
+        return true;
+    }
+
+    private List<int[]> thresholds;
 }

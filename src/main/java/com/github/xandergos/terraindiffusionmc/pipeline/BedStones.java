@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -126,7 +127,8 @@ public final class BedStones {
 
     /** A stone: its middle (block position), middle axis (blocks) and the direction of the current over it. */
     public static final class Stone {
-        final float x, z, b, ux, uz;
+        final double x, z;
+        final float b, ux, uz;
         /** Top of the ground it lies on (block position of its surface). */
         final float base;
         /** A lag stone, of whatever rock the till or the cliff has. */
@@ -136,7 +138,7 @@ public final class BedStones {
         /** How far (blocks) the heap of stones it lies on rises over the bed. */
         final float heap;
 
-        Stone(float x, float z, float b, double angle, float base, boolean lag, float pick, float heap) {
+        Stone(double x, double z, float b, double angle, float base, boolean lag, float pick, float heap) {
             this.x = x;
             this.z = z;
             this.b = b;
@@ -163,8 +165,8 @@ public final class BedStones {
         }
 
         /** How high (blocks) it stands out of the bed at a point: a rounded block, its middle a sixth of its height above the bed. */
-        float height(float px, float pz) {
-            float dx = px - x, dz = pz - z;
+        float height(double px, double pz) {
+            float dx = (float) (px - x), dz = (float) (pz - z);
             float v = (dx * ux + dz * uz) / (0.5f * b), u = (dz * ux - dx * uz) / (0.5f * LONG * b);
             float r2 = u * u + v * v;
             // (the heap under it falls off at about 50 degrees)
@@ -212,13 +214,13 @@ public final class BedStones {
             int id = stones.size();
             stones.add(s);
             float r = 0.5f * LONG * s.b + s.heap / HEAP_SLOPE;
-            for (int z = Math.max(z0, (int) Math.floor(s.z - r)); z < Math.min(z0 + n, (int) Math.ceil(s.z + r)); z++) {
-                for (int x = Math.max(x0, (int) Math.floor(s.x - r)); x < Math.min(x0 + n, (int) Math.ceil(s.x + r)); x++) {
+            for (int z = Math.max(z0, (int) Math.floor(ExactPlaces.of(s.z - r))); z < Math.min(z0 + n, (int) Math.ceil(ExactPlaces.of(s.z + r))); z++) {
+                for (int x = Math.max(x0, (int) Math.floor(ExactPlaces.of(s.x - r))); x < Math.min(x0 + n, (int) Math.ceil(ExactPlaces.of(s.x + r))); x++) {
                     // (a heap stays within reach of its middle)
                     if (s.heap > 0f && (x - mx) * (x - mx) + (z - mz) * (z - mz) > REACH * REACH) continue;
                     // the mean over the column
                     float h = 0f;
-                    for (int q = 0; q < 9; q++) h += s.height(x + (q % 3 + 0.5f) / 3f, z + (q / 3 + 0.5f) / 3f);
+                    for (int q = 0; q < 9; q++) h += s.height(ExactPlaces.of(x, (q % 3 + 0.5f) / 3f), ExactPlaces.of(z, (q / 3 + 0.5f) / 3f));
                     h /= 9f;
                     int k = (z - z0) * n + x - x0;
                     if (h > 0.2f - s.heap && s.base + h > top[k]) {
@@ -297,7 +299,8 @@ public final class BedStones {
                 along *= room / len;
                 across *= room / len;
             }
-            float px = x + 0.5f + ux * along - uz * across, pz = z + 0.5f + uz * along + ux * across;
+            double px = ExactPlaces.of(ExactPlaces.of(ExactPlaces.of(x, 0.5f) + ux * along) - uz * across);
+            double pz = ExactPlaces.of(ExactPlaces.of(ExactPlaces.of(z, 0.5f) + uz * along) + ux * across);
             int cx = (int) Math.floor(px), cz = (int) Math.floor(pz);
             // (the land is known a little way round the columns only: a stone further off does not reach them)
             if (cx < f.x0 - REACH || cz < f.z0 - REACH || cx >= f.x0 + f.n + REACH || cz >= f.z0 + f.n + REACH) continue;

@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.InflaterInputStream;
@@ -34,6 +35,8 @@ import java.util.zip.InflaterInputStream;
  * ({@link #note}) and kept with the world, one small file for each, because plans are forgotten soon and never made for a
  * map. A settlement that has grown is planned anew, and its map with it: the higher {@link #version} counts.
  *
+ * <p>Monasteries and castles have such maps too ({@link MonasteryPlan#map}, {@link CastlePlan#map}), under their {@link Sights} id.
+ *
  * @param version  {@link SettlementBook.Place#version} of the settlement it shows
  * @param x        its middle; everything is in the settlement's own frame ({@link SettlementPlan})
  * @param ground   what each column is, the built-up part only ({@link Ground})
@@ -41,7 +44,7 @@ import java.util.zip.InflaterInputStream;
  */
 public record TownMap(long id, int version, int x, int z, Raster ground, Raster land, List<Building> buildings) {
     /** What a column of the built-up part is. The order is part of the files ({@link #FORMAT}). */
-    public enum Ground { NONE, STREET, SQUARE, YARD, GARDEN, QUAY, BRIDGE, JETTY, WALL }
+    public enum Ground { NONE, STREET, SQUARE, YARD, GARDEN, QUAY, BRIDGE, JETTY, WALL, DITCH }
 
     /** Names of the values of {@link #land}, the first for no use at all. */
     public static List<String> landUses() {
@@ -70,6 +73,10 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
                 case "HOTEL" -> "Large inn";
                 case "TENEMENT" -> "House of flats";
                 case "PASSAGE_HOUSE" -> "House over a lane";
+                case "CLOISTER" -> "Monks' house";
+                case "PRESS_HOUSE" -> "Wine and oil press";
+                case "BEE_HOUSE" -> "Beehives";
+                case "GUARDROOM" -> "Guard room";
                 default -> null;
             };
             return s != null ? s : type.isEmpty() ? "Building" : type.charAt(0) + type.substring(1).toLowerCase(Locale.ROOT).replace('_', ' ');
@@ -95,11 +102,11 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
         /** The symbol maps give the houses people look for, or null: church, hall, market, inn, watch, light. */
         public String mark() {
             return switch (type) {
-                case "WAYSIDE_CHAPEL", "CHAPEL", "CHURCH", "TOWN_CHURCH", "MINSTER" -> "church";
-                case "VILLAGE_HALL", "TOWN_HALL" -> "hall";
+                case "WAYSIDE_CHAPEL", "CHAPEL", "CHURCH", "TOWN_CHURCH", "MINSTER", "HILL_CHAPEL" -> "church";
+                case "VILLAGE_HALL", "TOWN_HALL", "HALL" -> "hall";
                 case "MARKET_HALL" -> "market";
                 case "TAVERN", "INN", "HOTEL" -> "inn";
-                case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP" -> "watch";
+                case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP", "ABBEY_GATE", "ARMOURY", "GUARDROOM", "KEEP" -> "watch";
                 case "LIGHTHOUSE", "HARBOUR_LIGHT", "ROCK_LIGHT", "BEACON" -> "light";
                 default -> null;
             };
@@ -109,14 +116,16 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
     /** Null for a type nobody has sorted in here yet. By name, as the files have it. */
     static Use use(String type) {
         return switch (type) {
-            case "COTTAGE", "HOUSE", "ROW_HOUSE", "HOUSE_TALL", "COURTYARD_HOUSE", "TOWER_HOUSE", "HUT", "CORNER_HOUSE", "TENEMENT", "PASSAGE_HOUSE" -> Use.HOME;
+            case "COTTAGE", "HOUSE", "ROW_HOUSE", "HOUSE_TALL", "COURTYARD_HOUSE", "TOWER_HOUSE", "HUT", "CORNER_HOUSE", "TENEMENT", "PASSAGE_HOUSE", "CLOISTER", "HERMITAGE",
+                 "QUARTERS", "LODGING" -> Use.HOME;
             case "FARMHOUSE", "CROFT", "GRANARY", "ROOT_CELLAR", "BARN", "HAY_BARN", "STABLE", "COOP", "DOVECOTE" -> Use.FARM;
-            case "WAYSIDE_CHAPEL", "CHAPEL", "CHURCH", "TOWN_CHURCH", "MINSTER" -> Use.CHURCH;
-            case "VILLAGE_HALL", "TOWN_HALL", "MARKET_HALL", "TAVERN", "INN", "HOTEL" -> Use.PUBLIC;
+            case "WAYSIDE_CHAPEL", "CHAPEL", "CHURCH", "TOWN_CHURCH", "MINSTER", "HILL_CHAPEL", "BURIAL_GROUND", "OLD_CHURCH" -> Use.CHURCH;
+            case "VILLAGE_HALL", "TOWN_HALL", "MARKET_HALL", "TAVERN", "INN", "HOTEL", "HALL" -> Use.PUBLIC;
             case "SHOP_HOUSE", "SMITHY", "BAKEHOUSE", "SMOKEHOUSE", "WASH_HOUSE", "TANNERY", "WOODCUTTER_YARD", "KILN", "BOAT_SHED", "WATERMILL", "WINDMILL",
                  "MINE_ADIT", "MINE_SHAFT", "SMELTER", "QUARRY", "BRICKWORKS", "POTTERY", "CHARCOAL_BURNERS", "SAWMILL", "PEAT_CUTTING", "SALT_PANS",
-                 "FISH_RACKS", "NET_SHED", "WAREHOUSE" -> Use.WORKSHOP;
-            case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP", "LIGHTHOUSE", "HARBOUR_LIGHT", "ROCK_LIGHT", "BEACON" -> Use.GUARD;
+                 "FISH_RACKS", "NET_SHED", "WAREHOUSE", "PRESS_HOUSE", "BEE_HOUSE", "KITCHEN", "STORE" -> Use.WORKSHOP;
+            case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP", "LIGHTHOUSE", "HARBOUR_LIGHT", "ROCK_LIGHT", "BEACON", "ABBEY_GATE", "ARMOURY",
+                 "GUARDROOM", "KEEP" -> Use.GUARD;
             case "SHED", "CART_SHED", "MARKET_STALL", "WELL", "LANDING" -> Use.SMALL;
             default -> null;
         };
@@ -170,7 +179,7 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
 
     // ------------------------------------------------------------------ from the plan
 
-    private static byte ground(byte kind) {
+    static byte ground(byte kind) {
         return (byte) (switch (kind) {
             case Layout.STREET, Layout.KERB -> Ground.STREET;
             case Layout.SQUARE -> Ground.SQUARE;
@@ -187,11 +196,7 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
     /** The map of a settlement that stands; null for one that does not. */
     static TownMap of(SettlementPlan p) {
         if (p.rejected) return null;
-        List<Building> l = new ArrayList<>();
-        for (BuildingSite b : p.buildings) {
-            int ax = b.worldX(0, 0), az = b.worldZ(0, 0), bx = b.worldX(b.width() - 1, b.depth() - 1), bz = b.worldZ(b.width() - 1, b.depth() - 1);
-            l.add(new Building(b.type().name(), Math.min(ax, bx), Math.min(az, bz), Math.abs(ax - bx) + 1, Math.abs(az - bz) + 1, b.facing().get2DDataValue()));
-        }
+        List<Building> l = buildings(p.buildings);
         byte[] g = new byte[p.gw * p.gh];
         for (int i = 0; i < g.length; i++) g[i] = ground(p.kind[i]);
         int r = (int) Math.ceil(Land.bound(Math.max(p.placedBuildings, p.targetBuildings)) / CELL), n = 2 * r + 1, x0 = (Math.floorDiv(p.centreX, CELL) - r) * CELL, z0 = (Math.floorDiv(p.centreZ, CELL) - r) * CELL;
@@ -203,8 +208,17 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
         return new TownMap(p.settlement.id(), p.entries + 1, p.centreX, p.centreZ, cut(p.gx0, p.gz0, p.gw, g, 1), cut(x0, z0, n, u, CELL), List.copyOf(l));
     }
 
-    /** Without the empty rows and columns round it. */
-    private static Raster cut(int x, int z, int w, byte[] c, int cell) {
+    static List<Building> buildings(List<BuildingSite> sites) {
+        List<Building> l = new ArrayList<>();
+        for (BuildingSite b : sites) {
+            int ax = b.worldX(0, 0), az = b.worldZ(0, 0), bx = b.worldX(b.width() - 1, b.depth() - 1), bz = b.worldZ(b.width() - 1, b.depth() - 1);
+            l.add(new Building(b.type().name(), Math.min(ax, bx), Math.min(az, bz), Math.abs(ax - bx) + 1, Math.abs(az - bz) + 1, b.facing().get2DDataValue()));
+        }
+        return l;
+    }
+
+    /** What the columns of a rectangle at (x, z) are, {@code w} to a row, {@code cell} blocks to a side, without the empty rows and columns round them. */
+    static Raster cut(int x, int z, int w, byte[] c, int cell) {
         int a0 = w, a1 = -1, b0 = Integer.MAX_VALUE, b1 = -1;
         for (int i = 0; i < c.length; i++) if (c[i] != 0) {
             a0 = Math.min(a0, i % w);
@@ -332,17 +346,22 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
         return dir;
     }
 
+    /** A settlement is planned ({@link #note(String, Supplier, Path)}). */
+    static void note(SettlementPlan p, Path d) {
+        if (!p.rejected) note(p.name, () -> of(p), d);
+    }
+
     /**
-     * A settlement is planned: its map is written by a thread of its own, or at once when the world has been closed in the
+     * Something is planned: its map is written by a thread of its own, or at once when the world has been closed in the
      * meantime. {@code d}: the {@link #folder} before the planning began. From any thread.
      */
-    static void note(SettlementPlan p, Path d) {
-        if (d == null || p.rejected) return;
+    static void note(String name, Supplier<TownMap> map, Path d) {
+        if (d == null) return;
         Runnable keep = () -> {
             try {
-                keep(d, of(p));
+                keep(d, map.get());
             } catch (IOException | RuntimeException e) {
-                LoggerFactory.getLogger(TownMap.class).warn("The map of {} could not be kept", p.name, e);
+                LoggerFactory.getLogger(TownMap.class).warn("The map of {} could not be kept", name, e);
             }
         };
         synchronized (TownMap.class) {
@@ -375,6 +394,17 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
             return of(b) != null;
         } catch (IOException e) {
             return false;
+        }
+    }
+
+    /** The version of the map there is, 0 for none; reads only the head of its file. From any thread. */
+    public static int version(long id) {
+        Path d = dir;
+        if (d == null) return 0;
+        try (java.io.InputStream in = Files.newInputStream(file(d, id))) {
+            return version(in.readNBytes(5));
+        } catch (IOException e) {
+            return 0;
         }
     }
 

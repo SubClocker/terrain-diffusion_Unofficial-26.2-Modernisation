@@ -77,12 +77,15 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
                 int x = cx + dx, z = cz + dz;
                 int k = (dz + 1) * S + (dx + 1);
                 int h = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z) - 1;
+                // the next chunk may have dug its pools already or not: what will lie there is told by the map
+                boolean beyond = dx < 0 || dz < 0 || dx > 15 || dz > 15;
+                if (beyond) h = ColumnFeatureUtil.mapSurface(x, z, h + 1) - 1;
                 top[k] = h;
                 if (!grid.inside(x, z)) continue;
-                float n = noise.GetNoise(x * cfg.scale(), z * cfg.scale());
+                float n = noise.at(x * (double) cfg.scale(), z * (double) cfg.scale());
                 float v = cfg.ridged() ? 1f - 12f * Math.abs(n) : n;
                 if (v <= cfg.threshold() || town && SettlementVeto.used(x, z, 2)) continue;
-                if (!contained(level, probe, x, z, h, cfg.depth())) continue;
+                if (beyond ? !flat(x, z, h) : !contained(level, probe, x, z, h, cfg.depth())) continue;
                 pool[k] = true;
             }
         }
@@ -148,6 +151,13 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
                     || !holds(level.getBlockState(p.set(x, y, z - 1)))) return false;
         }
         return true;
+    }
+
+    /** The same for a column of the next chunk, by the map: dry ground, and none of the four beside it lies lower. */
+    private static boolean flat(int x, int z, int h) {
+        return ColumnFeatureUtil.mapGround(x, z, h + 1) == h + 1
+                && ColumnFeatureUtil.mapSurface(x + 1, z, h + 1) > h && ColumnFeatureUtil.mapSurface(x - 1, z, h + 1) > h
+                && ColumnFeatureUtil.mapSurface(x, z + 1, h + 1) > h && ColumnFeatureUtil.mapSurface(x, z - 1, h + 1) > h;
     }
 
     private static boolean solid(BlockState st) {

@@ -29,11 +29,17 @@ public final class FeatureVersions {
     public static boolean applySaved(WorldScaleSettingsState s) {
         boolean changed = false;
         changed |= WorldGlacial.set(s.getFeatureVersion(WorldGlacial.KEY, WorldGlacial.CLASSIC));
+        changed |= WorldShapes.set(s.getFeatureVersion(WorldShapes.KEY, WorldShapes.BEFORE));
         changed |= WorldTectonics.set(s.getFeatureVersion(WorldTectonics.KEY, WorldTectonics.PLACED));
         // changes no terrain tile
         WorldDeadwood.set(s.getFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.BEFORE));
         WorldDeadwood.consumePending();
         changed |= WorldSlopes.setFromWorld(s);
+        changed |= WorldDunes.setFromWorld(s);
+        changed |= WorldBrooks.set(s.getFeatureVersion(WorldBrooks.KEY, WorldBrooks.SWINGING));
+        changed |= WorldDeltas.set(s.getFeatureVersion(WorldDeltas.KEY, WorldDeltas.BY_MOUTH));
+        WorldPatches.set(s.getFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED));
+        WorldCastles.set(s.getFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED));
         // worlds made before the setting too: what is not built yet follows it
         WorldStructures.set(s.getFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT));
         WorldStructures.consumePending();
@@ -43,36 +49,60 @@ public final class FeatureVersions {
     /** A world being created: every feature at its current version. */
     public static void applyNew() {
         WorldGlacial.set(WorldGlacial.CURRENT);
+        WorldShapes.set(WorldShapes.CURRENT);
         WorldTectonics.set(WorldTectonics.forNewWorld());
         WorldDeadwood.set(WorldDeadwood.pendingOrDefault());
         WorldSlopes.setFromConfig();
+        WorldDunes.setFromConfig();
+        WorldBrooks.set(WorldBrooks.CURRENT);
+        WorldDeltas.set(WorldDeltas.forNewWorld());
+        WorldPatches.set(WorldPatches.CURRENT);
+        WorldCastles.set(WorldCastles.CURRENT);
         WorldStructures.set(WorldStructures.pendingOrDefault());
     }
 
     /** A played world without saved settings: the classic versions. */
     public static void applyClassic() {
         WorldGlacial.set(WorldGlacial.CLASSIC);
+        WorldShapes.set(WorldShapes.BEFORE);
         WorldTectonics.set(WorldTectonics.PLACED);
         WorldDeadwood.set(WorldDeadwood.BEFORE);
         WorldSlopes.setFromConfig();
+        WorldDunes.setFromOldOption();
+        WorldBrooks.set(WorldBrooks.SWINGING);
+        WorldDeltas.set(WorldDeltas.BY_MOUTH);
+        WorldPatches.set(WorldPatches.SCATTERED);
+        WorldCastles.set(WorldCastles.POINTED);
         WorldStructures.set(WorldStructures.DEFAULT);
     }
 
     /** Stores the current versions in a new world's settings. */
     public static void storeNew(WorldScaleSettingsState s) {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CURRENT);
+        s.setFeatureVersion(WorldShapes.KEY, WorldShapes.CURRENT);
         s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.version());
         s.setFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.pendingOrDefault());
         WorldSlopes.store(s);
+        WorldDunes.store(s);
+        s.setFeatureVersion(WorldBrooks.KEY, WorldBrooks.CURRENT);
+        s.setFeatureVersion(WorldDeltas.KEY, WorldDeltas.version());
+        s.setFeatureVersion(WorldPatches.KEY, WorldPatches.CURRENT);
+        s.setFeatureVersion(WorldCastles.KEY, WorldCastles.CURRENT);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.pendingOrDefault());
     }
 
     /** Stores the classic versions in the settings of a played world that had none. */
     public static void storeClassic(WorldScaleSettingsState s) {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CLASSIC);
+        s.setFeatureVersion(WorldShapes.KEY, WorldShapes.BEFORE);
         s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.PLACED);
         s.setFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.BEFORE);
         WorldSlopes.store(s);
+        WorldDunes.store(s);
+        s.setFeatureVersion(WorldBrooks.KEY, WorldBrooks.SWINGING);
+        s.setFeatureVersion(WorldDeltas.KEY, WorldDeltas.BY_MOUTH);
+        s.setFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED);
+        s.setFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT);
     }
 }

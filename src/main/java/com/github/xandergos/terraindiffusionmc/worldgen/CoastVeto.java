@@ -35,6 +35,20 @@ public final class CoastVeto {
     private CoastVeto() {
     }
 
+    /**
+     * For what grows while the game runs: whether the terrain that decides where plants and trees may stand (shore, river,
+     * slope, old burns and slides) is at hand round {@code origin}. If not, it is made in the background.
+     */
+    public static boolean known(ChunkGenerator generator, BlockPos origin) {
+        return !SeaLevelShift.isOurs(generator) || com.github.xandergos.terraindiffusionmc.world.Loaded.terrain((origin.getX() & ~15) + 8, (origin.getZ() & ~15) + 8,
+                8 + com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceField.R);
+    }
+
+    /** Whether a feature is not placed while that terrain is unknown: a tree is; its sapling stands and tries again. The rest goes by the game's own rule. */
+    public static boolean waits(ConfiguredFeature<?, ?> feature) {
+        return kind(feature) == 2;
+    }
+
     /** Whether {@code feature} must not be placed at {@code origin}. */
     public static boolean vetoed(WorldGenLevel level, ChunkGenerator generator, ConfiguredFeature<?, ?> feature, BlockPos origin) {
         if (!WorldCoast.beaches() || CoastDecorator.OWN.get() || !SeaLevelShift.isOurs(generator)) return false;

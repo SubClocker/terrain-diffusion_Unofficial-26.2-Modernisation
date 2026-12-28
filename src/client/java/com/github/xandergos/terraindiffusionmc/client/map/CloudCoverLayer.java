@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.map;
 
+import com.github.xandergos.terraindiffusionmc.client.shader.WorldOrigin;
 import com.github.xandergos.terraindiffusionmc.weather.ClientPages;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherGridPayload;
 import com.github.xandergos.terraindiffusionmc.weather.core.FieldCodec;
@@ -285,7 +286,7 @@ public final class CloudCoverLayer {
             low = r[0];
             lowTop = r[1];
         }
-        float mid = f[MID] > 0.01f ? midCloud(f, mx, mz, pm) : 0f;
+        float mid = f[MID] > 0.01f ? midCloud(f, mx, mz, pm, mpb) : 0f;
         float high = f[HIGH] > 0.01f ? highCloud(f, hx, hz, pm, udx, udz) : 0f;
         float anvil = 0f, anvilTop = 0f;
         if (storms) {
@@ -376,11 +377,11 @@ public final class CloudCoverLayer {
      * Middle cloud: rafts of altocumulus where thin, in the same places as in the sky and none under about 5 % cover
      * ({@link MiddleRafts}, the shader's own sums), a smooth grey altostratus sheet where thick or raining.
      */
-    private static float midCloud(float[] f, double x, double z, float pm) {
+    private static float midCloud(float[] f, double x, double z, float pm, float mpb) {
         float cover = f[MID];
         float smoothness = clamp01(smooth(0.6f, 0.92f, cover) + f[RAIN]);
         float[] raft = new float[4];
-        MiddleRafts.raft(x, z, cover, raft);
+        MiddleRafts.raft(x - WorldOrigin.x() * (double) mpb, z - WorldOrigin.z() * (double) mpb, cover, raft);   // (as the sky counts them)
         float tau = 0f;
         if (smoothness < 1f && raft[0] > 0f) {
             // its elements, some 500 m apart, tufts 210: the share of the sky that the raft fills with them

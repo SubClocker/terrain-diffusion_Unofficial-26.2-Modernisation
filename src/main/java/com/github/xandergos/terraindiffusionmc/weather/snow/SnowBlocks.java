@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.weather.snow;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.trees.block.CrownBlock;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
 import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.github.xandergos.terraindiffusionmc.weather.SnowWeather;
@@ -104,11 +105,11 @@ public final class SnowBlocks {
 
     /** Registers the attachment and the chunk events (once, from the mod's start). */
     public static void init() {
-        Object loaded = SnowChunk.TYPE;
+        Object loaded = SnowChunk.Attached.TYPE;
         loaded = com.github.xandergos.terraindiffusionmc.indoor.IndoorMeltData.TYPE;   // every block change asks it: loaded here, not by the session's first snow
         ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> {
             if (!Snowpack.governs(level) || !SeaLevelShift.isOurs(level.getChunkSource().getGenerator())) return;
-            SnowChunk s = chunk.getAttached(SnowChunk.TYPE);
+            SnowChunk s = chunk.getAttached(SnowChunk.Attached.TYPE);
             if (s == null) s = new SnowChunk();
             // a chunk just made is looked over once whole: neighbours made after it may have put trees over its snow
             else if (generated) java.util.Arrays.fill(s.laid, null);
@@ -361,7 +362,7 @@ public final class SnowBlocks {
         l.left &= l.left - 1;
         l.snow.laid[part] = l.to;
         parts++;
-        if (l.chunk.getAttached(SnowChunk.TYPE) != l.snow) l.chunk.setAttached(SnowChunk.TYPE, l.snow);
+        if (l.chunk.getAttached(SnowChunk.Attached.TYPE) != l.snow) l.chunk.setAttached(SnowChunk.Attached.TYPE, l.snow);
         else l.chunk.markUnsaved();
         if (l.left == 0) {   // what was built or dug since counts from the next time on
             span(l);
@@ -378,7 +379,7 @@ public final class SnowBlocks {
             if (c[k] == null) return null;
         }
         SnowChunk[] s = new SnowChunk[9];
-        for (int k = 0; k < 9; k++) s[k] = c[k].getAttached(SnowChunk.TYPE);
+        for (int k = 0; k < 9; k++) s[k] = c[k].getAttached(SnowChunk.Attached.TYPE);
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         return new SnowShape.Grounds() {
             private int chunk(int x, int z) {
@@ -436,7 +437,7 @@ public final class SnowBlocks {
     /** The plant that waits under the snow at a place (or where somebody has just shovelled it away), or null. */
     public static BlockState buried(ServerLevel level, BlockPos pos) {
         LevelChunk c = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
-        SnowChunk s = c == null ? null : c.getAttached(SnowChunk.TYPE);
+        SnowChunk s = c == null ? null : c.getAttached(SnowChunk.Attached.TYPE);
         BlockState plant = s == null || s.under.isEmpty() ? null : s.under.get(SnowChunk.cell(pos.getX() & 15, pos.getY(), pos.getZ() & 15));
         if (plant == null) return null;
         BlockState at = c.getBlockState(pos);
@@ -502,7 +503,7 @@ public final class SnowBlocks {
             }
         }
         if (f == null) {   // the climate is not known yet: the follower lays it once the chunk is loaded
-            if (sc.trod != null) chunk.setAttached(SnowChunk.TYPE, sc);
+            if (sc.trod != null) chunk.setAttached(SnowChunk.Attached.TYPE, sc);
             return;
         }
         sc.lie = SnowLie.of(madeHeights(), x0, z0, SnowWeather.south(z0 * mpb));
@@ -514,7 +515,7 @@ public final class SnowBlocks {
             }
         }
         java.util.Arrays.fill(sc.laid, f);
-        chunk.setAttached(SnowChunk.TYPE, sc);
+        chunk.setAttached(SnowChunk.Attached.TYPE, sc);
     }
 
     // ------------------------------------------------------------------
@@ -522,10 +523,29 @@ public final class SnowBlocks {
     // ------------------------------------------------------------------
 
     /**
+     * The layers a column has next. {@code to}: what the land and the weather give it, {@code old}: what they gave it before
+     * (-1: not known), {@code grown}: layers fallen since, 0 or less when none did and it thawed, {@code own}: whether it lies
+     * as it was left. On something new or cleared lies what fell since, no more than on the land. Snow somebody piled up
+     * changes by the difference. The rest goes to where it belongs, by what fell and one layer more: beside a new wall the
+     * wind takes snow away or brings it, no more than that at once.
+     */
+    static int next(int cur, int to, int old, int grown, boolean own) {
+        if (to == 0) return 0;
+        if (old < 0) return to;
+        if (own) return Math.max(cur - Math.abs(grown) - 1, Math.min(grown < 0 ? cur : cur + grown + 1, to));
+        if (cur >= old && to < old) return Math.max(1, cur - (old - to));   // as deep as the land's or deeper: it thaws with it
+        if (grown > 0) {   // a shovelled path, a new roof: what fell since
+            int layers = Math.max(cur, Math.min(to, cur + grown));
+            return to - layers <= (to + 1) / 3 ? to : layers;   // a dent no deeper than a third of the snow is blown full
+        }
+        return Math.min(cur, to);
+    }
+
+    /**
      * Lays columns of one chunk. The surface of a column is asked for in one place ({@link #lay}), as a list of the open
      * ground and what stands over it, so a world with other surfaces has one method to change.
      */
-    private static final class Column {
+    static final class Column {
         private final LevelAccessor level;
         private final ChunkAccess chunk;
         private final SnowChunk snow;
@@ -534,6 +554,9 @@ public final class SnowBlocks {
         /** The most layers on even ground, and with what settles into hollows: a second block of snow on a full one. */
         private final int most, high, flags;
         private final boolean play, falls;
+        /** Of the column being laid: the snow (m) on its ground now and at the last laying, whether crowns there are white now and were. */
+        private float nowM, wasM;
+        private boolean white, wasWhite;
         private final BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int changed;
 
@@ -556,57 +579,107 @@ public final class SnowBlocks {
             int ground = SnowRules.foot(chunk, x, z, p);
             int crown = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, dx, dz) + 1;
             ground(x, ground, z, crown > ground, rank);
-            if (crown > ground) crown(x, crown, z);
+            if (crown > ground) {
+                crown(x, crown, z);
+                if (nowM < SnowField.SHOWS_M && !white && (wasM >= SnowField.SHOWS_M || wasWhite)) shake(x, ground, crown, z);
+            }
+        }
+
+        /** The last snow of a column has thawed, that in its crown too: a tree that has grown since may have put leaves over it, or under it. */
+        private void shake(int x, int ground, int crown, int z) {
+            for (int y = ground + 1; y <= crown; y++) {
+                if (SnowRules.layers(chunk.getBlockState(p.set(x, y, z))) == 0) continue;
+                BlockState below = chunk.getBlockState(p.set(x, y - 1, z));
+                if (!below.isAir() && !below.is(BlockTags.LEAVES) && !(below.getBlock() instanceof LivingWoodBlock)) continue;
+                p.set(x, y, z);
+                set(Blocks.AIR.defaultBlockState());
+            }
         }
 
         private void ground(int x, int y, int z, boolean trees, float rank) {
             float alt = altitude(y), sun = snow.lie.sun(x & 15, z & 15);
             // the depth itself, past what a column carries: a path beside deep snow still fills with what falls
             float lies = is.column(alt, sun, trees, rank), lay = was == null ? 0f : was.column(alt, sun, trees, rank);
+            nowM = lies;
+            wasM = lay;
             int deep = settled(lies, x, z, DEEP), before = was == null ? -1 : settled(lay, x, z, DEEP);
-            if (deep == before || deep > before && !falls) return;
+            int left = snow.left(x & 15, z & 15, y), grown = deep - before;
+            // layers that fell since, wherever the wind then took them and whatever thawed: what a cleared street or a new
+            // roof gets, and no more
+            int fell = was == null ? 0 : is.fell(was, alt);
+            boolean told = fell >= 0;
+            if (!told) fell = lies > lay ? Math.round(lies / SnowField.LAYER_M) - Math.round(lay / SnowField.LAYER_M) : 0;
+            else if (before == 0 && deep > 0) fell = Math.max(1, fell);
+            if (!falls) {
+                if (grown > 0) return;
+                fell = 0;
+            }
+            if (grown == 0 && fell == 0 && left < 0) return;
             // past the depth that fills a column the snow's surface stays as even as it was then
             float full = most * SnowField.LAYER_M;
-            int want = settled(Math.min(full, lies), x, z, high), old = was == null ? -1 : settled(Math.min(full, lay), x, z, high);
-            int grown = deep - before;
+            int want = lies <= full ? Math.min(high, deep) : settled(full, x, z, high);
+            if (grown == 0 && fell == 0 && (want == left && left <= shape.sure(x & 15, z & 15) || want > left && !falls
+                    || left == 0 && !shape.holds(x & 15, z & 15))) return;
+            int old = was == null ? -1 : lay <= full ? Math.min(high, before) : settled(full, x, z, high);
             p.set(x, y, z);
             BlockState at = chunk.getBlockState(p);
             int cur = SnowRules.layers(at);
             if (cur == 8) cur += SnowRules.layers(chunk.getBlockState(p.set(x, y + 1, z)));
-            if (want == old && (grown < 0 || cur >= want)) return;
+            // snow that lies as it was left follows the ground's shape, whatever was built beside it since
+            boolean own = old >= 0 && cur == left;
+            if (!own && old >= 0) {
+                if (told) grown = fell > 0 ? fell : Math.min(0, grown);
+                else if (grown >= 0 && deep <= Math.round(lies / SnowField.LAYER_M)) grown = fell;
+            }
+            int cell = SnowChunk.cell(x & 15, y, z & 15);
+            // (a winter that thaws at once, while nobody was there: a plant may wait under snow that has gone long ago)
+            boolean waits = cur == 0 && want == 0 && snow.under.containsKey(cell);
+            if (!waits && (own ? want == cur && (grown < 0 || cur <= shape.sure(x & 15, z & 15)) : grown == 0 || want == old && (grown < 0 || cur >= want))) {
+                if (cur == want) snow.leave(x & 15, z & 15, y, cur);
+                return;
+            }
             if (cur == 0 && !at.isAir()) {
                 // something stands here: only small wild plants give way, all at once, to snow as deep as they are high and
                 // no deeper than it can have grown among them
                 int hides = SnowRules.hides(at);
-                if (hides == 0 || want < hides) return;
+                if (hides == 0 || want < hides) {
+                    none(x, y, z, at);
+                    return;
+                }
                 if (before >= hides) want = Math.min(want, hides - 1 + Math.max(1, grown));
                 old = -1;
             }
-            int cell = SnowChunk.cell(x & 15, y, z & 15);
             BlockState plant = snow.under.isEmpty() ? null : snow.under.get(cell);
             int to = want;
-            if (want > cur || old < 0 && want > 1) {
-                if (cur == 0 && !takes(x, y, z)) return;
+            if (want > cur || old < 0 && want > 1 || own && grown >= 0 && want > 1) {
+                if (cur == 0 && !takes(x, y, z)) {
+                    none(x, y, z, at);
+                    return;
+                }
                 if (want > 1) {
                     int cap = cap(x, y, z);
                     to = Math.min(want, cap);
                     old = Math.min(old, cap);
                 }
             }
-            int layers;
-            if (to == 0) layers = 0;
-            else if (old < 0) layers = to;
-            else if (grown > 0) layers = Math.max(cur, Math.min(to, cur + grown));   // a shovelled path: what fell since
-            else layers = cur >= old ? Math.max(1, cur - (old - to)) : Math.min(cur, to);
+            int layers = next(cur, to, old, grown, own);
+            snow.leave(x & 15, z & 15, y, own || old < 0 ? layers : to);
+            // where snow is kept low (beside a fence or a field), a plant is hidden when the snow around would hide it
+            boolean low = layers > 0 && to < want;
             if (plant != null) {
-                if (layers < SnowRules.hides(plant)) {
+                int hides = SnowRules.hides(plant);
+                if (low && !SnowRules.tall(plant) ? want < hides : layers < hides) {
                     snow.under.remove(cell);
                     if (cur > 8) pile(x, y, z, at, cur, 8);
                     if (cur > 0 || at.isAir()) uncover(plant, x, y, z);
+                    snow.leave(x & 15, z & 15, y, 0);
                     return;
                 }
             } else if (cur == 0 && !at.isAir()) {
-                if (layers < SnowRules.hides(at)) return;
+                if ((!low || SnowRules.tall(at)) && layers < SnowRules.hides(at)) {
+                    snow.leave(x & 15, z & 15, y, 0);
+                    return;
+                }
                 snow.under.put(cell, at);
                 if (SnowRules.tall(at)) {
                     p.set(x, y + 1, z);
@@ -614,9 +687,18 @@ public final class SnowBlocks {
                     if (top.is(at.getBlock())) set(Blocks.AIR.defaultBlockState());
                 }
             }
-            if (layers == cur) return;
+            if (layers == cur) {
+                if (cur == 0) under(x, y, z, false);   // (the same where such a leaf has gone again)
+                return;
+            }
             pile(x, y, z, at, cur, layers);
             under(x, y, z, layers > 0);
+        }
+
+        /** No snow of ours lies on a column: a tree whose leaves grew into it has left the ground's side white. Under powder snow it stays so. */
+        private void none(int x, int y, int z, BlockState at) {
+            if (!at.is(BlockTags.SNOW)) under(x, y, z, false);
+            snow.leave(x & 15, z & 15, y, 0);
         }
 
         /** Changes the snow on the ground from {@code cur} layers to {@code layers}: past a full block a second lies on it. */
@@ -712,9 +794,14 @@ public final class SnowBlocks {
 
         /** Snow caught by a crown: one layer or none. */
         private void crown(int x, int y, int z) {
-            float alt = altitude(y), rank = SnowLie.scatter(x, z);
+            float alt = altitude(y);
+            white = is.crown(alt, 0f);
+            wasWhite = was != null && was.crown(alt, 0f);
+            if (was != null && !white && !wasWhite) return;   // no crown was white or is
+            float rank = SnowLie.bough(x, z);
             boolean want = is.crown(alt, rank);
-            if (was != null && was.crown(alt, rank) == want || want && !falls) return;
+            // (once every crown is bare, all are looked at: worlds of before the boughs have single white squares elsewhere)
+            if (white && was != null && was.crown(alt, rank) == want || want && !falls) return;
             p.set(x, y, z);
             BlockState at = chunk.getBlockState(p);
             if (want) {

@@ -66,7 +66,7 @@ public final class WorldPipeline implements AutoCloseable {
             for (int i = 0; i < noise.length; i++) vals[i] = (float) Math.log(noise[i] / 8.0);
             if (planet) {
                 int plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version();
-                PlanetMap pm = new PlanetMap(seed, size, plates);
+                PlanetMap pm = KeptPlanet.of(seed, size, plates);
                 LOG.info("Planet world (seed {}, {}, relief {}): {}", seed, size, plates > 0 ? "from plates, version " + plates : "placed", pm.polarSummary());
                 return new Conditioning(pm, noise, vals, size, pm, plates);
             }
@@ -107,6 +107,7 @@ public final class WorldPipeline implements AutoCloseable {
     private volatile HydroNetwork hydro;
     /** River courses inside the coarse cells of {@link #hydro}. */
     private volatile com.github.xandergos.terraindiffusionmc.hydro.RiverRouter rivers;
+    private RiverDeltas deltas;
 
     /** Uses shared models from PipelineModels (e.g. from mod init). Does not close models on close(). Seed is 64-bit (Python: seed & 0xFFFFFFFFFFFFFFFF). */
     public WorldPipeline(long seed, PipelineModels models) {
@@ -132,7 +133,9 @@ public final class WorldPipeline implements AutoCloseable {
         this.residual = buildDecoderStage();
         applyPeriods();
         this.hydro = new HydroNetwork(this::getHydroCoarse, this.seed);
-        this.rivers = new com.github.xandergos.terraindiffusionmc.hydro.RiverRouter(hydro, this::getLowfreqElevation, this::getFineElevation, this.seed);
+        this.rivers = new com.github.xandergos.terraindiffusionmc.hydro.RiverRouter(hydro, this::getLowfreqElevation, this::getElevationBeforeDeltas, this.seed);
+        this.deltas = new RiverDeltas(this, hydro, rivers, this.seed);
+        if (RiverDeltas.on()) rivers.setDeltas(deltas);
     }
 
     /** Loads its own models (e.g. for tests). Caller must close. */
@@ -155,7 +158,9 @@ public final class WorldPipeline implements AutoCloseable {
         this.residual = buildDecoderStage();
         applyPeriods();
         this.hydro = new HydroNetwork(this::getHydroCoarse, this.seed);
-        this.rivers = new com.github.xandergos.terraindiffusionmc.hydro.RiverRouter(hydro, this::getLowfreqElevation, this::getFineElevation, this.seed);
+        this.rivers = new com.github.xandergos.terraindiffusionmc.hydro.RiverRouter(hydro, this::getLowfreqElevation, this::getElevationBeforeDeltas, this.seed);
+        this.deltas = new RiverDeltas(this, hydro, rivers, this.seed);
+        if (RiverDeltas.on()) rivers.setDeltas(deltas);
     }
 
     /** Lightweight seed change (Python change_seed): update seed and synthetic map, clear tile caches. Models stay loaded. */
@@ -183,7 +188,9 @@ public final class WorldPipeline implements AutoCloseable {
         this.conditioning = Conditioning.of(s, continents, planet);
         applyPeriods();
         this.hydro = new HydroNetwork(this::getHydroCoarse, s);
-        this.rivers = new com.github.xandergos.terraindiffusionmc.hydro.RiverRouter(hydro, this::getLowfreqElevation, this::getFineElevation, s);
+        this.rivers = new com.github.xandergos.terraindiffusionmc.hydro.RiverRouter(hydro, this::getLowfreqElevation, this::getElevationBeforeDeltas, s);
+        this.deltas = new RiverDeltas(this, hydro, rivers, s);
+        if (RiverDeltas.on()) rivers.setDeltas(deltas);
     }
 
     /**
@@ -250,10 +257,20 @@ public final class WorldPipeline implements AutoCloseable {
 
     /**
      * The finished 30 m elevation (m) for native rows {@code i1..i2} and columns {@code j1..j2},
-     * row-major, as tiles get it: what rivers are laid on. Call only on the inference thread.
+     * row-major, as tiles get it. Call only on the inference thread.
      */
     public float[] getFineElevation(int i1, int j1, int i2, int j2) {
         return computeElev(i1, j1, i2, j2);
+    }
+
+    /** {@link #getFineElevation} before the rivers built their deltas ({@link RiverDeltas}): what rivers are laid on. */
+    public float[] getElevationBeforeDeltas(int i1, int j1, int i2, int j2) {
+        return elevBeforeDeltas(i1, j1, i2, j2);
+    }
+
+    /** The deltas of this world. Call only on the inference thread. */
+    RiverDeltas deltas() {
+        return deltas;
     }
 
     /**
@@ -1024,6 +1041,12 @@ public final class WorldPipeline implements AutoCloseable {
 
     // --- glacial (feat-glacial) ---
     private float[] computeElev(int i1, int j1, int i2, int j2) {
+        float[] flat = elevBeforeDeltas(i1, j1, i2, j2);
+        // the land the larger rivers have built at their mouths
+        return com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? deltas.apply(i1, j1, i2, j2, flat) : flat;
+    }
+
+    private float[] elevBeforeDeltas(int i1, int j1, int i2, int j2) {
         float[] flat = groundBeforeCoast(i1, j1, i2, j2);
         // wave-driven sandy coastlines (CoastEvolution)
         if (CoastEvolution.on()) flat = CoastEvolution.apply(this, i1, j1, i2, j2, flat);
@@ -1194,9 +1217,9 @@ public final class WorldPipeline implements AutoCloseable {
         return t * t * (3 - 2 * t);
     }
 
-    /** Depth (m) of the sea at the ocean pole: at most 1,000 m, and at most 100 blocks of the world's scale. */
+    /** Depth (m) of the sea at the ocean pole: 1,000 m, and at most 100 blocks in worlds of scale 1 to 8, whose sea is not deep enough. */
     static float oceanPoleDepth() {
-        return (float) Math.min(1000.0, 100 * com.github.xandergos.terraindiffusionmc.world.WorldPlanet.metresPerBlock());
+        return com.github.xandergos.terraindiffusionmc.world.ExactPlaces.on() ? 1000f : (float) Math.min(1000.0, 100 * com.github.xandergos.terraindiffusionmc.world.WorldPlanet.metresPerBlock());
     }
 
     // =========================================================================

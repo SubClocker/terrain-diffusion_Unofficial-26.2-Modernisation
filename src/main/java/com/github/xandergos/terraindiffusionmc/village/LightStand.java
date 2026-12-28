@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
@@ -28,7 +29,8 @@ import org.slf4j.LoggerFactory;
  */
 final class LightStand {
     /** Blocks round the tower that are looked at, and how far a landing may lie. */
-    private static final int BOX = 112, LANDING = 96;
+    static final int BOX = 112;
+    private static final int LANDING = 96;
     /** No wild tree within so many blocks of a building, as in the villages. */
     private static final int CLEAR = 12;
     /** A chunk asks for the lights whose ground, or whose clearing in a wood, may reach into it or its neighbours. */
@@ -39,7 +41,7 @@ final class LightStand {
     private record Seen(LightStand stand, long id, int shift) {
     }
 
-    private static final ConcurrentHashMap<Long, CompletableFuture<LightStand>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, Shared<LightStand>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static volatile Seen[] seen = new Seen[0];
 
     static {
@@ -112,26 +114,33 @@ final class LightStand {
     private static LightStand of(CoastLights.Alone a) {
         CoastLights.Light light = a.site().light();
         long id = light.id();
-        CompletableFuture<LightStand> f = CACHE.get(id);
+        Shared<LightStand> f = CACHE.get(id);
         if (f == null) {
             Home h = Home.now();
             if (light.world() != h.world()) return NONE;   // a light of a world that is closed
-            CompletableFuture<LightStand> mine = new CompletableFuture<>();
+            Shared<LightStand> mine = new Shared<>();
             f = h.put(CACHE, id, mine);
             if (f == mine) {
                 LightStand s = NONE;
+                int before = RoadNetwork.misses();
+                boolean less = true;
                 try {
                     s = build(a.site());
-                    if (s == NONE) CoastLights.built(a.site().light(), null);
+                    less = RoadNetwork.misses() != before || !h.still();
+                    if (less) CACHE.remove(id, mine);   // the houses and roads it keeps off are not all known
+                    else if (s == NONE) CoastLights.built(a.site().light(), null);
                 } catch (RuntimeException e) {
                     CACHE.remove(id, mine);
-                    LoggerFactory.getLogger(LightStand.class).warn("Building the light at {}, {} failed", a.site().x(), a.site().z(), e);
+                    if (!LocalTerrainProvider.letGo()) LoneStand.BROKEN.incrementAndGet();
+                    if (!LocalTerrainProvider.letGo()) LoggerFactory.getLogger(LightStand.class).warn("Building the light at {}, {} failed", a.site().x(), a.site().z(), e);
                 } finally {
-                    mine.complete(s);
+                    mine.done(s, less);
                 }
             }
         }
         LightStand s = f.join();
+        if (f.again()) return of(a);
+        if (CACHE.get(id) != f) SettlementIndex.miss();   // whoever made it, not all was known
         if (s != NONE) see(new Seen(s, id, a.shift()), light);
         return s;
     }
@@ -157,14 +166,16 @@ final class LightStand {
     static LightStand build(CoastLights.Site s) {
         LightStand h = new LightStand(s.x() - BOX, s.z() - BOX);
         Terrain t = Terrain.box(h.x0, h.z0, 2 * BOX, 2 * BOX);
+        int before = RoadNetwork.misses();
         boolean[] full = taken(t);
+        boolean all = RoadNetwork.misses() == before;   // else it may have to stand elsewhere, and that is not written down
         int sea = Integer.MIN_VALUE;   // topmost block of water
         for (int i = 0; i < t.sea.length && sea == Integer.MIN_VALUE; i++) if (t.sea[i]) sea = t.wy[i] - 1;
         if (sea == Integer.MIN_VALUE) return NONE;   // what looked like the sea at 30 m a pixel is a dry flat at its level
         int[] at = foot(t, full, s, sea);
         if (at == null) return NONE;
         CoastLights.Light l = s.light();
-        Palette pal = palette(t, l);
+        Palette pal = palette(t, l.port().s());
         LightPlan.Kind kind = switch (s.kind()) {
             case ROCK -> LightPlan.Kind.ROCK;
             case BEACON -> LightPlan.Kind.BEACON;
@@ -181,7 +192,7 @@ final class LightStand {
             for (BuildingSite b : h.sites) fits &= fits(t, full, b, b.type() == BuildingType.LANDING || kind == LightPlan.Kind.ROCK);
             if (fits) {
                 h.paths(t, full, s, pal, sea);
-                if (at[0] != s.x() || at[1] != s.z()) CoastLights.built(l, new CoastLights.Site(l, s.kind(), at[0], at[1], s.height(), s.houseX(), s.houseZ(), s.landX(), s.landZ(), s.landing(), s.path(), s.lamp()));
+                if (all && (at[0] != s.x() || at[1] != s.z())) CoastLights.built(l, new CoastLights.Site(l, s.kind(), at[0], at[1], s.height(), s.houseX(), s.houseZ(), s.landX(), s.landZ(), s.landing(), s.path(), s.lamp()));
                 return h;
             }
         }
@@ -241,8 +252,8 @@ final class LightStand {
         return water || wet < 0.45 * b.sizeX() * b.sizeZ();
     }
 
-    /** In the style of the port that pays for it. */
-    private static Palette palette(Terrain t, CoastLights.Light l) {
+    /** The style of the settlement something by itself belongs to, on the ground of a box. */
+    static Palette palette(Terrain t, SettlementIndex.Settlement p) {
         Map<Short, Integer> n = new HashMap<>();
         for (int i = 0; i < t.g.length; i += 5) {
             if (t.wy[i] != Terrain.DRY) continue;
@@ -252,7 +263,6 @@ final class LightStand {
         }
         short most = -1;
         for (Map.Entry<Short, Integer> e : n.entrySet()) if (most < 0 || e.getValue() > n.get(most) || e.getValue().equals(n.get(most)) && e.getKey() < most) most = e.getKey();
-        SettlementIndex.Settlement p = l.port().s();
         float[] c = SiteClimate.at(p.x() + 0.5, p.z() + 0.5, SettlementIndex.coarseBlocks());
         float tAnn = c != null ? c[1] : 10f, warm = c != null ? c[1] + c[2] : 18f, hi = c != null ? c[4] : 1f;
         double m = 30.0 / SettlementIndex.scale();
@@ -299,7 +309,7 @@ final class LightStand {
     }
 
     /** The column before the front door of a site, or of its yard, and the way out of it. */
-    private static int[] door(BuildingSite b) {
+    static int[] door(BuildingSite b) {
         int lx = b.width() / 2;
         for (int[] d : BuildingCatalogue.doors(b))
             if (d[2] == BuildingCatalogue.DOOR_FRONT && d[1] <= 0) {

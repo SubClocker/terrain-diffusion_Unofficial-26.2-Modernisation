@@ -307,10 +307,14 @@ def soil(role, rule, bid=""):
         r["biome"] = bid
     return r
 # --- end soils ---
-# feat-desert: the desert surface class stored with the heightmap tile (top block, to depth 3, backing to depth 7)
+# feat-desert: the desert surface class stored with the heightmap tile (top block, to depth 3, backing to depth 7);
+# pavement and the sheets of a desert plain only where the ground is that of these biomes
+DESERT_GROUND = {"type": "minecraft:biome",
+                 "biome_is": [td(b) for b in ("hot_desert", "cold_desert", "coastal_desert")]}
 DESERT_SURFACE = r_if({"type": "minecraft:above_preliminary_surface"}, r_seq([
     r_if({"type": "minecraft:stone_depth", "offset": o, "surface_type": "floor", "add_surface_depth": False,
-          "secondary_depth_range": 0}, {"type": "terrain-diffusion-mc:desert_surface", "layer": l})
+          "secondary_depth_range": 0}, {"type": "terrain-diffusion-mc:desert_surface", "layer": l,
+                                         "desert": DESERT_GROUND})
     for o, l in ((0, 0), (3, 1), (7, 2))]))
 
 

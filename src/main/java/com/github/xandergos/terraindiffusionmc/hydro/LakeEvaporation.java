@@ -32,6 +32,7 @@ public final class LakeEvaporation {
 
     /** The same from the temperature at sea level. */
     public static double fromSeaLevel(double t, double height) {
-        return 1.25 * HydroNetwork.pet((float) (t - SEEN * Math.max(0, height)));
+        // (HydroNetwork.pet, written out: the map kept with a planet is known by the code that made it, and all of the rivers' code would be part of that)
+        return 1.25 * Math.max(60, 350 + 45 * (t - SEEN * Math.max(0, height)));
     }
 }

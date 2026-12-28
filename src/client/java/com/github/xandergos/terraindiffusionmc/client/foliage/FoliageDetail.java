@@ -2,9 +2,12 @@ package com.github.xandergos.terraindiffusionmc.client.foliage;
 
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import com.github.xandergos.terraindiffusionmc.mixin.client.SpriteSourcesAccessor;
+import com.github.xandergos.terraindiffusionmc.weather.snow.SnowCoverPayload;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
@@ -28,7 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Short grass on the ground and shaggy leaves on the trees: extra quads in the blocks' own models,
+ * Short grass on the ground, shaggy leaves on the trees and snow on the roofs: extra quads in the blocks' own models,
  * made while chunk sections are built. Nothing is placed in the world: no blocks, no outline, no
  * collision, nothing on the server. The models of the ground blocks ({@link GroundKind}) and of all
  * leaves are wrapped when they are made; the quads go through Fabric's renderer interface, so they are
@@ -38,10 +41,10 @@ public final class FoliageDetail {
     private static final Logger LOG = LoggerFactory.getLogger(FoliageDetail.class);
 
     /** The settings the section builders read: replaced as a whole when one changes. */
-    record Options(boolean grass, boolean leaves, float grassDensity, float grassHeight, float leafDensity) {
+    record Options(boolean grass, boolean leaves, float grassDensity, float grassHeight, float leafDensity, boolean roofSnow) {
     }
 
-    private static volatile Options options = new Options(true, true, 1f, 1f, 1f);
+    private static volatile Options options = new Options(true, true, 1f, 1f, 1f, true);
 
     private FoliageDetail() {
     }
@@ -49,8 +52,14 @@ public final class FoliageDetail {
     public static void init() {
         SpriteSourcesAccessor.terrainDiffusion$mapper().put(DetailSprites.TYPE, DetailSprites.CODEC);
         readSettings();
-        ModelLoadingPlugin.register(plugin -> plugin.modifyBlockModelAfterBake()
-                .register(ModelModifier.WRAP_LAST_PHASE, (model, context) -> wrap(model, context.state(), context.baker())));
+        ModelLoadingPlugin.register(plugin -> {
+            SnowCapModel.forget();
+            FlowerModel.forget();
+            plugin.modifyBlockModelAfterBake()
+                    .register(ModelModifier.WRAP_LAST_PHASE, (model, context) -> wrap(model, context.state(), context.baker()));
+        });
+        ClientPlayNetworking.registerGlobalReceiver(SnowCoverPayload.TYPE, (snow, context) -> WinterSections.told(snow));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(() -> WinterSections.told(null)));
         ClientTickEvents.END_CLIENT_TICK.register(FoliageDetail::tick);
     }
 
@@ -60,7 +69,7 @@ public final class FoliageDetail {
 
     private static void readSettings() {
         options = new Options(ClientSettings.shortGrass(), ClientSettings.shaggyLeaves(), ClientSettings.shortGrassDensity() / 100f,
-                ClientSettings.shortGrassHeight() / 100f, ClientSettings.shaggyLeavesDensity() / 100f);
+                ClientSettings.shortGrassHeight() / 100f, ClientSettings.shaggyLeavesDensity() / 100f, ClientSettings.roofSnow());
         DetailSections.range(ClientSettings.foliageDetailDistance() * 16.0);
     }
 
@@ -78,6 +87,7 @@ public final class FoliageDetail {
             if (mc.level != null) mc.levelExtractor.allChanged();
         }
         DetailSections.tick(mc);
+        WinterSections.tick(mc);
     }
 
     /** Whether this is the view of the world that a chunk section is built from (not a falling block, a map or a far-terrain mod). */
@@ -101,11 +111,13 @@ public final class FoliageDetail {
         try {
             GroundKind kind = GroundKind.of(state.getBlock());
             if (kind != null) return ground(model, state, kind, baker);
-            if (isLeaves(state.getBlock())) return leaves(model, baker);
+            if (isLeaves(state.getBlock())) return FlowerModel.wrap(leaves(model, baker), state);
+            SnowCaps.Kind roof = SnowCaps.kind(state);
+            if (roof != null) return SnowCapModel.wrap(model, state, roof, parts(model), sprite(baker, SNOW));
         } catch (RuntimeException e) {
             LOG.warn("No added grass or leaves on {}", state, e);
         }
-        return model;
+        return FlowerModel.wrap(model, state);
     }
 
     /** Leaf blocks by class or by name: tags are not known yet when models are made (they decide when sections are built). */
@@ -177,8 +189,11 @@ public final class FoliageDetail {
         return parts;
     }
 
+    /** The resource pack's own snow. */
+    private static final Identifier SNOW = Identifier.withDefaultNamespace("block/snow");
+
     private static TextureAtlasSprite sprite(ModelBaker baker, Identifier name) {
-        if (!DetailSprites.painted(name)) return null;
+        if (!name.equals(SNOW) && !DetailSprites.painted(name)) return null;
         TextureAtlasSprite s = baker.materials().get(new Material(name), () -> "terrain-diffusion-mc foliage detail").sprite();
         return s.contents().name().equals(name) ? s : null;
     }

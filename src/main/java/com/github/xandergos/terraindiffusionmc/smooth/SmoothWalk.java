@@ -5,6 +5,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -14,12 +15,15 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Arrays;
 import java.util.List;
 
 /** What moves on the smooth ground, and how. Everything here is for the level's own thread. */
 public final class SmoothWalk {
-    /** Out of the ground by at most this much per tick, for one that a changed block has put into it. */
+    /** Out of the ground by at most this much per tick, for one that a changed block has put into it, or that has just appeared in a cave. */
     private static final double LIFT = 0.12;
+    /** Ground that reaches less far into someone is no reason to look for a way out. */
+    private static final double IN = 0.01;
     /** Plants of several blocks: how far down to look for their ground. */
     private static final int TALLEST = 26;
 
@@ -33,7 +37,8 @@ public final class SmoothWalk {
                 || who instanceof FallingBlockEntity || !SmoothTerrain.takesPart(who)) {
             return null;
         }
-        return l.terrainDiffusion$surface();
+        SurfaceStore store = l.terrainDiffusion$surface();
+        return store == null || store.planning() ? null : store;
     }
 
     public static @Nullable Entity who(CollisionContext context) {
@@ -53,8 +58,13 @@ public final class SmoothWalk {
                     && own.getXsize() < 3 && box.intersects(own.inflate(0.5));
             if (slow) {
                 own = box.minmax(own);
+                SurfaceCollider last = known;
                 known = SurfaceCollider.keep(store, own.minX - MARGIN, own.minY - MARGIN, own.minZ - MARGIN,
                         own.maxX + MARGIN, own.maxY + who.maxUpStep() + 0.1, own.maxZ + MARGIN);
+                known.changed = known.newer(last) || last.changed;
+                if (last != null) {
+                    System.arraycopy(last.rest, 0, known.rest, 0, 3);
+                }
                 walker.terrainDiffusion$ground(known);
             } else {
                 known = SurfaceCollider.keep(store, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
@@ -130,6 +140,13 @@ public final class SmoothWalk {
      * @param got    the move the game allows
      */
     public static Vec3 settle(SurfaceStore store, Entity who, Vec3 wanted, Vec3 got) {
+        SurfaceCollider here = ((SmoothWalker) who).terrainDiffusion$ground();
+        if (here != null && (here.changed || store.sunk > 0.001 && (who.tickCount + who.getId()) % 10 == 0)) {
+            Vec3 out = out(store, who, got);
+            if (out != null) {
+                return out;
+            }
+        }
         if (store.sunk > 0.001) {
             if (got.y > 0 || store.sunk > 1.5) {
                 return got;
@@ -149,6 +166,38 @@ public final class SmoothWalk {
         double fall = ground.alone(who.level()) ? ground.slide(1, there.minX, there.minY, there.minZ, there.maxX, there.maxY, there.maxZ, -down)
                 : free(who, got, -down);
         return fall > -down ? new Vec3(got.x, got.y + fall, got.z) : got;
+    }
+
+    /**
+     * A move with a step towards the nearest place out of the ground that reaches into someone where it ends; null if he is in none,
+     * or no such place is near. The ground does not stop him on the way: he is in it.
+     */
+    private static @Nullable Vec3 out(SurfaceStore store, Entity who, Vec3 got) {
+        AABB box = who.getBoundingBox().move(got);
+        SurfaceCollider ground = ground(store, who, box);
+        SurfaceCollider here = ((SmoothWalker) who).terrainDiffusion$ground();
+        double[] way = here != null ? here.rest : new double[3];
+        boolean in = ground != null && ground.depth(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ) > IN && way(store, who.level(), who, box, way);
+        if (here != null) {
+            here.changed = in;
+        }
+        if (!in) {
+            Arrays.fill(way, 0);
+            return null;
+        }
+        double part = Math.min(1, LIFT / Math.sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]));
+        Vec3 all = got.add(way[0] * part, way[1] * part, way[2] * part);
+        for (int i = 0; i < 3; i++) {
+            way[i] *= 1 - part;
+        }
+        return all;
+    }
+
+    /** The nearest place out of the ground for one who is in it. */
+    private static boolean way(SurfaceStore store, Level level, Entity who, AABB box, double[] out) {
+        double a = SurfaceCollider.WAY_ASIDE + 0.05;
+        SurfaceCollider around = SurfaceCollider.near(store, box.minX - a, box.minY - 0.05, box.minZ - a, box.maxX + a, box.maxY + SurfaceCollider.WAY_UP + 0.05, box.maxZ + a, true);
+        return around != null && around.out(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, (x, y, z) -> level.noCollision(who, box.move(x, y, z)), out);
     }
 
     /** How far up or down it gets from where a move ends. */

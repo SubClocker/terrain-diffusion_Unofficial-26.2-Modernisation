@@ -154,14 +154,12 @@ public final class TerrainDiffusionConfig {
 
     /**
      * Whether the crescentic desert dunes come from Werner's (1995) sand-slab cellular model (self-organised barchans
-     * and transverse ridges, grown once on periodic templates) instead of the drawn dune shapes. Off by default.
+     * and transverse ridges, grown once on periodic templates) instead of the drawn dune shapes. Asked for a new world;
+     * a world keeps its own, see {@code world.WorldDunes}.
      */
-    public static boolean wernerDunes() {
-        return readBoolean("worldgen.werner_dunes", DEFAULT_WERNER_DUNES);
+    public static boolean windGrownDunes() {
+        return readBoolean("worldgen.wind_grown_dunes", true);
     }
-
-    /** Default of {@code worldgen.werner_dunes}. */
-    public static final boolean DEFAULT_WERNER_DUNES = false;
 
     /**
      * Whether the ground between the terrain model's 30 m pixels is shaped by soil creep, running water and the beds
@@ -196,7 +194,15 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
-     * Whether large rivers reaching the sea grow a delta by a reduced-complexity parcel model after
+     * Whether rivers of 40 m^3/s and more build land at their mouths: a delta grown by the river's sand against the
+     * waves and the tide of that coast ({@code pipeline.RiverDeltas}).
+     */
+    public static boolean riverDeltas() {
+        return readBoolean("worldgen.river_deltas", true);
+    }
+
+    /**
+     * (Only where {@link #riverDeltas} is off.) Whether large rivers reaching the sea grow a delta by a reduced-complexity parcel model after
      * pyDeltaRCM (Liang et al. 2015; Moodie et al. 2021): distributaries, mouth bars and lobes, bird-foot
      * in sheltered seas and lobate where waves reach. False keeps the simpler two- or three-arm delta.
      */

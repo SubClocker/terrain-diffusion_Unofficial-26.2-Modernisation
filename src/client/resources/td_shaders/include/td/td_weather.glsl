@@ -8,7 +8,9 @@
     uniforms through Iris; without the mod they are 0 and td_active() is false, so a pack can fall
     back to its own weather.
 
-    Coordinates are true world block coordinates; heights are block y. A block is
+    Coordinates are world block coordinates counted from uWorldOrigin (0 within a million blocks of the
+    middle of the world, further out a place near the camera: a float is too coarse for the whole
+    number there); heights are block y. A block is
     uWorldScaleMetersPerBlock metres wide and tall. NOT cameraPosition + player-space position:
     Iris shifts cameraPosition (x and z, by multiples of 30000 blocks) once the camera is more than
     30000 blocks from the origin, so that sum lands up to hundreds of km from where the weather is.
@@ -80,6 +82,7 @@ uniform sampler2D uCloudLayersTex;
 uniform sampler3D uCloudShapeTex;
 uniform sampler3D uCloudDetailTex;
 uniform vec2 uWeatherGridOriginXZ;
+uniform vec3 uWorldOrigin;                // where the world's coordinates here are counted from (blocks, whole steps of 2^21; 0 up to a million blocks out)
 uniform float uWeatherGridWorldSize;      // 0 while there is no regional weather
 uniform vec2 uWeatherFarOriginXZ;         // the far grid's corner (blocks)
 uniform float uWeatherFarWorldSize;       // its width (blocks), about 600 km; 0 while there is none
@@ -145,9 +148,11 @@ uniform vec3 cameraPositionFract;         // Iris: the rest of it, 0..1
     world coordinates, so every weather lookup takes its position from cameraPositionInt and
     cameraPositionFract instead, which Iris leaves unshifted.
 
-    Precision: the integer part is exact in a float up to 2^24 blocks. The small terms are added
-    together before the large one, so the sum is off by about one float step of the result (1/32
-    block around 435 000 blocks, 1/16 around 1 000 000): far below the weather's texels (hundreds
+    Precision: a float tells every 1/16 block apart around 1 000 000 blocks, but only every half one
+    around 5 000 000 and every second one around 20 000 000. So the mod counts every place it hands
+    to a shader from uWorldOrigin, never much more than a million blocks from the camera; it is taken off
+    in whole numbers here, and the small terms are added together before the large one. The sum is
+    off by about one float step of the result: far below the weather's texels (hundreds
     of blocks) and the ground fog's. Patterns with a short repeat (td_wind_displacement) take the position from
     td_world_pos_wrapped, which drops whole repeats in integer maths first and stays precise
     anywhere.
@@ -155,7 +160,7 @@ uniform vec3 cameraPositionFract;         // Iris: the rest of it, 0..1
 
 // World position of a player-space position (relative to the camera, as gbufferModelViewInverse gives it)
 vec3 td_world_pos(vec3 scene_pos) {
-    return vec3(cameraPositionInt) + (cameraPositionFract + scene_pos);
+    return vec3(cameraPositionInt - ivec3(uWorldOrigin)) + (cameraPositionFract + scene_pos);
 }
 
 // True world position of a position a pack made as cameraPosition + player-space position
@@ -2794,16 +2799,19 @@ float td_cloud_light(float od, float od_t, float cos_view, float leak) {
     return single + refl + trans;
 }
 
-// How near what td_render_clouds drew on this ray is (1 / blocks, 0: nothing), weighted as its depth is: how much it moves in the
-// picture as the viewer does. (Of a wisp before a far veil the mean distance is the veil's, and it stood still with it.)
-float td_nearness = 0.0;
+// How near what td_render_clouds drew on this ray is (1 / blocks, 0: nothing): how much it moves in the picture as the viewer does.
+// The nearer cloud counts for more, by its nearness cubed: at a heap's soft rim before a storm the plain mean lay between the
+// two, and carried along at every speed from one to the other the rim's white was drawn out behind the heap in streaks.
+float td_nearness = 0.0, td_near_w = 0.0;
 
 // Adds a stretch of cloud (light scattered inside it, its transmittance) to what lies in front.
 void td_add(inout TdClouds r, inout float weight, inout float weighted, vec3 scattering, float transmittance, float t) {
     float hit = r.transmittance * (1.0 - transmittance);
     r.scattering += r.transmittance * scattering;
     weighted += hit * t;
-    td_nearness += hit / max(t, 1.0);
+    float near = 1000.0 / max(t, 1.0), near_w = hit * near * near * near;
+    td_nearness += near_w * near;
+    td_near_w += near_w;
     weight += hit;
     r.transmittance *= transmittance;
 }
@@ -3276,6 +3284,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     int mid_steps = max(4, steps / 6);
 
     td_nearness = 0.0;
+    td_near_w = 0.0;
     float weight = 0.0, weighted = 0.0;
     float base_m = td_base_m();
     // (the last fine sample's distance inside a heaped cloud's surface, where it was, and how far
@@ -3691,7 +3700,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         lit_any = true;
     }
     if (weight > 0.0) r.depth = weighted / weight;
-    td_nearness = weight > 0.0 ? td_nearness / weight : 0.0;
+    td_nearness = td_near_w > 0.0 ? 0.001 * td_nearness / td_near_w : 0.0;
     td_ray_m = 0.0;
     td_skip = false;
     // rain curtains far off, in front of or behind the clouds along the ray
@@ -3701,12 +3710,14 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         TdCurtain rc = td_rain_curtains(origin, dir, max_distance, reach, light_dir, light_color, sky_color, haze_color,
                                         L.day, dither);
         if (rc.transmittance < 0.999) {
-            if (weight <= 0.0 || rc.depth < r.depth) {
-                r.scattering = rc.scattering + rc.transmittance * r.scattering;
-                if (weight <= 0.0) r.depth = rc.depth;
-            } else {
-                r.scattering += r.transmittance * rc.scattering;
-            }
+            bool front = weight <= 0.0 || rc.depth < r.depth;
+            // (as far off as what fills the pixel, for the air laid over it: with a cloud's own distance for the rain before it
+            // the air drew the outlines of clouds nobody can see through the rain)
+            float rain_a = (1.0 - rc.transmittance) * (front ? 1.0 : r.transmittance);
+            float cloud_a = weight > 0.0 ? (1.0 - r.transmittance) * (front ? rc.transmittance : 1.0) : 0.0;
+            r.depth = (rain_a + cloud_a) / max(rain_a / max(rc.depth, 1.0) + cloud_a / max(r.depth, 1.0), 1e-12);
+            if (front) r.scattering = rc.scattering + rc.transmittance * r.scattering;
+            else r.scattering += r.transmittance * rc.scattering;
             r.transmittance *= rc.transmittance;
         }
         // and the glow of flashes beyond the clouds' reach, behind everything

@@ -71,6 +71,8 @@ public class TerrainDiffusionMc implements ModInitializer {
         Registry.register(BuiltInRegistries.MATERIAL_RULE, Identifier.fromNamespaceAndPath(MOD_ID, "talus"),
                 com.github.xandergos.terraindiffusionmc.worldgen.TalusSurfaceRule.Source.CODEC);
         registerFeature("surface_pools", new SurfacePoolsFeature());
+        registerFeature("standing_column", new com.github.xandergos.terraindiffusionmc.worldgen.StandingColumnFeature());
+        registerFeature("standing_patch", new com.github.xandergos.terraindiffusionmc.worldgen.StandingPatchFeature());
         registerFeature("dunes", new DunesFeature());
         registerFeature("channels", new ChannelsFeature());
         registerFeature("ice_shelf", new IceShelfFeature());
@@ -84,6 +86,9 @@ public class TerrainDiffusionMc implements ModInitializer {
         com.github.xandergos.terraindiffusionmc.trees.TreeSeeds.register();
         com.github.xandergos.terraindiffusionmc.trees.FallingTree.register();
         com.github.xandergos.terraindiffusionmc.trees.LivingTrees.register();
+        com.github.xandergos.terraindiffusionmc.village.ClearAir.register();
+        // worlds made before the deltas: a river mouth where something of a settlement stands keeps its older form
+        com.github.xandergos.terraindiffusionmc.world.KeptMouths.things(com.github.xandergos.terraindiffusionmc.village.SavedThings::in);
         // settlements (in place of vanilla villages): drawn at the surface-structures step in every biome of the mod
         registerFeature("settlement", new com.github.xandergos.terraindiffusionmc.village.SettlementFeature());
         BiomeModifications.addFeature(ctx -> MOD_ID.equals(ctx.getBiomeKey().identifier().getNamespace()),
@@ -111,9 +116,11 @@ public class TerrainDiffusionMc implements ModInitializer {
 
         com.github.xandergos.terraindiffusionmc.village.SettlementAhead.register();
         com.github.xandergos.terraindiffusionmc.village.SettlementBook.register();
+        com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.register();
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.worldOpens();   // before anything reads an option
             java.nio.file.Path kept = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).normalize().resolve("terrain-diffusion");
+            com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.opening(kept.resolve("finished_rivers"));
             com.github.xandergos.terraindiffusionmc.village.SettlementIndex.open(kept.resolve("settlements"), server.getRunningThread());
             com.github.xandergos.terraindiffusionmc.village.TownMap.open(kept.resolve("settlement_maps"));
             ExplorerServer.setGameServer(server);
@@ -160,6 +167,7 @@ public class TerrainDiffusionMc implements ModInitializer {
             if (world.dimension() == Level.OVERWORLD) {
                 WorldScaleManager.initializeForWorld(world);
                 LocalTerrainProvider.init(world.getSeed());
+                com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.open();
                 com.github.xandergos.terraindiffusionmc.village.SettlementBook.open(world);
                 WeatherService.setServer(server);
                 if (RiverWater.isActive()) WeatherService.start(world.getSeed());
@@ -173,14 +181,17 @@ public class TerrainDiffusionMc implements ModInitializer {
                 com.github.xandergos.terraindiffusionmc.farming.FarmCompat.logOnce());
 
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            LocalTerrainProvider.dropWorld();
             ExplorerServer.stop();
             ExplorerServer.setGameServer(null);
+            com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.close();
         });
 
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             com.github.xandergos.terraindiffusionmc.village.SettlementIndex.close();
             com.github.xandergos.terraindiffusionmc.village.SettlementBook.close();
             com.github.xandergos.terraindiffusionmc.village.TownMap.open(null);
+            com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanet.close();
             WorldScaleManager.resetAfterServer();
             LocalTerrainProvider.closeWorld();
             WeatherService.stop();

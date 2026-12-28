@@ -44,6 +44,8 @@ public final class BiomeClassifier {
     static final float STEPPE_RATIO = 1.0f;
     static final float SEMIHUMID_RATIO = 1.6f;
     static final float ALPINE_ELEV = 1400f;
+    /** Share of the rain that a planet's Mediterranean climate has in its five winter months (evenly spread: 0.41). */
+    static final float WINTER_RAIN = 0.45f;
 
     private static final FastNoiseLite TEMP_NOISE = fbm(12345, 3);
     private static final FastNoiseLite MOIST_NOISE = fbm(23456, 3);
@@ -206,6 +208,7 @@ public final class BiomeClassifier {
         Pixel p = new Pixel();
         float[] clim = new float[4], terr = new float[4], d = new float[2];
         float seaK = field.seaWarpFraction();
+        EcotoneField.Spread spread = field.spread;
         for (int a = 0; a < QH; a++) {
             int bz = 4 * (qz0 + a) + 2;
             int r = Math.max(0, Math.min(HE - 1, bz - i0E));
@@ -227,7 +230,7 @@ public final class BiomeClassifier {
                 // regression (t = tBase + beta * elev) is read there, so a displacement never carries a
                 // valley's warmth onto a ridge or back (that would bias every curved slope), nor another
                 // lapse rate onto high ground.
-                EcotoneField.displacement(bz, bx, d);
+                EcotoneField.displacement(spread, bz, bx, d);
                 double wz = bz + d[0], wx = bx + d[1];
                 float betaHere = field.base(EcotoneField.C_BETA, bz, bx);
                 float tW = clim[0] + field.base(EcotoneField.C_TBASE, wz, wx) - field.base(EcotoneField.C_TBASE, bz, bx);
@@ -236,7 +239,7 @@ public final class BiomeClassifier {
                 float cvW = field.base(EcotoneField.C_PCV, wz, wx);
                 float seaW = field.land(EcotoneField.L_LAND + 3, bz + seaK * d[0], bx + seaK * d[1]);
 
-                // Local terms, bounded by how far they may move a border (LOCAL_REACH_BLOCKS along the
+                // Local terms, bounded by how far they may move a border (the reach along the
                 // local temperature gradient), so they ruffle borders and belts but never scatter a
                 // neighbouring zone over plains where the climate hardly changes:
                 // - a height dither: ragged tree line and altitudinal belts;
@@ -246,14 +249,14 @@ public final class BiomeClassifier {
                 //   (sea-level) temperature gradient; its moisture only by the local reach.
                 float gT = gradient(field, true, EcotoneField.L_CLIMATE, bz, bx);
                 float gBase = gradient(field, false, EcotoneField.C_TBASE, bz, bx);
-                float localCap = gT * EcotoneField.LOCAL_REACH_BLOCKS;
-                float dJit = clampAbs(betaHere * EcotoneField.elevationJitter(bz, bx), localCap);
+                float localCap = gT * spread.reach();
+                float dJit = clampAbs(betaHere * EcotoneField.elevationJitter(spread, bz, bx), localCap);
                 int rn = Math.max(0, r - 2), rs = Math.min(HE - 1, r + 2);
                 float gz = (elevE[rs * WE + c] - elevE[rn * WE + c]) / ((rs - rn) * pixelSizeM);
                 float north = Math.max(-1f, Math.min(1f, 2.5f * gz));
                 float gP = gradient(field, false, EcotoneField.C_P, bz, bx) / Math.max(50f, clim[2]);
-                float dT = clampAbs(-EcotoneField.TOPO_T * north, localCap + gBase * EcotoneField.WARP_BLOCKS);
-                float pf = 1f + clampAbs(EcotoneField.TOPO_P * north, gP * EcotoneField.LOCAL_REACH_BLOCKS);
+                float dT = clampAbs(-EcotoneField.TOPO_T * north, localCap + gBase * spread.warp());
+                float pf = 1f + clampAbs(EcotoneField.TOPO_P * north, gP * spread.reach());
                 p.eco(tW + dJit, sW, pW, cvW, seaW, wx * pixelSizeM, wz * pixelSizeM, dT, pf);
 
                 int k = a * QW + b;
@@ -455,6 +458,12 @@ public final class BiomeClassifier {
         float seaDist, exposure;
         /** Level (m) of the spring high water where it comes to the place, {@link Shore#DRY} elsewhere. */
         float highWater;
+        /** Ground a river has built (0..1), its age (0 youngest .. 1), its salt (0..1) and its wave-built sand (0..1). */
+        float delta, deltaAge, deltaSalt, deltaBeach;
+        /** Level (m) the water of a delta's arms and basins stands at (NaN unknown). */
+        float deltaWater;
+        /** Crest of an old beach on the plain of a delta: a ridge of sand that stands dry above the swales beside it. */
+        boolean ridge;
 
         void water(WaterContext w, int idx) {
             riverDist = w != null && w.riverDist() != null ? w.riverDist()[idx] : WaterContext.NEAR_MAX;
@@ -464,11 +473,25 @@ public final class BiomeClassifier {
             seaDist = w != null && w.seaDist() != null ? w.seaDist()[idx] : Float.NaN;
             exposure = w != null && w.exposure() != null ? w.exposure()[idx] : 0.5f;
             highWater = w != null && w.highWater() != null ? w.highWater()[idx] : Shore.DRY;
+            delta = w != null && w.delta() != null ? w.delta()[idx] : 0f;
+            deltaAge = delta > 0f && w.deltaAge() != null ? w.deltaAge()[idx] : 1f;
+            deltaSalt = delta > 0f && w.deltaSalt() != null ? w.deltaSalt()[idx] : 0f;
+            deltaBeach = delta > 0f && w.deltaBeach() != null ? w.deltaBeach()[idx] : 0f;
+            deltaWater = delta > 0f && w.deltaWater() != null ? w.deltaWater()[idx] : Float.NaN;
             wetKnown = false;
             river = w != null && w.riverside() != null ? w.riverside()[idx] : 0f;
             waterNear = w != null && w.waterNear() != null ? w.waterNear()[idx] : 0f;
             basin = w != null && w.basin() != null ? w.basin()[idx] : 0f;
             basinFloor = basin > 0f ? w.basinFloor()[idx] : 0f;
+            // rims stand beside their arm; high ground far from every arm is a beach ridge
+            ridge = onDelta() && !Float.isNaN(deltaWater) && elev - deltaWater + 0.15f * detail >= DELTA_RIM
+                    && riverDist > DELTA_LEVEE * (1f + 0.5f * detail);
+            if (ridge) province = basement = Province.SANDSTONE;   // sand, whatever the rock below
+        }
+
+        /** Whether the place lies on the plain a river has built, which ends in patches, and not on the beach at its edge. */
+        boolean onDelta() {
+            return delta > 0f && deltaBeach <= 0.5f && slope <= 0.15f && delta >= 0.5f + 0.35f * detail;
         }
 
         void set(float elev, float slope, float[] climate, float[] terrain, int idx, int n,
@@ -606,6 +629,12 @@ public final class BiomeClassifier {
             excess = 0f;
             if (slope > 0.2f || relief > 60f) return DRY;
             surplus = GroundWater.surplus(t, p);
+            if (ridge) {
+                // sand drains to the swales: between two of them 230 m apart 1500 mm of surplus raise the water 0.2 m
+                // (w a^2 / 2T with a = 115 m, 10 m of sand at 15 m a day)
+                wtd = Math.max(0f, elev - deltaWater - 0.2f);
+                return DRY;
+            }
             float tr = GroundWater.transmissivity(tMin, basement, till);
             float lam = GroundWater.ratio(surplus, tr, relief);
             float depth = GroundWater.depth(lam, tpiL, relief);
@@ -664,15 +693,16 @@ public final class BiomeClassifier {
 
         /**
          * Mediterranean climate signature: mild, frost-free winters, moderate seasonality and
-         * strongly seasonal rain of moderate total. (The model gives no rain timing, so
-         * monsoon climates are kept out by the frost-free/moderate-total limits only.)
+         * strongly seasonal rain of moderate total. Endless worlds do not know when the rain falls, so there monsoon
+         * climates are kept out by the frost-free/moderate-total limits only.
          */
         boolean mediterranean() {
             if (t < 11f || t > 21f || tMin <= 1f || tStd < 2f || tStd > 7.5f || p <= 250f || p >= 1100f) return false;
             if (Double.isNaN(latitude)) return pCv >= 55f;
-            // a planet has latitudes: winter rain falls between the subtropical highs and the westerlies; towards the
-            // equator the same seasonality is the summer rain of the monsoon
-            return pCv >= 45f && Math.abs(latitude) > 28.0 && Math.abs(latitude) < 47.0;
+            // a planet has latitudes: winter rain falls between the subtropical highs and the westerlies, on the west side
+            // of the land; the same seasonality on the east side and towards the equator is the summer rain of the monsoon
+            return pCv >= 45f && Math.abs(latitude) > 28.0 && Math.abs(latitude) < 47.0
+                    && Seasons.winterRainShare(mx, mz, t, tStd, p, pCv, elev) > WINTER_RAIN;
         }
 
         boolean tropical() {
@@ -782,6 +812,67 @@ public final class BiomeClassifier {
     }
 
     /**
+     * Steepest a simplex noise of one octave gets, a unit of its place: its three corners give 99.84 a^4 (g . d) each, a =
+     * 0.5 - d^2, whose gradient is never above 7.9.
+     */
+    private static final double STEEPEST = 24;
+    /** How far (22 km cells) the warped place that the province is read at goes in a km at most: see {@link #basementProvince}. */
+    private static final double WARPED = (1 + Math.sqrt(2) * STEEPEST * (6 * 4.0 / 3 / 18 + 0.6 * 12.0 / 7 / 1.5)) / 22;
+
+    /** {@link #basementProvince} of all ground within r km of a place (metres), or null: a border may run through it. */
+    private static Province basementAround(double mx, double mz, double r) {
+        float wx = (float) (mx / 1000.0), wz = (float) (mz / 1000.0);
+        float ux = wx + 6f * PROVINCE_WARP.GetNoise(wx / 18f, wz / 18f)
+                + 0.6f * CONTACT_WARP.GetNoise(wx / 1.5f, wz / 1.5f);
+        float uz = wz + 6f * PROVINCE_WARP.GetNoise(wx / 18f + 71.3f, wz / 18f - 37.9f)
+                + 0.6f * CONTACT_WARP.GetNoise(wx / 1.5f - 53.1f, wz / 1.5f + 91.7f);
+        // (places are floats here: far out they are a little off)
+        double moved = (r + 16 * Math.ulp(Math.max(Math.abs(wx), Math.abs(wz)))) * WARPED + 1e-3;
+        return PROVINCE.cellRoom(ux / 22f, uz / 22f) > moved ? basementProvince(mx, mz) : null;
+    }
+
+    /**
+     * {@link #province} of the blocks of a window. Provinces are tens of kilometres wide, so most squares of blocks are of
+     * one, which is looked up once for all of them; only where a border may run through a square is each block asked.
+     */
+    static final class Provinces {
+        private static final int SIDE = 8;
+        private final long z0, x0;
+        private final double bm;
+        private final int across;
+        /** Per square: whether it was looked at and may hold volcanic rock, and its one basement, if it has. */
+        private final byte[] state;
+        private final Province[] one;
+
+        /** Of H x W blocks from block (z0, x0) on, bm metres a block. */
+        Provinces(int H, int W, long z0, long x0, double bm) {
+            this.z0 = z0;
+            this.x0 = x0;
+            this.bm = bm;
+            across = (W + SIDE - 1) / SIDE;
+            state = new byte[(H + SIDE - 1) / SIDE * across];
+            one = new Province[state.length];
+        }
+
+        /** The province at the corner of block (r, c) of the window, as {@link #province} has it. */
+        Province at(int r, int c) {
+            int q = r / SIDE * across + c / SIDE;
+            if (state[q] == 0) look(q, r / SIDE, c / SIDE);
+            Province p = one[q];
+            if (p != null && state[q] == 1) return p;
+            double mx = (x0 + c) * bm, mz = (z0 + r) * bm;
+            if (state[q] == 2 && Volcanism.rock(mx, mz) > VOLCANIC_ROCK) return Province.VOLCANIC;
+            return p != null ? p : basementProvince(mx, mz);
+        }
+
+        private void look(int q, int i, int j) {
+            double half = 0.5 * (SIDE - 1) * bm, mx = (x0 + (long) j * SIDE) * bm + half, mz = (z0 + (long) i * SIDE) * bm + half;
+            one[q] = basementAround(mx, mz, Math.sqrt(2) * half / 1000);
+            state[q] = (byte) (Volcanism.none(mx, mz, half) ? 1 : 2);
+        }
+    }
+
+    /**
      * Recent volcanism (-1..1) at world position (metres): -1 far from any young volcanic centre, 1 at one; above
      * 0.55 within about half a centre's reach (fresh tephra, hot ground). See {@link Volcanism}.
      */
@@ -825,6 +916,9 @@ public final class BiomeClassifier {
             if (x.montane() && x.t > -14f) return ALPINE_GLACIER;
             return ICE_SHEET;
         }
+
+        TDBiome delta = delta(x);
+        if (delta != null) return delta;
 
         TDBiome coast = coast(x);
         if (coast != null) return coast;
@@ -1023,7 +1117,7 @@ public final class BiomeClassifier {
             case ALLUVIAL_FAN -> x.t > 14f ? 0.1f : NO;                                                       // cactus bajada: warm deserts
             case BADLANDS -> 0.15f * inv(x.slope, 0.15f, 0.5f) - 0.05f;                                       // painted hills: rounded
             case KARST_STONE_FOREST -> 0.3f * inv(x.slope, 0.03f, 0.12f) - 0.1f;                              // pavement: flat
-            case SALT_FLATS -> 0.3f * r(x.tpiL, -14, -6) - 0.15f;                                             // gypsum dunes: basin margins
+            case SALT_FLATS -> x.delta > 0f ? NO : 0.3f * r(x.tpiL, -14, -6) - 0.15f;               // gypsum dunes: basin margins
             case INSELBERGS -> prov(x, Province.GRANITE) ? 0.15f : -0.05f;                                    // balancing rocks
             // transitional
             case CORAL_REEF -> 0.2f * r(x.elev, -40, -10) - 0.1f;                                             // lagoon: shallow
@@ -1032,7 +1126,7 @@ public final class BiomeClassifier {
             case COLD_SEA -> 0.35f * inv(x.t, 4, 9) - 0.2f;                                                   // icebergs: coldest
             case POLAR_SEA -> polynyaBias(x);
             case SANDY_BEACH -> NO;                                                                           // dunes: see coast()
-            case SHINGLE_BEACH -> prov(x, Province.VOLCANIC) || x.volcanic > 0.3f ? 0.5f : -0.25f;            // black sand: volcanic
+            case SHINGLE_BEACH -> prov(x, Province.VOLCANIC) || x.volcanic > 0.3f ? NO : -0.25f;              // black sand by a volcano: see blackSand()
             case SEA_CLIFFS -> prov(x, Province.LIMESTONE) ? 0.4f : -0.15f;                                   // chalk
             case ALPINE_SCREE -> 0.25f * inv(x.slope, 0.5f, 0.9f) + 0.1f * inv(x.t, -6, 2) - 0.12f;          // rock glacier: cold cirques
             case ALPINE_GLACIER -> 0.3f * r(-x.tpiL, 0, 40) + 0.1f * r(x.t, -8, -2) - 0.15f;                 // debris cover: valley tongues
@@ -1042,7 +1136,7 @@ public final class BiomeClassifier {
             case PINYON_JUNIPER_WOODLAND -> 0.2f * r(x.elev, 1800, 2500) + 0.1f * r(x.dry, 0.8f, 1f) - 0.15f; // gambel oak: higher
             // potholes: kettles in the hummocky till of the ice sheets' southern plains, nowhere else
             case MIXED_GRASS_PRAIRIE -> x.till < 0.3f ? NO : 0.35f * inv(x.relief, 10, 40);
-            case SALT_MARSH -> 0.6f * inv(x.elev, 0.08f * x.highWater, 0.4f * x.highWater) - 0.4f;            // mudflats: under water at every tide
+            case SALT_MARSH -> x.highWater <= 0f && (x.delta > 0f || com.github.xandergos.terraindiffusionmc.world.WorldDeltas.all()) ? NO : 0.6f * inv(x.elev, 0.08f * x.highWater, 0.4f * x.highWater) - 0.4f;            // mudflats: under water at every tide
             case OAK_SAVANNA -> prov(x, Province.SANDSTONE, Province.GRANITE) ? 0.2f : -0.08f;                // barrens: sandy
             case ASPEN_PARKLAND -> 0.25f * r(x.dry, 1.2f, 1.7f) - 0.12f;                                      // aspen groves: moister
             case LICHEN_WOODLAND -> NO;                                                                       // muskeg: see mire()
@@ -1111,6 +1205,7 @@ public final class BiomeClassifier {
         // the berm stands 1-2.5 m above the sea; at least a block
         if (d < wb && x.elev < Math.max(4f, Math.min(24f, blockMetres()))) {
             if (x.exposure < 0.1f) return null;   // no waves, no beach: the land's own plants reach the water
+            if (blackSand(x.mx, x.mz)) return BLACK_SAND_BEACH;
             boolean shingle = x.t < 6.5f + 2f * x.detail || x.basement == Province.GRANITE && x.detail > -0.1f
                     || x.relief > 80f && x.detail > 0.25f;
             return shingle ? SHINGLE_BEACH : SANDY_BEACH;
@@ -1118,8 +1213,122 @@ public final class BiomeClassifier {
         // dunes: sand blown inland from an open beach over low ground, in belts wider where the shore is most exposed
         float wd = Shore.duneWidth(x.exposure) * (1f + Math.max(0f, 2f * x.detail + 1.5f * x.patch));
         if (d < wb + wd && x.elev < 12f && x.relief < 25f && x.t >= 6.5f + 2f * x.detail
-                && !(x.basement == Province.GRANITE && x.detail > -0.1f)) return COASTAL_DUNE_FIELD;
+                && !(x.basement == Province.GRANITE && x.detail > -0.1f))
+            return blackSand(x.mx, x.mz) ? BLACK_SAND_BEACH : COASTAL_DUNE_FIELD;   // the wind blows black sand inland too
         return null;
+    }
+
+    /** Height (m) above its arm up to which a delta's ground stands in water for most of the year. */
+    static final float DELTA_MARSH = 0.5f;
+    /** Height (m) above its arm from which the rims (natural levees) of a delta carry forest. */
+    static final float DELTA_RIM = 0.9f;
+
+    /** Farthest (m) from its arm a natural levee reaches. */
+    static final float DELTA_LEVEE = 400f;
+
+    /**
+     * Ground a river has built, the bars, islands and plain between the arms of a delta: the river's own floods keep it
+     * wet, so its plants follow the height above the arm, the age and the salt of the ground and only then the rain.
+     * Bare mud on the youngest bars; reeds and sedges low by the water; willow, alder and swamp forest on the rims along
+     * the arms and, where it is warm, on the older ground; fen in the low basins between the arms and a raised bog in
+     * them under a cool, rainy sky alone; mangrove, nipa and salt marsh as far as the sea's salt comes. In dry country
+     * reeds and a gallery of trees line the arms and the basins lie as steppe or bare clay; north of the trees the whole
+     * plain is sedge marsh with willow scrub on the rims. The shares of forest, marsh and bare ground were set on 35 real
+     * deltas (ESA WorldCover 2021; see the wiki page Biome-Selection). Null outside deltas and on the sand the waves
+     * built at their edge, which is the coast's.
+     */
+    static TDBiome delta(Pixel x) {
+        if (!x.onDelta()) return null;
+        x.wetness();   // from the pixel's own climate, for the variants
+        boolean arm = x.riverDist < WaterContext.NEAR_MAX;
+        // (without the plain's own water level: over the arm, and far from every arm a basin)
+        float h = (!Float.isNaN(x.deltaWater) ? x.elev - x.deltaWater : arm ? x.elev - x.riverLevel : 0.3f) + 0.15f * x.detail;
+        boolean low = h < DELTA_MARSH, rim = h >= DELTA_RIM;
+        float age = x.deltaAge, salt = x.deltaSalt, patch = x.patch + 0.5f * x.detail;
+        // the crests of old beaches carry the climate's own plants of dry sand, the youngest still dune grass
+        if (x.ridge) return age < 0.15f + 0.05f * x.detail && x.t >= 6.5f ? COASTAL_DUNE_FIELD : null;
+        if (age < 0.05f && h < 0.35f) return TIDAL_MUDFLATS;
+
+        // ---- as far as the sea's salt comes ----
+        if (salt > 0.1f) {
+            // the river's water carries mangroves through dry climates too (Indus)
+            if (x.tMin > 18f + 2f * Math.max(-1f, Math.min(1f, 2f * x.patch)) && x.p > 150f) {
+                if (salt > 0.5f + 0.2f * x.detail) return MANGROVE_FOREST;
+                if (x.t > 22f && x.p > 1500f && x.pCv < 100f) return NIPA_PALM_SWAMP;
+            } else if (salt > 0.4f && x.tMax >= TREELINE_TMAX) {
+                return low || x.dry >= 0.35f ? SALT_MARSH : SALT_FLATS;
+            }
+        }
+
+        // ---- north of the trees: sedge marsh with ponds, willow scrub on the rims ----
+        if (x.tMax < TREELINE_TMAX) return rim && x.tMax > 6f ? SHRUB_TUNDRA : WET_SEDGE_TUNDRA;
+
+        // ---- dry country: what the arms do not reach stays dry ----
+        if (x.dry < 0.65f && !x.tropical() || x.dry < 0.45f) {
+            float reach = 150f + 500f * r(x.dry, 0.15f, 0.65f) + 100f * x.detail;
+            if (arm && x.riverDist < reach) {
+                if (rim) return x.riverDist < 120f ? gallery() : null;
+                if (low) return x.riverDist < 90f ? REED_BED : FRESHWATER_MARSH;
+            }
+            if (rim) return null;
+            // bare clay and salt in the desert (Colorado), more and more grass between them with the rain (Senegal, Ural)
+            if (patch + (x.dry < 0.25f ? 2.5f : 0.9f) * (0.25f - x.dry) > 0f)
+                return salt > 0.1f && on(SALT_FLATS) ? SALT_FLATS : TAKYR_CLAY_PAN;
+            return x.t < 14f ? SALINE_STEPPE : FLOODED_GRASSLAND;
+        }
+
+        // willow, alder or swamp forest closing in on the marsh in an arm that silted up
+        if (age >= WaterContext.DELTA_SILTED && (x.t >= 15f ? x.p > 1100f && !(x.tropical() && x.pCv > 60f && x.p < 1500f) : x.tMax >= ECOTONE_TMAX))
+            return x.t >= 15f ? DEEPWATER_SWAMP : ALDER_CARR;
+
+        // ---- the tropics ----
+        if (x.tropical()) {
+            // a long dry season without much rain lets grass and fire in (Okavango, Zambezi)
+            if (x.pCv > 60f && x.p < 1500f)
+                return rim ? gallery() : low || patch > 0.1f ? FRESHWATER_MARSH : FLOODED_SAVANNA;
+            if (rim || age > 0.15f && !(low && patch > 0.15f)) return DEEPWATER_SWAMP;
+            return FRESHWATER_MARSH;
+        }
+
+        // ---- frost-free or nearly: marsh on the young ground, swamp forest on the older (Atchafalaya) ----
+        if (x.t >= 15f) {
+            if (x.p > 1100f && (rim || age > 0.5f && patch > (low ? 0.05f : -0.25f))) return rim ? BOTTOMLAND_HARDWOOD_FOREST : DEEPWATER_SWAMP;
+            return rim ? gallery() : FRESHWATER_MARSH;
+        }
+
+        // ---- cool climates ----
+        boolean cold = x.t < 2f, forest = x.tMax >= ECOTONE_TMAX;
+        if (rim) {
+            if (!forest) return FOREST_TUNDRA;
+            return cold && h > 1.6f ? BOREAL_FOREST : ALDER_CARR;   // alder and willow; spruce on the highest
+        }
+        // the old plains of the north grow over with willow and spruce (Athabasca, Northern Dvina)
+        float open = (cold ? 0f : 0.45f) + (x.dry < 1.6f ? 0.3f : 0f);   // under a drier sky reeds hold it (Danube, Volga)
+        if (forest && age > 0.4f && patch > (low ? open : open - 0.3f)) return ALDER_CARR;
+        if (cold) return WET_MEADOW;   // sedges, with ponds
+        if (!low) return WET_MEADOW;
+        if (arm && x.riverDist < 90f) return REED_BED;
+        // away from the arms, on ground old enough for peat
+        if (age > 0.4f && x.riverDist > 250f) {
+            if (age > 0.7f && x.riverDist > 600f && x.peatClimate() && x.moisture() > 2f) return mire(x);
+            if (x.t < 11f && x.pCv < 60f && x.moisture() > 1.1f) return FEN;
+        }
+        return FRESHWATER_MARSH;
+    }
+
+    /** Trees along the arms of a delta in country too dry for forest; the climate's own biome where they are switched off. */
+    private static TDBiome gallery() {
+        return on(RIPARIAN_FOREST) ? RIPARIAN_FOREST : null;
+    }
+
+    /**
+     * Whether the shore at world position (metres) is of black sand: its rock is volcanic (asked once per 120 m) or a
+     * young volcano is near. The one answer for the biome of a beach ({@link #coast}) and for the ground of the shore's
+     * profile ({@link CoastStep}).
+     */
+    static boolean blackSand(double mx, double mz) {
+        return volcanicIntensity(mx, mz) > 0.55f
+                || Volcanism.rock(120 * Math.floor(mx / 120) + 60, 120 * Math.floor(mz / 120) + 60) > VOLCANIC_ROCK;
     }
 
     /** Whether a toggleable azonal biome is switched on for this world. */
@@ -1272,7 +1481,7 @@ public final class BiomeClassifier {
      */
     static boolean blanketBog(Pixel x) {
         return x.tMax < 14.5f && x.t > PALSA_T && x.moisture() > 2.1f && x.pCv < 45f && x.slope < 0.12f && x.relief < 60f
-                && x.tStd < 6f && x.elev < 900f && x.basement != Province.LIMESTONE;
+                && x.tStd < 6f && x.elev < 900f && x.basement != Province.LIMESTONE && !x.ridge;
     }
 
     static TDBiome treeless(Pixel x) {

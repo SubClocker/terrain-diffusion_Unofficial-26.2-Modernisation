@@ -13,6 +13,13 @@ relief version 8 or newer at **scale 3 and up** (at scales 1 and 2 a block is 30
 created with (`feature_versions.hill_relief` in its saved settings), so its chunks always join; a change in the config
 counts for new worlds only.
 
+**Only in new worlds** (made after preview 38): the scree at the foot of cliffs as [[Scree and Talus]] describes it, the even
+and great faces and sharper rims of rock walls, the stronger ledges of sandstone, and the rarer, wider hollows of moraine and karst.
+In a world made before, villages, roads and brooks stand on the ground as it was, and a cliff would change in
+the middle where the generated land ends. So such a world keeps the older shapes everywhere, also in land it generates
+later (`feature_versions`, key `shapes`). The page *This World* of the
+mod's settings tells which of the two an open world has ("Shapes of Cliffs and Flat Ground": new or as before). To see a place you know with the new shapes, make a new world with the same seed.
+
 ---
 
 ## Hills: soil creep against running water
@@ -124,6 +131,12 @@ all, for one or a few hundred metres.
   50 to 200 m.
 - **Rims follow the joints.** A joint block that stands forward carries the edge of its cliff with it, so rims run in
   corners from joint to joint, not along a smooth contour.
+- **Caprock breaks off sharply.** Where beds lie flat and the country is dry, the top bed of a cliff ends in an edge, not in a
+  curve: there is little soil to round it, and frost and salt take whole joint blocks. The gentle
+  ground above such a rim is carried on outwards to its edge, over the curve, by at most 9 m of height. It needs a wall
+  below and ground flatter than 31° above. Only strong caps have them: sandstone, limestone and lava. Clay, shale, mudstone and
+  red beds, the rock of badlands, wear round and have none, and neither have wet hills or mountainsides that are steep above the
+  cliff too.
 - **Steep mountainsides** keep their ledges on the ribs; the chutes between are full of what fell.
 - **Soil hides beds.** In dry country they begin to show on slopes of 13° and stand out fully from 27°; under forest from
   27° and 45°; where frost keeps the ground bare from 20° and 37°. The old, folded rock of ordinary hills keeps its soil
@@ -137,11 +150,103 @@ their spacing (9 to 30 m) and how far the pieces stand apart differ from block t
 whole. The face of a block is a facet that leans between its joints, so walls show buttresses, corners and flutes but no
 ruled lines; joints are close in some stretches of a wall and rare in others.
 
-**Weathering of the face**, block by block: soft beds are cut back and hard ones overhang a little, as before; blocks one
-block thick are no longer left standing (see [Fins](#no-more-fins)).
+**Even faces.** A wall that stands aslant to the grid of the world cannot be even in blocks: it breaks into pillars one block
+wide, and lidar walls turned into blocks do the same. So on slopes of more than some 40° the wall is parted into pieces as
+wide as its joints stand apart. Each piece runs along the grid and takes over its whole width the heights of the ground at
+its middle; between two pieces is a sharp corner, which makes up for the slant. The pieces differ in width and stand up to
+4 m before or behind the line of the wall, and some break into ledges a few metres deep. Where the wall stands, its height and
+its mean slope stay the same. The rock at the middle of a piece says for all of it how far it turns into an even face:
+sandstone and other hard beds fully, granite and gneiss by two thirds, clay and shale and gentle ground not at all. And from
+top to bottom a piece only falls: where the pieces above and below do not fit together there is a ledge, never a row of blocks
+standing over the one behind it. The width is from lidar ground of 1 m (windows of 900 m, walls of 50 to 62°): how far one can go along a face before it has turned by 20°.
+
+| Place | Rock | Middle | Middle half |
+|---|---|---|---|
+| Longs Peak | granite | 22 m | 13-39 m |
+| Teton Range | gneiss and granite | 19 m | 12-31 m |
+| Black Canyon of the Gunnison | gneiss | 23 m | 14-45 m |
+| Mount Whitney | granite | 24 m | 13-42 m |
+| Grand Canyon | bedded | 21 m | 13-33 m |
+| Canyonlands | sandstone, bedded | 23 m | 14-60 m |
+| Zion | massive sandstone | 52 m | 26-113 m |
+
+The mod uses a mean of 19 m, and never less than three blocks. In sandstone beds 200 m thick and more, as at Zion, it is 30 m.
+That is less than measured, on purpose. By the table a face at Zion is 2.4 times as wide as one in granite, which would be 46 m.
+But real faces run aslant to the blocks as often as not and come out in shorter pieces, while those of the mod run along them:
+with 46 m more than a fifth of the tall steps stand in faces wider than 12 blocks, with 30 m some 13 %, and on the real ground
+in the same blocks 9 % (counted in the heights of the ground, before the rows of the cliffs move). For the same reason the turn
+into even faces grows weaker where a wall runs aslant to the blocks: from 11° on, and by 80 % at 31° and more. Otherwise the
+corners between the faces stand far too high. In the thick sandstone, whose own faces are that high, it is 65 % at most, from 17° on.
+
+**Great faces.** In granite and gneiss, and more weakly in thick hard beds, the even slope between two ledges is taken up by
+one tall sheer face, 30 to 75 % of the height of a strip some 75 m wide and 200 m long, with slabs above and below it. The
+faces follow whichever of four joint directions runs nearest to the wall.
+
+**Walls in blocks.** Five walls in finished blocks, laid by the mod's own steps outside the game: after the rows of the cliffs have
+moved (see below) and loose blocks are gone. Each is a square of 512 blocks at scale 8, looked at from above as the
+survey plane does, on slopes of 50 to 62°. The ground under all of them is lidar ground averaged to the 30 m of the terrain model, so
+everything finer is the mod's own. Each cell reads lidar ground cut into the same blocks · worlds made before · new worlds:
+
+| Place | High steps, % | Steps of 5 to 7, % | Lone columns, % | Faces 3 to 12 wide, % | Wider faces, % | Level steps, % |
+|---|---|---|---|---|---|---|
+| Grand Canyon | 7.0 · 9.1 · 7.4 | 12 · 20 · 17 | 12 · 19 · 14 | 69 · 57 · 64 | 4 · 4 · 7 | 13 · 19 · 17 |
+| Teton Range | 4.7 · 2.4 · 1.4 | 14 · 11 · 9 | 13 · 20 · 18 | 63 · 57 · 60 | 7 · 4 · 6 | 14 · 12 · 11 |
+| Longs Peak | 1.5 · 4.9 · 2.2 | 8 · 11 · 9 | 13 · 22 · 17 | 67 · 58 · 62 | 3 · 2 · 4 | 9 · 13 · 11 |
+| Zion | 6.2 · 7.9 · 4.6 | 13 · 19 · 12 | 12 · 30 · 24 | 63 · 46 · 56 | 9 · 2 · 2 | 16 · 17 · 15 |
+| Canyonlands | 13.3 · 8.0 · 2.8 | 25 · 22 · 12 | 7 · 22 · 21 | 71 · 53 · 54 | 9 · 3 · 4 | 26 · 15 · 9 |
+
+*High steps* are steps of eight blocks and more, as a share of all height, and the next column is the same for five to seven blocks.
+*Lone columns* are tall steps (three blocks and more) one block wide, and the two after it are tall steps that stand in faces of that width.
+*Level steps* are places where the wall does not rise from one block to the next, as a share of all.
+
+Lone columns are fewer at the first four places, still more than on the real ground, and at Zion twice as many. At the Teton Range the steps
+came out lower than they were and than they should be. One-block shafts did not get rarer at the Grand Canyon (7 to 8 to the km² before and
+now, none on the real ground); single blocks are at most 1.4 to the km² everywhere.
+
+**Canyonlands is far off, and further than before** (by 12.8 percentage points in the mean, against 9.8 in worlds made before and 2 to 5 at the other four now). Its real
+walls stand in tall sheer steps with level benches between them; the mod's walls there rise in many small steps. Moving the rows only half as far (below) is what cost it its high steps. It was
+counted in finished blocks only after that had been set, and had no part in the choice.
+
+High steps are missing where the ground is steepest. In granite and gneiss (Teton Range, Longs Peak, Mount Whitney, the Black Canyon of the Gunnison, Yosemite
+and Liberty Bell in Washington together) the share of all height in steps of eight blocks and more is about right on ground that rises by less than 70° over 30 m. From 70 to 75° it is
+6 % against 14 % on the real ground, and above 75° it is 7 % against 39 %.
+
+Before a place is counted, look at how much of it lies between 50 and 62°: Mesa Verde has too little for a number, though its cliffs are well known.
+
+**Rows of the cliffs.** After the shape of the ground is made, each row of blocks in a cliff is moved in or out by the hardness of its rock, up to 13 m, and
+notches at the foot and alcoves are cut. That gives the overhangs. In new worlds the ground has ledges and faces of its own, and rows moved the full way
+broke them up again. So there they move half as far; notches and alcoves are as they were.
+
+The table shows how far each state is from the real walls: the mean difference over the six columns above, in percentage points (less is better).
+
+| In finished blocks | Grand Canyon | Teton Range | Longs Peak | Zion | Mean of these four | Canyonlands |
+|---|---|---|---|---|---|---|
+| Worlds made before | 5.9 | 4.2 | 4.8 | 8.7 | 5.9 | 9.8 |
+| New ground, rows moved the full way | 6.0 | 3.3 | 4.2 | 8.1 | 5.4 | 10.1 |
+| **New ground, rows moved half as far (new worlds)** | 3.0 | 3.3 | 2.3 | 5.0 | 3.4 | 12.8 |
+| New ground, rows moved a quarter as far | 2.3 | 2.9 | 2.0 | 4.5 | 2.9 | 13.6 |
+| New ground, rows not moved, notches and alcoves cut | 3.2 | 2.8 | 2.2 | 3.6 | 2.9 | 13.3 |
+| New ground, neither rows, notches nor alcoves | 2.7 | 2.8 | 2.2 | 4.2 | 2.9 | not measured |
+
+The half was picked by a rule set before the weaker rows were measured (rows moved the full way and not at all had been seen at the Grand
+Canyon by then): the largest share that comes within a tenth of not moving the rows at all, at
+the Grand Canyon and the Teton Range. Longs Peak and Zion had no part in it and only had to confirm it. A quarter came nearer at all four, so
+it was tried on four granite walls that had no part in either choice (Mount Whitney, the Black Canyon of the Gunnison, Yosemite, Liberty Bell). The full way is off by 3.5 there in the mean,
+half by 2.6, a quarter by 2.5 and no move by 2.9: the half stays. Of all nine places it is nearer than the full way at six, the same at the Teton Range and Liberty Bell and worse at Canyonlands, whose thick
+sandstone wants the full way. Which rock wants which is not settled: the Grand Canyon and Zion have beds too and are nearer with the half.
+
+It has a price: fewer overhangs. The share of columns on walls with air under rock falls from 5.5 to 4.1 % at the Grand Canyon,
+from 9.0 to 5.4 % at Zion and from 0.6 and 1.0 to 0.1 and 0.2 % in the granite of the Teton Range and Longs Peak. How many there should be is not known yet: a survey from above does not see them.
+
+**By the water** none of these three shapes is laid on: sharp rims, even faces and great faces begin 20 m above a river or
+lake and show fully from 56 m above it. A river has its say in this as far as 250 m from its banks, where its valley floor ends. The banks below are the river's own (see [[Rivers and Lakes]]).
+
+**Weathering of the face**, block by block: soft beds are cut back and hard ones overhang a little, in new worlds half as far as before (see
+*Rows of the cliffs* above); blocks one block thick are no longer left standing (see [Fins](#no-more-fins)).
 
 **Talus.** The rockfall model of [[Scree and Talus]] gets the cliffs and benches too, so each cliff has its own scree below
-it, and it lies on the bench that caught it.
+it, and it lies on the bench that caught it. The scree is as thick as the wall is high, the climate frosty and moist, and the
+rock hard: it leans on the foot of the wall as a slope of some 34°, higher where a chute ends.
 
 ## Rock knobs where the ice was
 
@@ -149,12 +254,42 @@ On hard rock that lay under ice (but not under its moraines), gently sloping gro
 50 to 200 m long and up to about 15 m high: smooth on the side the ice came from, plucked steep on the other (*roches
 moutonnées*). The ice direction is that of [[Glacial Landforms]].
 
+## Hollows and mounds of flat ground
+
+Flat ground is smoother than it feels. Hollows without an outlet, 1 m deep and more, were counted on lidar ground averaged to
+3.75 m (windows of 14.7 km²) and, by the same program, on the ground the mod lays on the same places' 30 m ground:
+
+| Ground | Real, per km², 25-90 m across / wider | Mod before | Mod now |
+|---|---|---|---|
+| Moraine: Becker, Minnesota | 0.9 / 0.7 | 185 / 22 | 4.9 / 7.2 |
+| Moraine: Coteau, North and South Dakota; Leaf Hills, Minnesota | 0.2-1.1 / 0.5-2.2 | 196 / 25 (North Dakota) | not run |
+| Karst: Mitchell, Indiana | 9.8 / 9.6 | 59 / 17 | 14 / 11 |
+| Karst: Park City, Kentucky | 9.3 / 7.1 | not run | not run |
+| Granite knobs (tors): Vedauwoo, Wyoming | 9.4 / 3.1 | 16 / 3.1 | 13 / 3.2 |
+
+The numbers "now" are for a typical region. Regions differ: the noise that sets the density is some 9 km long, and from one
+region to the next sinkholes stand on 2.5 to 68 % of the places where one could (every 95 m), kettle holes on 0.2 to 14 %
+(that is four fifths of the ground; the rest has fewer or more).
+In karst the middle hollow is 83 m wide and 2.0 m deep, on the real ground 89 m and 1.9 m. The ground's roughness fits as
+well: on moraine, relief narrower than 30 m varies by 0.2 m (standard deviation; real 0.15 to 0.23 m, before 1.4 m).
+
+Moraine still has more hollows than the lidar shows. That is meant: a survey from the air sees neither the hollows that have
+filled with water nor those that filled with peat and soil. Worlds made before keep their older ground.
+
 ## No more fins
 
 Faces used to show thin fins of rock and one-block pillars. They came from the block-by-block weathering of steep faces:
 two neighbouring rows of a face were moved by different amounts, and where one came forward and those beside it went back,
 a plate one block thick was left. Rock that is a single block thick in either horizontal direction is now removed unless
 the ground itself is that thin, and rock is only added where most of the blocks beside it are rock.
+
+A single block that sticks out of a face, with nothing over or under it and one neighbour at its side, is taken away as well: no
+real stone hangs like that.
+
+In new worlds the ground itself is looked through too, when its shapes are made and before sand and scree are laid on it: a block that stands more than a block's
+height over what is beside it is taken down to it, and a shaft one block wide is filled. Real ground in blocks of the same size
+hardly has them (0.3 to the km² at Grand Canyon and in the Teton Range, two blocks and higher). Whatever is two blocks wide stays, and so
+do the banks of rivers and lakes and the rocks in the sea.
 
 Counted in blocks of steep ground, per 1000 exposed side faces, before · now:
 
@@ -170,6 +305,8 @@ Counted in blocks of steep ground, per 1000 exposed side faces, before · now:
 Free-standing plates larger than six blocks are rare in both (at most 0.05 per 1000 faces) and no block floats.
 
 ## Measured against real ground
+
+All numbers of this section are from the heights of the ground, before the rows of the cliffs move; *Walls in blocks* [above](#cliffs-and-benches-the-strength-of-the-beds) counts the finished blocks.
 
 Lidar ground of thirteen American landscapes (USGS 3DEP, 3.75 m) was averaged to the 30 m grid of the terrain model and given
 to the mod, which had to put the finer shape back at scale 8. Each cell reads real · before · now, "before" being the mod
@@ -238,6 +375,21 @@ a chunk.
 
 Running the hills on the ground the rivers have cut adds 14 % to a tile's processor time (244 to 277 ms, 4096 by 1024 blocks of the
 Smoky Mountains walked from end to end, terrain model not counted). A tile holds 256 chunks, so that is 0.13 ms a chunk.
+
+The rims, rock faces, scree and flat ground of new worlds (preview 39) were measured against preview 38's own code: both in one
+program, taking turns, twelve pairs a place, on lidar ground at scale 8. Processor time of a tile without the terrain model, in
+ms, middle of the twelve; first a view of 4 by 4 tiles, then two more columns of it, as when a player walks on:
+
+| | Preview 38 | Preview 39 | Change | First view | Walking on |
+|---|---|---|---|---|---|
+| Teton Range (rock walls) | 335 | 369 | +10 % | +15 % | -1 % |
+| Becker, Minnesota (moraine) | 260 | 257 | -1 % | -7 % | +15 % |
+| Park City, Kentucky (karst plain) | 234 | 206 | -12 % | -3 % | -35 % |
+
+At the Tetons 34 ms more a tile are 0.13 ms a chunk. That the new shapes, which take more steps, cost so little is due to other
+parts of a tile that now take shorter ways to the same numbers. What neighbouring tiles
+share is kept, up to 77 MB (some 35 MB after a view of 8 by 8 tiles in the Tetons), and let go when the world is closed. The
+time of the terrain models, which is far longer, is in none of these numbers.
 
 ## Limits
 

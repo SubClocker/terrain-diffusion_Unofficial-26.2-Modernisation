@@ -1242,11 +1242,11 @@ final class ExplorerExport {
             float riverMin = riverMin(job, riverKm);
             if (riverLayer || riverNames) {
                 job.message = "Reading the rivers";
-                rivers = ExplorerRivers.picture(job.box, riverMin, () -> job.cancelled);
+                rivers = ExplorerRivers.picture(job.box, riverMin, pixelMetres(job) / 1000.0, () -> job.cancelled);
                 if (job.cancelled) throw new InterruptedException();
                 if (rivers != null) job.riverNote = (rivers.any() ? "the game's own where the explorer has worked them out already" : "none of the game's own are worked out here yet")
                         + (planet ? "; elsewhere the planet grid's estimate" + (riverLayer ? " (dashed)" : "") : "; the rest is left out: open the area with the layer Rivers by size first")
-                        + "; at least " + Math.round(riverMin) + " m wide.";
+                        + (rivers.laid ? "; as they lie on the ground where the land is made already" : "") + "; at least " + Math.round(riverMin) + " m wide.";
             }
             ExplorerFeatures.Features feats = planet ? mapFeatures(job, pr, segs, features, rivers, riverMin, riverKm) : null;
             if (rivers != null) worldRivers(job, pr, rivers, segs, features, riverLayer || job.detail != ExplorerRaster.Detail.NATIVE, riverKm, riverScale, planet);
@@ -1429,7 +1429,7 @@ final class ExplorerExport {
             job.text("legends.json", GSON.toJson(legends));
             Map<String, Object> fc = new LinkedHashMap<>();
             fc.put("type", "FeatureCollection");
-            if (!planet || !pr.geo) fc.put("coordinates", "Minecraft blocks [x, z] (z south); not geographic");
+            fc.put("coordinates", planet ? "[longitude, latitude] in degrees, in every projection" : "Minecraft blocks [x, z] (z south); not geographic");
             if (cut) features.removeIf(ft -> !insideCut(job, pr, planet, ft));
             fc.put("features", features);
             job.text("vectors.geojson", GSON.toJson(fc));
@@ -1674,8 +1674,11 @@ final class ExplorerExport {
         return new double[]{WorldPlanet.latitudeDeg(c[1]), WorldPlanet.longitudeDeg(c[0])};
     }
 
-    private static List<Object> coord(double[] pl, double x, double z, boolean planet) {
-        return planet ? List.of(Math.round(pl[1] * 1e5) / 1e5, Math.round(pl[0] * 1e5) / 1e5) : List.of(x, z);
+    /** A block position in the GeoJSON: longitude and latitude on a planet, whatever the picture's projection, else blocks. */
+    static List<Object> coord(double x, double z, boolean planet) {
+        if (!planet) return List.of(x, z);
+        double[] c = WorldPlanet.canonical(x, z);
+        return List.of(Math.round(WorldPlanet.longitudeDeg(c[0]) * 1e5) / 1e5, Math.round(WorldPlanet.latitudeDeg(c[1]) * 1e5) / 1e5);
     }
 
     /**
@@ -1747,14 +1750,13 @@ final class ExplorerExport {
 
     /** Whether a GeoJSON feature has a point inside the cut-out (the frontier itself always does). */
     @SuppressWarnings("unchecked")
-    private static boolean insideCut(Job job, Proj p, boolean planet, Map<String, Object> ft) {
+    static boolean insideCut(Job job, Proj p, boolean planet, Map<String, Object> ft) {
         Map<String, Object> props = (Map<String, Object>) ft.get("properties");
         String kind = props == null ? "" : String.valueOf(props.get("kind"));
         if ("frontier".equals(kind)) return true;
         Map<String, Object> geom = (Map<String, Object>) ft.get("geometry");
         if (geom == null) return false;
-        // coordinates: lon, lat on a planet (the page's waypoints and players as native j, i on a block map); blocks otherwise
-        boolean nativeJI = planet && !p.geo && ("waypoint".equals(kind) || "player".equals(kind) || "ruler".equals(kind));
+        // coordinates: longitude and latitude on a planet, blocks otherwise ({@link #coord})
         java.util.ArrayDeque<Object> st = new java.util.ArrayDeque<>();
         st.push(geom.get("coordinates"));
         while (!st.isEmpty()) {
@@ -1762,11 +1764,7 @@ final class ExplorerExport {
             if (!(o instanceof List<?> l) || l.isEmpty()) continue;
             if (l.get(0) instanceof Number a && l.size() >= 2 && l.get(1) instanceof Number b) {
                 double u = a.doubleValue(), v = b.doubleValue();
-                double[] q;
-                if (!planet) q = place(p, u, v, false);
-                else if (nativeJI) q = new double[]{v, u};
-                else if (p.geo) q = new double[]{v, u};
-                else q = ExplorerRaster.nativeOfGeo(v, u);
+                double[] q = planet ? geoAt(p, v, u) : place(p, u, v, false);
                 double[] s = p.fwd(q[0], q[1]);
                 if (s != null && job.cutPath.contains(s[0], s[1])) return true;
             } else for (Object e : l) st.push(e);
@@ -1848,9 +1846,8 @@ final class ExplorerExport {
     }
 
     /** Frontier outlines, waypoints and players the page sent: into the GeoJSON, and over every picture when asked. */
-    private static void vectors(Job job, Proj p, List<Seg> segs, List<Map<String, Object>> features, boolean planet) {
+    static void vectors(Job job, Proj p, List<Seg> segs, List<Map<String, Object>> features, boolean planet) {
         JsonObject v = job.vectors;
-        boolean geoOut = planet;
         if (v.has("frontiers") && v.get("frontiers").isJsonArray()) {
             int count = 0;
             for (JsonElement e : v.getAsJsonArray("frontiers")) {
@@ -1886,7 +1883,7 @@ final class ExplorerExport {
                         }
                         double[] pl = place(p, x, z, planet);
                         pts.add(pl);
-                        rc.add(coord(pl, x, z, geoOut));
+                        rc.add(coord(x, z, planet));
                     }
                     coords.add(rc);
                     if (!job.frontierDraw) continue;
@@ -1974,7 +1971,7 @@ final class ExplorerExport {
                 props.put("z", z);
                 Map<String, Object> geom = new LinkedHashMap<>();
                 geom.put("type", "Point");
-                geom.put("coordinates", coord(pl, x, z, geoOut));
+                geom.put("coordinates", coord(x, z, planet));
                 features.add(feature(geom, props));
             }
         }
@@ -1982,7 +1979,7 @@ final class ExplorerExport {
 
     /** The ruler's path (the page sends it densified: great-circle arcs on a planet), drawn dashed in amber, with its
      * corners; in the GeoJSON a LineString (a Polygon when closed) carrying the lengths and the area. */
-    private static void ruler(Job job, Proj p, List<Seg> segs, List<Map<String, Object>> features, boolean planet) throws IOException {
+    static void ruler(Job job, Proj p, List<Seg> segs, List<Map<String, Object>> features, boolean planet) throws IOException {
         JsonObject v = job.vectors;
         if (!v.has("ruler") || !v.get("ruler").isJsonObject()) return;
         JsonObject r = v.getAsJsonObject("ruler");
@@ -1997,7 +1994,7 @@ final class ExplorerExport {
             if (!Double.isFinite(x) || !Double.isFinite(z)) continue;
             double[] pl = place(p, x, z, planet);
             pts.add(pl);
-            coords.add(coord(pl, x, z, planet));
+            coords.add(coord(x, z, planet));
         }
         if (pts.size() < 2) return;
         float w = Math.max(1.6f, p.w / 1100f);
@@ -2207,10 +2204,10 @@ final class ExplorerExport {
             if (pts.size() < 2) continue;
             List<Object> c = new ArrayList<>();
             for (Object v : pts) {
-                double x = ((Number) ((List<?>) v).get(0)).doubleValue(), z = ((Number) ((List<?>) v).get(1)).doubleValue();
-                double[] on = planet ? WorldPlanet.canonical(x, z) : null;   // longitude and latitude on a planet, as its other features
-                c.add(on == null ? List.of(x, z) : List.of(Math.round(WorldPlanet.longitudeDeg(on[0]) * 1e5) / 1e5, Math.round(WorldPlanet.latitudeDeg(on[1]) * 1e5) / 1e5));
+                if (((List<?>) v).size() > 3 && ((List<?>) v).get(3).equals(2)) continue;   // the ground there has it not
+                c.add(coord(((Number) ((List<?>) v).get(0)).doubleValue(), ((Number) ((List<?>) v).get(1)).doubleValue(), planet));
             }
+            if (c.size() < 2) continue;
             Map<String, Object> props = new LinkedHashMap<>();
             props.put("kind", "river");
             props.put("name", r.get("name"));
@@ -2237,9 +2234,71 @@ final class ExplorerExport {
         return c;
     }
 
+    private static boolean on(Job job, String what) {
+        JsonElement e = job.vectors.get(what);
+        return e != null && e.isJsonPrimitive() && e.getAsBoolean();
+    }
+
+    /** The sign of a light as sea charts have it, a dot with a violet flare, or of a monastery, a house with a tower in its precinct; paler while the ground there is not known. */
+    private static void sign(boolean light, boolean ruin, boolean sure, float X, float Y, float u, List<Seg> segs) {
+        if (light) {
+            int c = sure ? 0xffb3258e : pale(0xffb3258e);
+            for (int pass = 0; pass < 2; pass++) for (int i = 0; i <= 6; i++) {
+                float t = 2.5f + 1.15f * i, w = 1.6f + 0.62f * i;
+                segs.add(new Seg(X + u * t, Y + u * t, X + u * (t + 0.9f), Y + u * (t + 0.9f), u * (pass == 0 ? w + 1.8f : w), pass == 0 ? 0xfffff6fc : c));
+            }
+            segs.add(new Seg(X, Y, X, Y, 7.4f * u, 0xff2b0c22));
+            segs.add(new Seg(X, Y, X, Y, 4.8f * u, 0xffffffff));
+            return;
+        }
+        int wall = ruin ? 0xff707070 : 0xff264880, ink = ruin ? 0xff5c5c5c : 0xff1a325e, paper = 0xfff0ecde;
+        if (!sure) { wall = pale(wall); ink = pale(ink); }
+        segs.add(new Seg(X - 1.4f * u, Y, X + 1.4f * u, Y, 10 * u, paper));
+        float a = 5.6f * u;
+        for (int k = 0; k < 4; k++) {   // a pale edge round it
+            float x = k == 0 ? -a : k == 1 ? a : 0, y = k == 2 ? -a : k == 3 ? a : 0, dx = x == 0 ? a : 0, dy = x == 0 ? 0 : a;
+            segs.add(new Seg(X + x - dx, Y + y - dy, X + x + dx, Y + y + dy, 3.8f * u, 0xfffffaee));
+        }
+        for (int k = 0; k < 4; k++) {   // the edge of its precinct, thin; that of a ruin has gaps
+            float dx = k == 0 ? 1 : k == 2 ? -1 : 0, dy = k == 1 ? 1 : k == 3 ? -1 : 0, x = X + dy * a, y = Y - dx * a;
+            if (!ruin) segs.add(new Seg(x - dx * a, y - dy * a, x + dx * a, y + dy * a, 0.95f * u, wall));
+            else for (int j = -1; j < 2; j += 2) segs.add(new Seg(x + j * dx * a, y + j * dy * a, x + j * dx * 0.35f * a, y + j * dy * 0.35f * a, 0.95f * u, wall));
+        }
+        segs.add(new Seg(X - 2.7f * u, Y - 1 * u, X - 2.7f * u, Y + 2.3f * u, 2.4f * u, ink));   // the tower with its point, and the house beside it
+        segs.add(new Seg(X - 2.7f * u, Y - 4 * u, X - 2.7f * u, Y - 2 * u, 1.1f * u, ink));
+        segs.add(new Seg(X - 1.7f * u, Y + 2 * u, X + 2.3f * u, Y + 2 * u, 2.8f * u, ink));
+        segs.add(new Seg(X + 1.1f * u, Y - 0.7f * u, X - 1.2f * u, Y + 1 * u, 1.3f * u, ink));
+        segs.add(new Seg(X + 1.1f * u, Y - 0.7f * u, X + 3.3f * u, Y + 1 * u, 1.3f * u, ink));
+        segs.add(new Seg(X + 1.1f * u, Y + 0.5f * u, X + 1.2f * u, Y + 0.6f * u, 1.8f * u, ink));
+    }
+
+    /** The sign of a castle: a tower with battlements and a gate, its head broken off for a ruin, with a dark flag where pillagers hold it; paler while the ground there is not known. */
+    private static void keep(String kind, boolean ruin, boolean pillagers, boolean sure, float X, float Y, float u, List<Seg> segs) {
+        u *= switch (kind) {
+            case "watch tower" -> 0.82f;
+            case "small castle" -> 0.95f;
+            case "large castle" -> 1.24f;
+            default -> 1.08f;
+        };
+        int ink = ruin ? 0xff5c5c5c : pillagers ? 0xff15181f : 0xff4a2c17;
+        if (!sure) ink = pale(ink);
+        for (int pass = 0; pass < 2; pass++) {   // a pale edge first
+            float e = pass == 0 ? 2.8f * u : 0;
+            int c = pass == 0 ? 0xfffffaee : ink;
+            segs.add(new Seg(X - 3.1f * u, Y, X - 3.1f * u, Y + 5.6f * u, 2.9f * u + e, c));   // the walls beside the gate, and what is above it
+            segs.add(new Seg(X + 3.1f * u, Y + (ruin ? 3 : 0) * u, X + 3.1f * u, Y + 5.6f * u, 2.9f * u + e, c));
+            segs.add(new Seg(X - 2.8f * u, Y + 0.2f * u, X + (ruin ? 1 : 2.8f) * u, Y + 0.2f * u, 3.4f * u + e, c));
+            segs.add(new Seg(X - 4.3f * u, Y - 3 * u, X + (ruin ? -2.6f : 4.3f) * u, Y - 3 * u, 3.4f * u + e, c));
+            for (int k = -1; k <= (ruin ? -1 : 1); k++) segs.add(new Seg(X + 4.65f * k * u, Y - 5.5f * u, X + 4.65f * k * u, Y - 4 * u, 2.3f * u + e, c));   // battlements
+            if (!pillagers || ruin) continue;
+            segs.add(new Seg(X, Y - 12 * u, X, Y - 5 * u, 1 * u + e, c));
+            for (int k = 0; k < 5; k++) segs.add(new Seg(X + (0.6f + 1.1f * k) * u, Y - 10.3f * u, X + (1.5f + 1.1f * k) * u, Y - 10.3f * u, (4.2f - 0.8f * k) * u + e, c));
+        }
+    }
+
     /**
-     * The settlements and roads of the picture: drawn as on the page, their names among those to place, and all in the
-     * GeoJSON (a point per settlement, a line per road). {@code kmPx}: km per pixel of type.
+     * The settlements and roads of the picture and, where the page shows them, lights, monasteries and castles: drawn as on the page,
+     * their names among those to place, and all in the GeoJSON (a point per settlement, light, monastery and castle, a line per road). {@code kmPx}: km per pixel of type.
      */
     private static void villages(Job job, Proj p, List<Seg> segs, List<Map<String, Object>> features, List<ExplorerGeoLabels.Cand> names,
                                  double kmPx, float u, boolean planet) throws InterruptedException {
@@ -2247,7 +2306,7 @@ final class ExplorerExport {
         int min = kmPx > 4 ? 30 : kmPx > 2.5 ? 20 : kmPx > 1.2 ? 8 : 0;
         if (e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()) min = Math.max(0, Math.min(1000, e.getAsInt()));
         job.message = "Reading the settlements";
-        ExplorerSettlements.Picture v = ExplorerSettlements.picture(job.box, min, kmPx <= 4, job.eyes, () -> job.cancelled);
+        ExplorerSettlements.Picture v = ExplorerSettlements.picture(job.box, min, kmPx <= 4, kmPx <= 4 && (on(job, "village_lights") || on(job, "village_monasteries") || on(job, "village_castles")), job.eyes, () -> job.cancelled);
         if (job.cancelled) throw new InterruptedException();
         if (v == null) {
             job.villageNote = "left out: the picture is too large for them (choose a smaller part of the world).";
@@ -2278,7 +2337,7 @@ final class ExplorerExport {
             if (pass > 0) continue;
             roads++;
             List<Object> c = new ArrayList<>();
-            for (int i = 0; i < l.xs.length; i++) c.add(coord(pts.get(i), Math.round(l.xs[i]), Math.round(l.zs[i]), planet, p));
+            for (int i = 0; i < l.xs.length; i++) c.add(coord(Math.round(l.xs[i]), Math.round(l.zs[i]), planet));
             Map<String, Object> props = new LinkedHashMap<>();
             props.put("kind", "road");
             props.put("rank", rank);
@@ -2286,7 +2345,7 @@ final class ExplorerExport {
             props.put("length_blocks", ExplorerSettlements.length(l));
             props.put("length_km", Math.round(ExplorerSettlements.length(l) / sc * ExplorerRaster.M_PER_NATIVE / 100) / 10.0);
             props.put("from", ExplorerSettlements.id(l.a));
-            props.put("to", ExplorerSettlements.id(l.b));
+            props.put("to", ExplorerSettlements.end(l));
             props.put("course", "rough: the road itself bends round the ground");
             Map<String, Object> geom = new LinkedHashMap<>();
             geom.put("type", "LineString");
@@ -2326,28 +2385,54 @@ final class ExplorerExport {
             props.put("z", Math.round(z));
             Map<String, Object> geom = new LinkedHashMap<>();
             geom.put("type", "Point");
-            geom.put("coordinates", coord(q, x, z, planet, p));
+            geom.put("coordinates", coord(x, z, planet));
             features.add(feature(geom, props));
         }
+        int lights = 0, houses = 0, castles = 0;
+        for (Map<String, Object> m : v.sights()) {   // few, so on top
+            boolean light = "light".equals(m.get("what")), castle = "castle".equals(m.get("what")), ruin = m.containsKey("ruin"), sure = !"possible".equals(m.get("state"));
+            if (!on(job, light ? "village_lights" : castle ? "village_castles" : "village_monasteries")) continue;
+            double x = ((Number) m.get("x")).doubleValue(), z = ((Number) m.get("z")).doubleValue();
+            double[] q = place(p, x + shift.applyAsDouble(x), z, planet), s = p.fwd(q[0], q[1]);
+            if (s == null || s[0] < 0 || s[1] < 0 || s[0] > p.w || s[1] > p.h) continue;
+            if (light) lights++;
+            else if (castle) castles++;
+            else houses++;
+            float size = u * (kmPx > 1.2 ? 0.7f : 0.95f);
+            if (castle) keep((String) m.get("kind"), ruin, m.containsKey("pillagers"), sure, (float) s[0], (float) s[1], size, segs);
+            else sign(light, ruin, sure, (float) s[0], (float) s[1], size, segs);
+            Map<String, Object> props = new LinkedHashMap<>(m);
+            props.keySet().removeAll(List.of("x", "z", "what", "kind", "radius", "about", "near"));
+            props.put("kind", m.get("what"));
+            props.put("type", m.get("kind"));
+            if (m.containsKey("radius")) props.put("radius_blocks", m.get("radius"));
+            if (m.containsKey("about")) props.put("within_blocks", m.get("about"));
+            if (m.get("near") instanceof Map<?, ?> near) props.put("near", near.get("id"));
+            props.put("x", Math.round(x));
+            props.put("z", Math.round(z));
+            Map<String, Object> geom = new LinkedHashMap<>();
+            geom.put("type", "Point");
+            geom.put("coordinates", coord(x, z, planet));
+            features.add(feature(geom, props));
+        }
+        String also = (on(job, "village_lights") ? ", " + lights + (lights == 1 ? " light" : " lights") + " on headlands" : "")
+                + (on(job, "village_monasteries") ? ", " + houses + (houses == 1 ? " monastery" : " monasteries") : "")
+                + (on(job, "village_castles") ? ", " + castles + (castles == 1 ? " castle or watch tower" : " castles and watch towers") : "");
         if (!job.eyes.all()) {
-            job.villageNote = places + (places == 1 ? " settlement" : " settlements") + (min > 0 ? " of " + min + " buildings or more" : "") + " and " + roads + " roads: this world shows only those the player has discovered."
+            job.villageNote = places + (places == 1 ? " settlement" : " settlements") + (min > 0 ? " of " + min + " buildings or more" : "") + " and " + roads + " roads" + also + ": this world shows only those the player has discovered."
                     + (job.eyes.why() != null ? " " + job.eyes.why() : v.open() > 0 ? " NOT COMPLETE: the roads of " + v.open() + " settlements are not worked out yet. Look at them on the map with the layer on, then export again." : "");
             if (job.eyes.why() != null) job.lacks = "Villages: " + job.eyes.why();
             else if (v.open() > 0) job.lacks = "Villages: some of their roads are not worked out yet and are missing. Look at the area on the map with the layer on, then export again.";
             return;
         }
+        if (v.dark() > 0 && v.open() == 0) also += " (NOT COMPLETE: lights, monasteries and castles of " + v.dark() + " of the " + v.squares() + " areas are not worked out yet)";
+        if (v.dark() > 0 && v.open() == 0) job.lacks = "Lights, monasteries and castles: " + v.dark() + " of the " + v.squares() + " areas in the picture are not worked out yet."
+                + " Look at the area on the map with the layer on, then export again.";
         if (v.open() > 0) job.lacks = "Villages: " + v.open() + " of the " + v.squares() + " areas in the picture are not surveyed yet, so villages or roads are missing there."
                 + " Look at the area on the map with the layer on, then export again.";
         job.villageNote = (v.open() > 0 ? "NOT COMPLETE: " + v.open() + " of the " + v.squares() + " areas in the picture are not surveyed yet, so their villages or roads are missing."
-                + " Look at them on the map with the layer on, then export again. " : "") + places + (places == 1 ? " settlement" : " settlements") + (min > 0 ? " of " + min + " buildings or more" : "") + " and " + roads + " roads, from the world's list. \"possible\": the"
+                + " Look at them on the map with the layer on, then export again. " : "") + places + (places == 1 ? " settlement" : " settlements") + (min > 0 ? " of " + min + " buildings or more" : "") + " and " + roads + " roads" + also + ", from the world's list. \"possible\": the"
                 + " land there is not made yet; it decides the exact spot, or that nothing stands there. \"certain\": it stands there; the number of buildings is about right until it is \"built\", so a large village can still become a town. Roads show the rough course.";
-    }
-
-    /** Longitude and latitude on a planet whatever the projection, else blocks. */
-    private static List<Object> coord(double[] pl, double x, double z, boolean planet, Proj p) {
-        if (!planet || p.geo) return coord(pl, x, z, planet);
-        double[] c = WorldPlanet.canonical(x, z);
-        return List.of(Math.round(WorldPlanet.longitudeDeg(c[0]) * 1e5) / 1e5, Math.round(WorldPlanet.latitudeDeg(c[1]) * 1e5) / 1e5);
     }
 
     /** A dashed line, dash and gap dash pixels long. */
@@ -2450,7 +2535,7 @@ final class ExplorerExport {
                 Map<String, Object> geom = new LinkedHashMap<>();
                 geom.put("type", "Point");
                 geom.put("coordinates", planet && p.geo ? List.of(Math.round(lon * 1e4) / 1e4, Math.round(lat * 1e4) / 1e4)
-                        : List.of(Math.round(j * sc), Math.round(i * sc)));
+                        : coord(Math.round(j * sc), Math.round(i * sc), planet));
                 features.add(feature(geom, props));
             }
     }
@@ -2583,7 +2668,8 @@ final class ExplorerExport {
                 + (job.villageNote != null ? "Villages: " + job.villageNote + "\n" : "")
                 + "legends/<id>.svg  a legend per layer; legends.json the same as data\n"
                 + "vectors.geojson   frontiers, waypoints, players, wind arrows and the ruler's path"
-                + (job.riverNote != null ? ", rivers" : "") + (job.villageNote != null ? ", villages and roads" : "") + "\n"
+                + (job.riverNote != null ? ", rivers" : "") + (job.villageNote != null ? ", villages and roads" : "") + ",\n"
+                + "                  " + (ExplorerPlanet.active() ? "in longitude and latitude" : "in blocks (x, z)") + "\n"
                 + "ruler.txt         the ruler's measurements (when its path was included)\n"
                 + "features.json     the planet's named features (landmasses, summits, basins, watersheds, rivers, volcanoes,\n"
                 + "                  mountain ranges, lakes, seas, gulfs and bays)\n"

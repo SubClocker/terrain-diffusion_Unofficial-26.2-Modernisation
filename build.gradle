@@ -232,6 +232,166 @@ def reliefClimateCheck = tasks.register('reliefClimateCheck', JavaExec) {
 }
 check.dependsOn reliefClimateCheck
 
+// The streams of the planets have no seam and no jumps (about 15 seconds; see the class).
+def seaStreamsCheck = tasks.register('seaStreamsCheck', JavaExec) {
+    group = 'verification'
+    description = "Checks the warm and cold streams along the planets' oceans: no seam, both hemispheres alike, no jumps."
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.SeaStreamsCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn seaStreamsCheck
+
+// Whoever runs with the wind still feels its gusts, and the shown felt temperature does not jump (under a second; see the class).
+def feltWindCheck = tasks.register('feltWindCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the wind on a moving body leaves out the gusts, or the shown felt temperature jumps.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.body.core.FeltWindCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn feltWindCheck
+
+// No place in the world may become a 32-bit float unnoticed (about 8 s of one core, and only when a class or the list has changed).
+def coordinateFloatCheck = tasks.register('coordinateFloatCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a coordinate becomes a 32-bit float in a method that src/test/resources/coordinate_floats.txt does not grant it.'
+    def looked = files(sourceSets.main.output.classesDirs, sourceSets.client.output.classesDirs)
+    def granted = file('src/test/resources/coordinate_floats.txt')
+    def done = layout.buildDirectory.file('coordinateFloatCheck.txt')
+    inputs.files(looked)
+    inputs.file(granted)
+    outputs.file(done)
+    classpath = sourceSets.test.output.classesDirs
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.CoordinateFloatCheck'
+    maxHeapSize = '360m'
+    jvmArgs '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1'
+    argumentProviders.add({ [looked.asPath, granted.path, files('src/main/java', 'src/client/java').asPath] } as CommandLineArgumentProvider)
+    doLast { done.get().asFile.text = 'passed\n' }
+}
+check.dependsOn coordinateFloatCheck
+
+// Exact places: worlds of scale 1 to 8 keep their floats bit for bit, a metre world tells every block apart (two seconds).
+def exactPlacesCheck = tasks.register('exactPlacesCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the noise at exact places differs from the floats of older worlds, or is coarse far out in a metre world.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.ExactPlacesCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn exactPlacesCheck
+
+// The place near the camera that the shaders count from: still near the middle, exact far out (a second or two).
+def worldOriginCheck = tasks.register('worldOriginCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the origin the shaders count from moves needlessly, or places counted from it are coarse far out.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.shader.WorldOriginCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn worldOriginCheck
+
+// The clouds' patterns turn with the wind aloft and do not slide overhead (a few seconds).
+def patternTurnCheck = tasks.register('patternTurnCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a pattern in the clouds moves overhead, or races away far off, while the wind turns.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.shader.PatternTurnCheck'
+    maxHeapSize = '192m'
+}
+check.dependsOn patternTurnCheck
+
+// When the sky counts as another one, and the frames before no longer count (a few seconds).
+def skyBreakCheck = tasks.register('skyBreakCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when drifting or slowly changing weather counts as another sky, or a new place does not.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.shader.SkyBreakCheck'
+    maxHeapSize = '192m'
+}
+check.dependsOn skyBreakCheck
+
+// The map's middle cloud stands where the sky's does (a few seconds, against a table the shader has made).
+def middleRaftsCheck = tasks.register('middleRaftsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the map reckons the middle cloud otherwise than the shader, or the sums of the shader have changed.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.MiddleRaftsCheck'
+    maxHeapSize = '192m'
+}
+check.dependsOn middleRaftsCheck
+
+// No name in our shaders that GLSL keeps for itself: Mesa refuses the whole pack for one (a few seconds).
+def shaderNamesCheck = tasks.register('shaderNamesCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a shader source declares a name that GLSL reserves.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.shader.ShaderNamesCheck'
+    maxHeapSize = '192m'
+}
+check.dependsOn shaderNamesCheck
+
+// The water of a metre world's small streams lies below both banks, whichever way they end (a second, on made-up ground).
+def brookLevelsCheck = tasks.register('brookLevelsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when small streams that share a pond, end on each other or come from the cell\'s edge keep their water over a bank.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.BrookLevelsCheck'
+    maxHeapSize = '192m'
+}
+check.dependsOn brookLevelsCheck
+
+// The store of river cells is large enough for a flight straight ahead, also with the far view (a second).
+def riverStoreCheck = tasks.register('riverStoreCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the store of river cells lets a cell go that is still in view, or keeps more than it may.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.RiverStoreCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn riverStoreCheck
+
+// The river mouths of older worlds must be told what is saved in them (a moment; see the class).
+def keptMouthsSetCheck = tasks.register('keptMouthsSetCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the mod does not say at its start how the saved settlements are read that keep a river mouth as it was.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.KeptMouthsSetCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn keptMouthsSetCheck
+
+// What a finished cell tells the maps of its rivers (a second; see the class).
+def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the record of a cell\'s rivers says something else than the cell has.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.FinishedRiversCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn finishedRiversCheck
+
+// The surf's sheet along 28 shapes of shore, each under one sea; without the argument under thirty, which takes ten minutes (half a minute; see the class).
+def surfShoreCheck = tasks.register('surfShoreCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the surf lies in two sheets or leaves water open: at a corner of the shore, or between two of its parts.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.surf.SurfShoreCheck'
+    args 'short'
+    maxHeapSize = '400m'
+}
+check.dependsOn surfShoreCheck
+
+// The maps of settlements: every kind of building has a use and a name, and no damaged file is taken for a map (a few seconds; see the class).
+def townMapCheck = tasks.register('townMapCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a building has no use, name or symbol on the map of a settlement, or a kept map comes back wrong.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.TownMapCheck'
+    maxHeapSize = '330m'
+}
+check.dependsOn townMapCheck
+
 // Nothing worked out for one world may be there in the next one of the same game (a few seconds; see the class).
 def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
     group = 'verification'
@@ -242,6 +402,167 @@ def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
 }
 check.dependsOn worldCachesCheck
 
+// A random number read from the bits of a hash must reach from 0 to 1: a shift may not take the bits it is made of (a second; see the class).
+def drawBitsCheck = tasks.register('drawBitsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a random draw is left with too few bits of its hash.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.DrawBitsCheck'
+    args 'src/main/java', 'src/client/java'
+    maxHeapSize = '128m'
+}
+check.dependsOn drawBitsCheck
+
+// The scree of worlds made up to preview 38 may not change: what they generate later must meet what they have (a few seconds; see the class).
+def talusBeforeCheck = tasks.register('talusBeforeCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the scree of worlds made up to preview 38 is not what it was.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.TalusBeforeCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn talusBeforeCheck
+
+// The scree asks for the hills only where a cliff can send something to the tile: that may not change what comes out (some seconds; see the class).
+def talusLookCheck = tasks.register('talusLookCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the scree of a tile is not the same without the ground it is said not to depend on.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.TalusLookCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn talusLookCheck
+
+// What is looked up once for many blocks, or passed over because something else is nearer, is what each block would have got by itself (a second; see the class).
+def shortWaysCheck = tasks.register('shortWaysCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when provinces, rivers or joints come out otherwise by the short ways than block by block.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ShortWaysCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn shortWaysCheck
+
+// Single blocks and shafts on walls are mended, wider shapes, banks and stacks in the sea are not, and tiles agree (a second; see the class).
+def singleBlocksCheck = tasks.register('singleBlocksCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the step that mends single blocks changes what it must not, or depends on the tile.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.SingleBlocksCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn singleBlocksCheck
+
+// The planet's map kept in a world's folder: what its key and its file must know (a second or two; see the class).
+def keptPlanetCheck = tasks.register('keptPlanetCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a class that has a part in making a planet is not in the key of the map kept with a world.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanetCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn keptPlanetCheck
+
+// The river mouths and deltas kept with a world: read back the same, and never one that was made by other code (twenty seconds; see the class).
+def keptDeltasCheck = tasks.register('keptDeltasCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a delta kept with a world is not read back as it was grown, or a file that does not fit is used.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.KeptDeltasCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn keptDeltasCheck
+
+// The channels of brooks through ponds too shallow to stand in blocks (made-up ponds; ten seconds; see the class).
+def pondWaysCheck = tasks.register('pondWaysCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a brook ends at a shallow pond, or its channel leaves the pond.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.PondWaysCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn pondWaysCheck
+
+// Narrow brooks in blocks run on without a break, on land and through ponds, near the middle and far out (half a minute; see the class).
+def brooksRunOnCheck = tasks.register('brooksRunOnCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the water of a narrow brook is broken by a block.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.BrooksRunOnCheck'
+    maxHeapSize = '384m'
+}
+check.dependsOn brooksRunOnCheck
+
+// The short way of numbering a section's blocks for the file against the game's own (a second or two; see the class).
+def sectionIdsCheck = tasks.register('sectionIdsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a chunk section is not saved as the game saves it.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.SectionIdsCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn sectionIdsCheck
+
+// The upper edge of the falls, on the faces the game's own renderer makes of a river's water (ten seconds; see the class).
+def fallCornersCheck = tasks.register('fallCornersCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a corner of the water at a fall\'s lip stays below it, or the shaders move one that is none.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.surf.FallCornersCheck'
+    maxHeapSize = '400m'
+}
+check.dependsOn fallCornersCheck
+
+// What the surf's vertices bring is what the shaderpacks' patched water program reads (a second; see the class).
+def surfVertexCheck = tasks.register('surfVertexCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a shaderpack\'s water program could take the surf for another block, or its picture for another.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.surf.SurfVertexCheck'
+    maxHeapSize = '500m'
+}
+check.dependsOn surfVertexCheck
+
+// The waves behind rocks, piers and all else that stands in a river (seconds; see the class).
+def wakeCheck = tasks.register('wakeCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the waves behind what stands in a river are not those of their model.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.surf.WakeCheck'
+    maxHeapSize = '500m'
+}
+check.dependsOn wakeCheck
+
+// A river's water turns into the sea's along its last blocks (seconds; see the class).
+def riverMouthWaterCheck = tasks.register('riverMouthWaterCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a river\'s water meets the sea\'s with a step.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.surf.RiverMouthCheck'
+    maxHeapSize = '500m'
+}
+check.dependsOn riverMouthWaterCheck
+
+// The wind in the leaves and the running water: no gaps, no repeats, silence in calm air (some fifteen seconds; see the class).
+def natureCheck = tasks.register('natureCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the sounds of wind and running water repeat, leave gaps, or do not follow the wind and the water.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.ambient.NatureCheck'
+    maxHeapSize = '500m'
+}
+check.dependsOn natureCheck
+
+// A player waits for his land as long as somebody makes it, and only then does the game wait instead (a second or two; see the class).
+def playerWaitsCheck = tasks.register('playerWaitsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a player gives up waiting for land that is being made, or waits for land that nobody makes.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.PlayerWaitsCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn playerWaitsCheck
+
 // The rapids of a river may not depend on who asked for them first (a few seconds; see the class).
 def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
     group = 'verification'
@@ -251,6 +572,114 @@ def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
     maxHeapSize = '256m'
 }
 check.dependsOn rapidsCheck
+
+// Every option has its place on a page of the settings screen and its texts, and wiki/All-Settings.md, which is written from them (--args=wiki), says
+// the same (some 4 s of one core, and only when a source, a text or that page has changed).
+def configOptionsCheck = tasks.register('configOptionsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when an option is missing on the pages of the settings screen, has no text, or the wiki\'s page of all settings is out of date.'
+    def done = layout.buildDirectory.file('configOptionsCheck.txt')
+    inputs.files(files('src/main/java', 'src/client/java', 'src/main/resources', 'wiki/All-Settings.md'))
+    outputs.file(done)
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.ConfigOptionsCheck'
+    maxHeapSize = '256m'
+    doLast { done.get().asFile.text = 'passed\n' }
+}
+check.dependsOn configOptionsCheck
+
+// A small village with its fields, drawn chunk by chunk on made-up ground: no drawing may look beyond its chunk or break off, no herd get out, every door have a way to it.
+// At the end no seedling may come up by itself on a country road or right beside it (ClearAirCheck, a part of it).
+def villageCheck = tasks.register('villageCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a village is drawn wrongly on made-up ground.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.GrowthCheck'
+    def folder = layout.buildDirectory.dir('village-check').get().asFile
+    args folder.path, '220', '8', '17'   // (two of the 220 places: one of 13 people, and one of 41 houses with paved streets and trees)
+    systemProperty 'fields', 'true'
+    maxHeapSize = '450m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (the check puts empty files where the game would fetch the terrain models)
+}
+check.dependsOn villageCheck
+
+// What the server's thread asks of the terrain may not wait for a tile that is not at hand (half a minute; see the class).
+def serverWaitsCheck = tasks.register('serverWaitsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when fields or trees of the running world would hold the server until terrain is made anew.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ServerWaitsCheck'
+    maxHeapSize = '384m'
+}
+check.dependsOn serverWaitsCheck
+
+// The search for beds, places of work and bells asks fewer heights than the game's own and must find the same in the same order (half a minute; see the class).
+def poiSearchCheck = tasks.register('poiSearchCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when villagers find other beds, places of work or bells than with the game\'s own search, or in another order.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.PoiSearchCheck'
+    maxHeapSize = '400m'
+}
+check.dependsOn poiSearchCheck
+
+// Castles on narrow made-up crests, in a world made before and in a new one: only the first may have a yard that runs out into a point (a minute; see the class).
+def castleEndsCheck = tasks.register('castleEndsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a castle\'s yard runs out into a point, or a castle that has none is laid out otherwise than before.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.CastleCheck'
+    args 'ends', '6'
+    maxHeapSize = '500m'
+}
+check.dependsOn castleEndsCheck
+
+// A walk over the country costs the same wherever in the world its ground lies, and holds no more of it there (a second).
+def countryCheck = tasks.register('countryCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a walk over the country depends on where in the world it is, or fills the memory far from the middle.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.CountryCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn countryCheck
+
+// Who goes first where the terrain is made: tiles, then settlements made ahead of time, last deltas grown ahead of time (a few seconds; see the class).
+def behindCheck = tasks.register('behindCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when what is made ahead of time holds up what somebody waits for, or does not end with its world.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.BehindCheck'
+    def folder = layout.buildDirectory.dir('behind-check').get().asFile
+    args folder.path
+    maxHeapSize = '256m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (the check puts empty files where the game would fetch the terrain models)
+}
+check.dependsOn behindCheck
+
+// The explorer keeps its tiles on disk by a key made of the seed and the settings: two worlds with other ground may not share one (half a minute; see the class).
+// Without the worlds on a planet, whose map alone takes as long again: "keys all" in place of "keys endless" has one of them.
+def worldKeysCheck = tasks.register('worldKeysCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a setting that changes the ground is missing in the key of the terrain\'s tiles.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.WorldSwitchCheck'
+    def folder = layout.buildDirectory.dir('world-keys-check').get().asFile
+    args folder.path, new File(folder, 'sums').path, 'keys', 'endless'
+    maxHeapSize = '560m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (as above)
+}
+check.dependsOn worldKeysCheck
+
+// A world that is closed holds only a few chunks in their stored form at once, and all of them get into the files (see the class).
+def closingBrakeCheck = tasks.register('closingBrakeCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the brake on the saving of a world that is closed loses a chunk or holds somebody up for good.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.ClosingBrakeCheck'
+    maxHeapSize = '500m'
+}
+check.dependsOn closingBrakeCheck
 
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)

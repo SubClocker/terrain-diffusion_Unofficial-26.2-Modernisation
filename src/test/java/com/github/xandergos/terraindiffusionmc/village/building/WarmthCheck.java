@@ -44,7 +44,7 @@ public final class WarmthCheck {
     }
 
     public static boolean run(String[] a) {
-        if (!tagged) { tags(); InsulationTable.build(); }
+        if (!built) { built = true; tags(); InsulationTable.build(); }
         int seeds = a.length > 0 ? Integer.parseInt(a[0]) : 6;
         List<String> types = List.of((a.length > 1 ? a[1] : "HOUSE,ROW_HOUSE,HOUSE_TALL,FARMHOUSE,COTTAGE,HUT,CROFT,SHOP_HOUSE,TAVERN,INN").split(","));
         RoomScanner scan = new RoomScanner();
@@ -110,10 +110,11 @@ public final class WarmthCheck {
         return good;
     }
 
-    private static boolean tagged;
+    private static boolean tagged, built;
 
     /** Binds the game's block tags, which it does itself only when it loads a world; the insulation table asks for them. */
-    private static void tags() {
+    public static void tags() {
+        if (tagged) return;
         tagged = true;
         String root = "data/minecraft/tags/block/";
         Map<String, java.util.Set<String>> of = new java.util.HashMap<>();
@@ -142,6 +143,7 @@ public final class WarmthCheck {
             var bind = net.minecraft.core.Holder.Reference.class.getDeclaredMethod("bindTags", java.util.Collection.class);
             bind.setAccessible(true);
             for (Block b : net.minecraft.core.registries.BuiltInRegistries.BLOCK) bind.invoke(b.builtInRegistryHolder(), by.getOrDefault(b, java.util.Set.of()));
+            if (!net.minecraft.world.level.block.Blocks.OAK_DOOR.defaultBlockState().is(net.minecraft.tags.BlockTags.DOORS)) throw new IllegalStateException("the block tags are not bound: a door is no door");
         } catch (java.io.IOException | ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }

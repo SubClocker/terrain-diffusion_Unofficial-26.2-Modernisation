@@ -139,6 +139,7 @@ public final class WeatherService {
         RECENT.clear();
         AirCache.clear();
         active = true;
+        LandWind.ahead();
         com.github.xandergos.terraindiffusionmc.weather.snow.Snowpack.start(SERVER == null ? null : SERVER.overworld());
     }
 
@@ -364,7 +365,7 @@ public final class WeatherService {
     public static int precipTypeAt(BlockPos pos) {
         MinecraftServer srv = SERVER;
         ServerLevel level = srv == null ? null : srv.overworld();
-        if (level == null || !onServerThread() || !physical() || !level.hasChunkAt(pos)) return -1;
+        if (level == null || !onServerThread() || !physical() || !Loaded.at(level, pos)) return -1;
         Air a = airLite(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
         return a.precipRate() > 0f ? a.precipType() : Thermo.NONE;
     }
@@ -1023,7 +1024,7 @@ public final class WeatherService {
     public static float mcTemperature(BlockPos pos) {
         MinecraftServer srv = SERVER;
         ServerLevel level = srv == null ? null : srv.overworld();
-        if (level == null || !srv.isSameThread() || !level.hasChunkAt(pos)) return Float.NaN;
+        if (level == null || !srv.isSameThread() || !Loaded.at(level, pos)) return Float.NaN;
         if (!physical() || !isActive()) {
             Biome biome = level.getBiome(pos).value();
             float base = biome.getBaseTemperature();
@@ -1049,7 +1050,7 @@ public final class WeatherService {
     public static boolean iceAt(BlockPos pos) {
         MinecraftServer srv = SERVER;
         ServerLevel level = srv == null ? null : srv.overworld();
-        if (level == null || !srv.isSameThread() || !level.hasChunkAt(pos)) return false;
+        if (level == null || !srv.isSameThread() || !Loaded.at(level, pos)) return false;
         if (!physical() || !isActive()) return level.getBiome(pos).value().shouldFreeze(level, pos);
         AirOut o = new AirOut();
         diagnose(level, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, null, false, o);
@@ -1186,7 +1187,7 @@ public final class WeatherService {
         if (!(rain > 0f)) return Thermo.NONE;
         BlockPos pos = BlockPos.containing(x, y, z);
         MinecraftServer srv = SERVER;
-        if (srv != null && srv.isSameThread() && level.hasChunkAt(pos)) {
+        if (srv != null && srv.isSameThread() && Loaded.at(level, pos)) {   // (the biome of a chunk that is only wanted would hold the server)
             Biome.Precipitation p = level.getBiome(pos).value().getPrecipitationAt(pos, level.getSeaLevel());
             return p == Biome.Precipitation.SNOW ? Thermo.SNOW : p == Biome.Precipitation.RAIN ? Thermo.RAIN : Thermo.NONE;
         }

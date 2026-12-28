@@ -1,0 +1,42 @@
+package com.github.xandergos.terraindiffusionmc.world;
+
+/**
+ * Which generation of the small shapes of the ground a world has: hollows and mounds on moraine and karst, tors and rock
+ * knobs, the scree under cliffs, the rims of cliffs and the faces of rock walls. Fixed when the world is created and kept
+ * in its {@link FeatureVersions} under {@link #KEY}: villages, stored roads and brooks stand on this ground, and a cliff
+ * may not change at the border of what is generated already.
+ *
+ * <ul>
+ *   <li>{@link #BEFORE} (0): worlds made up to preview 38.</li>
+ *   <li>{@link #MEASURED} (1): as measured and counted on lidar ground (wiki: Hills and Cliffs, Scree and Talus). New
+ *   worlds get it.</li>
+ * </ul>
+ * Whether a world has spurs, ledges and scree at all is another matter: see {@link WorldSlopes}.
+ */
+public final class WorldShapes {
+    public static final String KEY = "shapes";
+    public static final int BEFORE = 0, MEASURED = 1;
+    public static final int CURRENT = MEASURED;
+
+    private static volatile int version = CURRENT;
+
+    private WorldShapes() {
+    }
+
+    public static int version() {
+        return version;
+    }
+
+    /** Whether the small shapes are the ones measured on real ground. */
+    public static boolean measured() {
+        return version >= MEASURED;
+    }
+
+    /** @return true if it changed (terrain caches must then be dropped) */
+    public static boolean set(int v) {
+        int next = Math.max(BEFORE, Math.min(CURRENT, v));
+        boolean changed = next != version;
+        version = next;
+        return changed;
+    }
+}

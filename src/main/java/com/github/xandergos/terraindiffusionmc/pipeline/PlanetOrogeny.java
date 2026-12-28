@@ -41,7 +41,7 @@ import java.util.stream.IntStream;
  * {@link #TARGET_2000}) in what the model makes of the hint ({@link #modelOf}). With the plates the heights are in
  * metres from the physics: no gains, the shares are only measured.
  */
-final class PlanetOrogeny {
+final class PlanetOrogeny implements java.io.Serializable {
     static boolean enabled = !"false".equals(System.getProperty("td.planet.orogeny"));
     /** Share of the land (true area, outside the polar regions) the hint puts above 1,000 m and above 2,000 m. */
     static float TARGET_1000 = Float.parseFloat(System.getProperty("td.planet.oro1000", "0.27"));
@@ -71,11 +71,11 @@ final class PlanetOrogeny {
     /** Whether {@link #tect} is kept, for probes only: the working grids of the plates take about 210 MB for as long as the world is open. */
     static final boolean KEEP_PLATES = Boolean.getBoolean("td.planet.keepPlates");
     /** With the plates: the plates themselves, only with {@link #KEEP_PLATES} (else null, also with the plates). */
-    PlanetTectonics tect;
+    transient PlanetTectonics tect;
     /** With the plates: how much their ranges change the rain (1 not at all), for {@link PlanetMap}, which takes it and lets it go. */
-    float[] rain;
-    /** With the plates: how rugged their eroded relief is (0-1, from its local relief), and their sea floor (m). */
-    private float[] gRug, gFloor;
+    transient float[] rain;
+    /** With the plates: how rugged their eroded relief is (0-1, from its local relief). */
+    private float[] gRug;
     /** With the plates: the continental platform the relief stands on (m; {@link ContinentalIsostasy}), 0 at sea. */
     private float[] gBase;
     /** With the plates: their eroded surface (m) on every coarse cell of the hint, 0 where it was not computed. */
@@ -97,7 +97,7 @@ final class PlanetOrogeny {
     final PlanetLandforms landforms;
     private final FastNoiseLite nU1, nU2, nE, nR1, nR2, nH1, nH2, nAct, nBelt, nW1, nW2;
 
-    private final boolean[] land;
+    private boolean[] land;
     private final double[] cosLat = new double[GH], sinLat = new double[GH], latDeg = new double[GH];
     private final double[] cosLon = new double[GW], sinLon = new double[GW];
     /** Relief weight of a grid row: none in the polar regions (a polar continent has its own surface). */
@@ -216,8 +216,6 @@ final class PlanetOrogeny {
         if (plates) {
             tect = PlanetTectonics.of(seed, supercontinent, gridE0, shift, gT, version >= WorldTectonics.MARGINS);
             sea = tect.sea;
-            gFloor = tect.floor.clone();
-            for (int k = 0; k < N; k++) if (!(gFloor[k] == gFloor[k])) gFloor[k] = Math.min(gridE0[k], -200f);
         }
         this.fromPlates = plates;
         this.tectGrids = tect != null ? new TectonicRelief.Grids(tect) : null;
@@ -584,6 +582,7 @@ final class PlanetOrogeny {
                     wLat, cosLat, sinLat, cosLon, sinLon, tc);
         } else landforms = null;
         calibrate(gridE0);
+        land = null;   // (only the building above needs it)
     }
 
     private static void relax(float[] dist, int[] src, int k, int from, float cost) {
@@ -914,10 +913,10 @@ final class PlanetOrogeny {
 
     /** The sea floor (m) where the lowland elevation is {@code e0} (m, at or below the sea): the plates' depth offshore. */
     float seaFloor(float e0, double col, double row) {
-        if (gFloor == null) return e0;
+        if (sea == null) return e0;
         double w = smooth(-1500, -3000, e0);
         if (w <= 0) return e0;
-        double f = sea != null ? sea.at(col, row) : PlanetMap.bilinear(gFloor, col, row);
+        double f = sea.at(col, row);
         return (float) Math.min(-30, e0 * (1 - w) + f * w);
     }
 

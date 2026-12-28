@@ -10,15 +10,19 @@ Setting: `worldgen.talus` in `config/terrain-diffusion-mc.properties` (default `
 rule (gravel on every slope of roughly 35-43 degrees, see [[Terrain and Scales]]). A world keeps the setting it was
 created with; a change in the config counts for new worlds only. Scale 1 (30 m blocks) always uses the older rule.
 
+This page describes the scree of **new worlds**. Worlds made up to preview 38 keep the thinner scree they have (a wedge of up to 8 m, spread more evenly
+along the foot of a cliff), also in land they generate later, so that new land meets the old (`feature_versions`, key `shapes`).
+
 ---
 
 ## The model
 
 Everything is computed once per heightmap tile, on the smooth ground (the terrain model's 30 m elevation, upsampled
 bicubically to cells of 7.5 m at scales 4 and up; 30 / k m with k the largest divisor of the scale up to 4) over a
-window reaching 900 m past the tile. In worlds with [[Hills and Cliffs]] the cliffs and benches of the rock beds are laid
-on it first, so a ledge sheds stones and a bench catches them. The smooth ground is a pure function of position, so two neighbouring tiles see
-the same cliffs and agree along their border.
+window reaching 900 m past the tile. In worlds with [[Hills and Cliffs]] the valleys and hills of that model, what the
+rivers have cut, and the cliffs and benches of the rock beds are laid on it first, so a ledge sheds stones and a bench
+catches them. All of this is a pure function of position, so two neighbouring tiles see the same cliffs and agree along
+their border.
 
 ### 1. Sources: steep bare rock
 
@@ -58,30 +62,51 @@ On a cliff face the falling block keeps its height (free fall), and a block roll
 falls again. Rolling blocks are capped at an energy head of 45 m (about 30 m/s, the top of measured rockfall speeds).
 
 Each column takes the **finest class still moving there**: fine scree at the apex under the cliff, cobble scree below
-it, coarse blocks at the foot, and beyond them single boulders out on the ground. With these values, below a 100 m
+it, coarse blocks at the foot, and beyond them single boulders out on the ground. On slopes of 32 to 37.6 degrees no
+boulder comes to rest but smaller blocks do, so there the ground below a cliff is covered with blocks as far as the
+boulders roll; steeper slopes are swept bare. Gaps of up to 45 m between two streams of scree close. With these values, below a 100 m
 cliff over a 25° slope the fine scree reaches about 20 m, the cobble scree 35 m, the blocks 80 m and the boulders
 about 290 m from the foot; on a 35° slope (a talus at its angle of repose) the blocks run most of its length and the
 fine scree covers the upper 40 m.
 
-### 3. Thickness: a talus wedge at the angle of repose
+### 3. Thickness: what the cliff has lost, laid at the angle of repose
 
-Against the foot of every cliff leans a wedge of talus. Its surface starts `0.3 h (1 − e^(−h / 60 m))` above the foot
-(cliffs of a few tens of metres supply little, high walls a lot) and falls at the angle of repose, 34 degrees; on ground
-steeper than that it thins by at least 0.2 m per metre, since a cliff's supply is finite. The ground under it is raised
-to that surface, by at most 8 m (about two blocks at scale 8) and never above the foot of the cliff beside it. The raise
-is carried one cell into the cliff and smoothed over about two cells, so the wedge leans on the face; where it stopped at
-the foot it stood in front of the cliff as a low ridge with a ditch behind. The wedge thins out to nothing over the last 60 m towards rivers and lakes (so no bank gets a step), is never raised in or
-next to carved water, and near the sea rises at most 2 m per metre of height, so sea cliffs keep their foot at the
-shore. The raise is the last height step before the beaches, so the slope rules, snow and everything else see the
-talus surface.
+How much scree lies under a cliff follows from how much rock the cliff has lost. A wall that wears back by `R` metres
+over its height `h` drops `R · h` cubic metres of rock on every metre of its foot. That debris lies as a wedge whose
+surface falls at 34.5 degrees. On ground that itself falls by `s` (rise over run, measured over the 60 m below the
+wall) the wedge stands `T = √(2 R h (tan 34.5° − s))` high where it touches the wall, at most 0.3 of the wall's height
+and 40 m. On ground nearly as steep as the scree itself a layer lying at one angle would never end; there it thins by at
+least 8 cm per metre, so no more lies there than came down.
 
-The loose debris under the top block is 1.5 m plus the raise thick (at least one block).
+- **Height of the wall.** The height is added up along the fall lines, so a chute that gathers a wide piece of the wall
+  has a high cone at its mouth and a spur between two chutes hardly any scree.
+- **Climate.** `R` is 3 m where it is moist and falls to 0.9 m in deserts: frost and water break rock, and deserts have
+  little of either.
+- **Rock.** Clay, shale and tuff crumble to fines that rain washes away, so they add up to 80 % less; badlands have
+  hardly any scree.
+- **Shape.** From the foot of the wall the debris spreads to all sides as round cones and leans on the wall until the
+  rock stands out of it. It is a surface, not a layer: it fills the hollows and buries the small ledges it lies on, and
+  the ground above and beyond it stays as it was. Low lobes and heaps of blocks (some half a metre high, in patches)
+  lie on it.
+
+`R` is the scree that has to be added to the ground of the terrain model, which already knows the big talus slopes at its
+30 m. It was set on the Teton Range and Canyonlands: with 3 m scree covers 46 % of the ground at the foot of the walls at
+both, on the lidar ground 47 % (with 1.7 m, the first value, 46 and 43 %). Measured rates give the order of size: 0.45 m in a thousand years for the Redwall limestone of the Grand Canyon (Cole and Mayer 1982), some 5 m
+since the last ice age.
+
+The wedge thins out to nothing over the last 60 m towards rivers, which carry the debris off. Beside a lake it rises from
+the shore no steeper than 34.5 degrees and goes on down under the water at the same angle. So no bank gets a step. It is never raised in or next to carved water, and near the sea rises at most 2 m per metre of height, so sea
+cliffs keep their foot at the shore. The raise is the last height step before the beaches, so the slope rules, snow and
+everything else see the talus surface.
+
+The loose debris under the top block is 1.5 m plus the raise thick (at least one block). Debris of 0.3 m or more hides
+the ground.
 
 ## What you see
 
 | Zone | Top block | Below |
 |---|---|---|
-| Fine scree | the cliff rock's grit: gravel; sand under sandstone; red sand under red beds and terracotta; coarse dirt under mudrock; gravel and tuff under basalt; tuff under tuff | the same for one block, then the coarse mass |
+| Fine scree | the cliff rock's grit: gravel; sand under sandstone; red sand under red beds and terracotta; coarse dirt under mudrock; gravel and tuff under basalt; tuff under tuff; calcite under chalk, limestone and marble | the same for one block, then the coarse mass |
 | Cobble scree | half grit, the rest cobbles and blocks of the cliff rock | a clast-supported mass of cobbles and blocks (never a deep column of gravel or sand that could fall into a cave) |
 | Coarse blocks | mostly blocks of the cliff rock (granite, andesite, diorite, basalt, sandstone ...) and cobbles | the same |
 | Boulder runout | the biome's soil, with a few blocks of the cliff rock in it | the biome's soil |
@@ -90,7 +115,10 @@ The loose debris under the top block is 1.5 m plus the raise thick (at least one
 
 The cliff rock is read from the strata at the height of the middle of the cliff the debris fell from, so a talus
 under a granite wall is granite and andesite blocks, under red sandstone red sand and red sandstone. Forest biomes get
-moss on some of the cobbles and coarse dirt in the fine scree. Biomes whose cliffs keep their own rock (glaciers,
+moss on some of the cobbles, and soil (coarse dirt) on about 15 % of the fine scree: in patches some tens of metres wide.
+Scree of calcite is white from top to foot, with patches of gravel (flints, stained
+rubble) on a tenth of it. These shares and sizes are estimates chosen by eye. (Worlds made before 39 keep soil mixed
+block by block into the gravel and grey fine scree under white rock: `feature_versions` key `ground_patches`.) Biomes whose cliffs keep their own rock (glaciers,
 badlands bands, chalk, slickrock) keep their own scree in the talus zones.
 
 **Loose stones.** [[Ground Decorations]] lay pebbles, rocks and boulders of the cliff rock by zone (per 256 columns):
@@ -120,15 +148,18 @@ z 263232-264768, 42 tiles):
 
 ## Limits
 
-- Sources are found on the smooth ground. Steps that exist only in the finished ground (the fine relief, a river's
-  carved banks, the planet worlds' extra cliffs) shed no talus. Canyons cut by the river carver below the model's
-  resolution therefore get talus only where the model's own ground is already steep.
+- Sources are found on cells of 7.5 m. Steps of the finest relief, one or two blocks high, shed no talus, and in worlds without
+  [[Hills and Cliffs]] neither do a river's banks.
+- Scree on slopes that already lie at some 33 degrees is hardly raised: the terrain model's ground there is the talus slope
+  itself. It has the loose rock on top all the same.
 - A boulder line that runs on for more than 900 m down an unbroken slope steeper than 32 degrees could reach a tile
   that cannot see its source, and stop at the tile border there. This is very rare.
 - The sorting is by zone; real talus also grades within a zone.
 
 ## References
 
+- Cole, K. L. and Mayer, L. (1982). Use of packrat middens to determine rates of cliff retreat in the eastern Grand
+  Canyon, Arizona. *Geology* 10: 597-599.
 - Evans, S. G. and Hungr, O. (1993). The assessment of rockfall hazard at the base of talus slopes. *Canadian
   Geotechnical Journal* 30: 620-636.
 - Heim, A. (1932). *Bergsturz und Menschenleben*. Fretz und Wasmuth, Zürich.

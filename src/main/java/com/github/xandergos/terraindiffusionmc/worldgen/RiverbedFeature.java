@@ -250,7 +250,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         int depth = wl - top;   // blocks of water over the bed
         if (depth < 1) return false;
         float speed = (f & 0xff) / 255f;   // 0 in a lake
-        float p = PATCH.GetNoise(x, z), zone = ZONE.GetNoise(x, z);
+        float p = PATCH.at(x, z), zone = ZONE.at(x, z);
         boolean fast = fast(depth, speed);
         boolean mid = !fast && (depth >= 2 || speed >= 0.5f);
         BlockState bedState = Riverbed.known(code) ? grain(Riverbed.psi(code), cl, p, zone)
@@ -264,7 +264,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
     /** A bar standing out of the water: gravel by fast water, sand or silt by slow. */
     private boolean barGround(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int top, int f, int code, Climate cl) {
         if (!soft(level.getBlockState(pos.set(x, top, z)))) return false;
-        float speed = (f & 0xff) / 255f, p = PATCH.GetNoise(x, z), zone = ZONE.GetNoise(x, z);
+        float speed = (f & 0xff) / 255f, p = PATCH.at(x, z), zone = ZONE.at(x, z);
         // (relief version 7) a bar of the river's finer load: gravel where that is gravel, else sand
         BlockState s = Riverbed.known(code) ? (Riverbed.psi(code) >= 2 ? (p > 0.6f ? Blocks.SAND.defaultBlockState() : Blocks.GRAVEL.defaultBlockState())
                 : Riverbed.psi(code) >= -4 ? sand(cl, zone) : grain(Riverbed.psi(code), cl, p, zone))
@@ -290,7 +290,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         if (!shoreSoil(level.getBlockState(pos.set(x, top, z)))) return false;
         float chance = (dist == 1 ? 0.9f : dist == 2 ? 0.6f : 0.3f) * (above == 2 ? 0.6f : 1f);
         if (hash(seed, x, z, 6) >= chance) return false;
-        level.setBlock(pos, dampGround(cl, PATCH.GetNoise(x, z), ZONE.GetNoise(x, z)), 2);
+        level.setBlock(pos, dampGround(cl, PATCH.at(x, z), ZONE.at(x, z)), 2);
         return true;
     }
 
@@ -549,7 +549,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         if (wet(win, x, z) >= 3 && hh < 0.5f && size >= 0.75f) {
             level.setBlock(pos, rock(cl, hash(ch.seed(), x, z, 31)), 2);
         } else if (size >= 0.75f || hh < 0.4f + size) {
-            level.setBlock(pos, waterlogged(slab(cl, PATCH.GetNoise(x, z))), 2);
+            level.setBlock(pos, waterlogged(slab(cl, PATCH.at(x, z))), 2);
         }
         return true;
     }
@@ -591,7 +591,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         if (depth < 1) return;
         float speed = (f & 0xff) / 255f;
         if (fast(depth, speed) || speed >= 0.45f) return;
-        float p = PATCH.GetNoise(x, z), zone = ZONE.GetNoise(x, z);
+        float p = PATCH.at(x, z), zone = ZONE.at(x, z);
         boolean warm = cl == Climate.WET || (cl == Climate.TEMPERATE && zone > -0.4f);
         float h2 = hash(seed, x, z, 2), h3 = hash(seed, x, z, 3);
         pos.set(x, top + 1, z);
@@ -632,7 +632,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         BlockState ground = level.getBlockState(pos.set(x, top, z));
         pos.set(x, top + 1, z);
         if (!level.getBlockState(pos).isAir()) return;
-        float h2 = hash(seed, x, z, 9), zone = ZONE.GetNoise(x, z);
+        float h2 = hash(seed, x, z, 9), zone = ZONE.at(x, z);
         if (ground.is(Blocks.MOSS_BLOCK) && h2 < 0.4f) {
             place(level, pos, Blocks.MOSS_CARPET.defaultBlockState());
         } else if (dist == 1 && above == 0 && cl != Climate.COLD && (cl != Climate.ARID || zone > 0.2f) && h2 < 0.09f) {

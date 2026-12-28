@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.hydro;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 
 import java.util.List;
 
@@ -180,10 +181,11 @@ final class ValleyShape {
             }
         }
         // the material, every few hundred metres (its contacts are kilometres apart)
+        int oi = fg.i0 - fg.fi, oj = fg.j0 - fg.fj;   // where the course's positions are counted from
         float next = -1f, held = 0f;
         for (int k = 0; k < n; k++) {
             if (k == 0 || k == n - 1 || r.along[k] >= next || r.detail[k] <= 0f) {
-                held = sideSlope(BiomeClassifier.province(r.j[k] * RES, r.i[k] * RES));
+                held = sideSlope(BiomeClassifier.province(ExactPlaces.of(ExactPlaces.of(oj, r.j[k]) * RES), ExactPlaces.of(ExactPlaces.of(oi, r.i[k]) * RES)));
                 next = r.along[k] + 200f;
             }
             side[k] = held;
@@ -240,6 +242,11 @@ final class ValleyShape {
             half = flare(r, fg);
             float shore = r.along[shore(r, fg)];
             for (int k = n - 1; k >= 0 && r.along[k] >= shore; k--) cut[k] = Math.min(cut[k], 2f * SEA_CUT * (1f - offshore(r, k, shore)));
+            if (r.kind == RiverRouter.OUTLET) {
+                // (it begins in a lagoon's bed as it ends in the sea's)
+                float inner = r.along[inner(r, fg)];
+                for (int k = 0; k < n && r.along[k] <= inner; k++) cut[k] = Math.min(cut[k], 2f * SEA_CUT * (1f - inshore(r, k, inner)));
+            }
         }
         RiverRouter.Reach o = new RiverRouter.Reach(r.i, r.j, r.level, half, depth, most, lim, r.mouth, r.along,
                 r.curvature, r.braid, r.detail);
@@ -268,6 +275,15 @@ final class ValleyShape {
         if (r.kind == RiverRouter.OXBOW || !(span > 0f)) return r.depth;
         float[] d = r.depth.clone();
         float shore = r.along[shore(r, fg)];
+        if (r.kind == RiverRouter.OUTLET) {
+            // (from the flat beds of the lagoon and the sea it goes down to its depth within half its width)
+            float inner = r.along[inner(r, fg)];
+            for (int k = 0; k <= e; k++) {
+                float in = Math.max(0f, Math.min(1f, Math.min(shore - r.along[k], r.along[k] - inner) / r.halfWidth[k]));
+                d[k] *= (1f - 0.3f * (1f - in)) * (1f - offshore(r, k, shore)) * (1f - inshore(r, k, inner));
+            }
+            return d;
+        }
         for (int k = e; k >= 0 && shore - r.along[k] < span; k--) {
             float u = RiverRouter.smoothstepPublic(Math.max(0f, Math.min(1f, (shore - r.along[k]) / span)));
             d[k] *= (1f - (1f - MOUTH_BAR) * (1f - u) * r.detail[k]) * (1f - offshore(r, k, shore));
@@ -299,6 +315,19 @@ final class ValleyShape {
     private static float offshore(RiverRouter.Reach r, int k, float shore) {
         float out = r.along[k] - shore, span = Math.min(r.along[r.n - 1] - shore, FADE_W * 2f * r.halfWidth[r.n - 1]);
         return span > 1f && out > 0f ? RiverRouter.smoothstepPublic(Math.min(1f, out / span)) : 0f;
+    }
+
+    /** The last vertex of an outlet's first stretch, over the bed of its lagoon. */
+    private static int inner(RiverRouter.Reach r, RiverRouter.FineGround fg) {
+        int k = 0;
+        while (k < r.n - 2 && fg.at(r.i[k + 1], r.j[k + 1]) < r.level[k + 1] + 0.05f) k++;
+        return k;
+    }
+
+    /** As {@link #offshore}, for the end of an outlet that lies in the lagoon. */
+    private static float inshore(RiverRouter.Reach r, int k, float inner) {
+        float in = inner - r.along[k], span = Math.min(inner, FADE_W * 2f * r.halfWidth[0]);
+        return span > 1f && in > 0f ? RiverRouter.smoothstepPublic(Math.min(1f, in / span)) : 0f;
     }
 
     /** The channel's half widths, spreading out over the sea bed as it fades into it. */

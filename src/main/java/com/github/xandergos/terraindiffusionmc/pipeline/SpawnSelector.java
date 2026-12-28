@@ -31,6 +31,8 @@ public final class SpawnSelector {
      * Finds the nearest fully-land coarse pixel to (0, 0) and converts it to a block-space
      * {@link BlockPos}. Falls back to block (0, 0) at its surface if no suitable pixel is found within the
      * configured maximum search region.
+     *
+     * @throws LocalTerrainProvider.Unwanted when the wish it is called in is let go of (see {@code world.Opening})
      */
     public static BlockPos findSpawnBlockPos() {
         int initialSize = TerrainDiffusionConfig.spawnSearchInitialSize();
@@ -60,6 +62,8 @@ public final class SpawnSelector {
             FloatTensor coarse;
             try {
                 coarse = LocalTerrainProvider.getPipelineCoarse(ci0, cj0, ci1, cj1);
+            } catch (LocalTerrainProvider.Unwanted e) {
+                throw e;
             } catch (Exception e) {
                 LOG.error("SpawnSelector: failed to query coarse map at size {}", regionSize, e);
                 continue;
@@ -90,6 +94,8 @@ public final class SpawnSelector {
             LocalTerrainProvider.HeightmapData data =
                     LocalTerrainProvider.getInstance().fetchHeightmap(blockZ, blockX, blockZ + 1, blockX + 1);
             return Math.max(HeightConverter.convertToMinecraftHeight(data.heightmap[0][0]), HeightConverter.seaLevel() + 1);
+        } catch (LocalTerrainProvider.Unwanted e) {
+            throw e;
         } catch (Exception e) {
             LOG.error("SpawnSelector: failed to fetch heightmap at ({}, {})", blockX, blockZ, e);
             return HeightConverter.seaLevel() + 1;

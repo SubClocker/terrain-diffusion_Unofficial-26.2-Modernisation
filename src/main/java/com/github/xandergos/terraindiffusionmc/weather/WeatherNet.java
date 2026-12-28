@@ -30,9 +30,9 @@ public final class WeatherNet {
         PayloadTypeRegistry.clientboundPlay().register(WeatherGridPayload5.TYPE, WeatherGridPayload5.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(WeatherCellsPayload.TYPE, WeatherCellsPayload.CODEC);
         LightningService.init();
+        com.github.xandergos.terraindiffusionmc.weather.snow.SnowCoverNet.init();
         ServerTickEvents.END_SERVER_TICK.register(WeatherNet::tick);
-        // the micro-climate engine (idle unless weather.micro = diagnostic); re-installed at each server start because
-        // WeatherRuntime.resetServer() drops the engines when a server stops
+        // the micro-climate engine (idle unless weather.micro = diagnostic)
         WeatherRuntime.setMicroEngine(MicroEngine.INSTANCE);
         ServerLifecycleEvents.SERVER_STARTED.register(s -> {
             if (WeatherRuntime.microEngine() == WeatherRuntime.NO_ENGINE) WeatherRuntime.setMicroEngine(MicroEngine.INSTANCE);
@@ -124,7 +124,9 @@ public final class WeatherNet {
         // the legacy column stands on the ground under the player (the heightmap, as the shader's cloud base), not on the
         // player's feet: climbing or flying must not speed up the clouds
         int bx = net.minecraft.util.Mth.floor(x), bz = net.minecraft.util.Mth.floor(z);
-        int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, bx, bz);
+        // (where his land is not finished yet, as after a teleport, his feet have to do: the height would hold the server)
+        int top = com.github.xandergos.terraindiffusionmc.world.Loaded.at(level, bx, bz)
+                ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, bx, bz) : p.getBlockY();
         float groundAsl = (float) ((top - sea) * mpb);
         column(x * mpb, z * mpb, level.getGameTime(), groundAsl, a.tempC(), d.dewPointC(), v);
         return new WeatherPayload2(level.getGameTime(), (float) mpb, sea, d.source(), d.generation(), v);

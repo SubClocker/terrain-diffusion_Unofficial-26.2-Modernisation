@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
@@ -38,7 +39,7 @@ import org.slf4j.LoggerFactory;
  * <p>Plans are made on the threads that generate chunks, never on the server's own ({@link #peek} is for everybody else).
  */
 public final class SettlementPlanner {
-    private static final ConcurrentHashMap<Long, CompletableFuture<SettlementPlan>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, Shared<SettlementPlan>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final int MAX_CACHE = 24;
     /** The entry of its history a settlement has reached; null, or 0 for one of them: the first with as many buildings as it was founded for. */
     static volatile ToIntFunction<SettlementIndex.Settlement> size;
@@ -59,14 +60,14 @@ public final class SettlementPlanner {
     /** The plan of a settlement (made once; concurrent callers wait for the same plan). */
     public static SettlementPlan plan(SettlementIndex.Settlement s) {
         ToIntFunction<SettlementIndex.Settlement> now = size;
-        CompletableFuture<SettlementPlan> f = CACHE.get(s.id());
+        Shared<SettlementPlan> f = CACHE.get(s.id());
         if (f == null) {
             // the book and the folder of the world it is planned for, taken before the work begins
             Home h = Home.now();
             SettlementBook book = SettlementBook.get();
             java.nio.file.Path maps = TownMap.folder();
             if (s.world() != h.world()) return new SettlementPlan(s, true, "its world is closed");
-            CompletableFuture<SettlementPlan> mine = new CompletableFuture<>();
+            Shared<SettlementPlan> mine = new Shared<>();
             f = h.put(CACHE, s.id(), mine);
             if (f == mine) {
                 if (CACHE.size() > MAX_CACHE) {
@@ -77,22 +78,32 @@ public final class SettlementPlanner {
                 }
                 int before = RoadNetwork.misses();
                 SettlementPlan plan = null;
+                boolean whole = false;   // (asked once: what others are given as whole is written down too)
                 try {
+                    CastleRoads.decide(s);
                     plan = new Run(s).run(now == null ? 0 : now.applyAsInt(s));
-                    mine.complete(plan);
+                    whole = RoadNetwork.misses() == before && h.still();   // (the list could be read, and no part of it is of a world that was opened meanwhile)
+                    plan.less = !whole;
+                    if (plan.less) CACHE.remove(s.id(), mine);
+                    mine.done(plan, plan.less);
                 } catch (Throwable t) {
-                    LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
-                    mine.complete(new SettlementPlan(s, true, "planning failed: " + t));
+                    if (!LocalTerrainProvider.letGo()) LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
+                    SettlementPlan none = new SettlementPlan(s, true, "planning failed: " + t);
+                    none.less = RoadNetwork.misses() != before || !h.still();
+                    if (none.less) CACHE.remove(s.id(), mine);
+                    mine.done(none, none.less);
                 }
-                if (RoadNetwork.misses() != before) CACHE.remove(s.id(), mine);   // the list could not be read
-                else if (!h.still()) CACHE.remove(s.id(), mine);   // part of it may be of the world that was opened meanwhile
-                else if (plan != null) {
+                if (whole) {
                     if (book != null) book.note(plan);
                     TownMap.note(plan, maps);
+                    RoadBook.note(h, plan);
                 }
             }
         }
-        return f.join();
+        SettlementPlan p = f.join();
+        if (p.less && f.again()) return plan(s);
+        if (p.less) SettlementIndex.miss();   // whoever made it: what is worked out from it is not to be kept either
+        return p;
     }
 
     /** A plan already made, else null (never plans). */
@@ -165,6 +176,7 @@ public final class SettlementPlanner {
             readEntries();
             if (rejected) {
                 junction();
+                leaveRoads();
                 return finish(3);
             }
             double more = 0.8 + 0.4 * p.waterScore + (p.riverSite ? 0.15 : 0);
@@ -175,9 +187,10 @@ public final class SettlementPlanner {
             Tradition tr = pal.tradition();
             wealth = Math.max(0, Math.min(1, 0.15 + n / 45.0 + 0.35 * (rand() - 0.4)));
             closed = (tr == Tradition.COAST || tr == Tradition.INLAND || tr == Tradition.DESERT) && (s.livelihood() == Livelihood.FARMING || s.livelihood() == Livelihood.HARBOUR);
+            courts = tr == Tradition.STEPPE || tr == Tradition.SAVANNA;
             paved = switch (tr) {
                 case COAST, INLAND -> n >= 7 || rand() < 0.4;
-                case STEPPE, SAVANNA, TROPICS, BOREAL, NORTH_COAST -> n >= 24 && rand() < 0.4;
+                case STEPPE, SAVANNA, TROPICS, BOREAL, NORTH_COAST -> n >= 24 && rand() < (n >= 60 ? 0.9 : 0.4);
                 default -> n >= 12 && rand() < 0.4 + 0.5 * wealth;
             };
             chooseForm(n, tr);
@@ -188,18 +201,19 @@ public final class SettlementPlanner {
             crossings.draw();
             closeGaps();
             l.smooth(24);
+            l.even();
             gatehouse(n);
             strips();
             kerbs();
             bridgeheads();
-            country(0.8, (x, z) -> {   // the road beyond the first houses is not ours to shape or to put things on
-                if (t.in(x, z) && l.at(x, z) == Layout.NONE) l.take(x, z);
-            });
+            leaveRoads();
+            terraces.guard();
+            if (!terraces.told().isEmpty()) p.notes.add(terraces.told());
             Earthworks.run(l, pal, s.seed(), true, true);
             furnish(n, tr);
             finish(n);
             land(n);
-            p.trades = Trades.guards(p, ways, l, trades(), p.placedBuildings);
+            p.trades = Trades.guards(p, ways, l, trades(), p.placedBuildings, watch(p.placedBuildings));
             return p;
         }
 
@@ -216,16 +230,31 @@ public final class SettlementPlanner {
             if (!q.type.dwelling() || !q.type.joinable || then < 40) return;
             double near = Math.max(0, 1 - q.out / Math.max(24, heart(then) + 12));
             double want = (q.rank <= 0 ? 1.7 : 1.4) + (then >= 60 ? 1.9 : 1.1) * near + 0.25 * (wealth - 0.5) + 0.9 * (SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 3)) - 0.5) + (q.type == BuildingType.TENEMENT ? 1 : 0);
-            q.floors = (int) Math.max(1, Math.min(then >= 90 && wealth > 0.6 ? 5 : then >= 60 ? 4 : 3, Math.round(want)));
+            // five only on the square of a large town, four in its closed middle
+            int cap = then >= 80 && wealth > 0.5 && q.way != null && q.way.rank == -1 ? 5 : then >= 60 && q.out < heart(then) ? 4 : 3;
+            q.floors = (int) Math.max(q.type == BuildingType.TENEMENT ? 3 : 1, Math.min(Math.min(cap, most(q)), Math.round(want)));
+        }
+
+        /** Storeys that are built in a region: snow and timber, or mud brick, set limits. */
+        private int most(Plot q) {
+            return switch (p.palette.tradition()) {
+                case STEPPE, SAVANNA -> 3;
+                case BOREAL -> q.way != null && q.way.rank == -1 ? 4 : 3;
+                case WET_HILLS, HIGHLAND -> 4;
+                default -> 5;
+            };
         }
 
         SettlementPlan finish(int n) {
             l.smooth(24);
+            l.even();
             relay();
             Earthworks.run(l, pal, s.seed(), true, false);
+            l.cart = null;
+            for (Way w : ways) if (w.carts()) l.carts(w.r);
             l.emit();
             for (Plot q : plots) if (!q.gone && q.type == BuildingType.GATEHOUSE)
-                for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.o.under(q.wx(lx, lz), q.wz(lx, lz), q.gy + 3);
+                for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.o.under(q.wx(lx, lz), q.wz(lx, lz), q.gy + 4);
             p.gx0 = t.x0;
             p.gz0 = t.z0;
             p.gw = t.w;
@@ -251,7 +280,8 @@ public final class SettlementPlanner {
                     int j = i * (w.r.n - 1) / (k - 1);
                     x[i] = w.r.x[j];
                     z[i] = w.r.z[j];
-                    y[i] = w.r.y[j];
+                    int c = t.near((int) Math.floor(x[i]), (int) Math.floor(z[i]));
+                    y[i] = Layout.walk(l.kind[c]) && w.r.spanAt(j) == null ? l.lv[c] / 2.0 : w.r.y[j];
                 }
                 p.streets.add(new SettlementPlan.Street(w.rank, x, z, y, w.link == null ? 0 : w.link.key, w.age));
             }
@@ -268,20 +298,136 @@ public final class SettlementPlanner {
                     while (q.at(e + 1)) e++;
                     for (int c = a; c <= e; c++) age = Math.max(age, q.built[c - q.a0] - 1);
                     if (e - a >= 5) {
-                        int k = e - a + 1;
-                        double[] x = new double[k], z = new double[k], y = new double[k];
                         int[] row = rows(q, a, e);
-                        for (int c = 0; c < k; c++) {
-                            int w = row[c];
-                            x[c] = q.px(a + c, w) + 0.5;
-                            z[c] = q.pz(a + c, w) + 0.5;
-                            y[c] = l.lv[t.near(q.px(a + c, w), q.pz(a + c, w))] / 2.0;
+                        List<int[]> way = new ArrayList<>();
+                        for (int c = 0; c < row.length; c++) {
+                            // where the front springs back or forward the way turns a corner, on the side that is open, and does not cut across it
+                            int shift = c == 0 ? 0 : Math.abs(row[c] - row[c - 1]);
+                            if (shift > 0) {
+                                int here = across(q, a + c, row[c - 1], row[c]), before = across(q, a + c - 1, row[c - 1], row[c]);
+                                if (shift > 1 && Math.min(here, before) >= 60) {   // no way on: another one begins behind it
+                                    along(way, age);
+                                    way = new ArrayList<>();
+                                } else if (shift > 1 || here != before) way.add(here <= before ? new int[]{q.px(a + c, row[c - 1]), q.pz(a + c, row[c - 1])} : new int[]{q.px(a + c - 1, row[c]), q.pz(a + c - 1, row[c])});
+                            }
+                            way.add(new int[]{q.px(a + c, row[c]), q.pz(a + c, row[c])});
                         }
-                        p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
+                        along(way, age);
                     }
                     a = e;
                 }
             return p;
+        }
+
+        /**
+         * A way along a quay or a terrace, through the middle of its columns. Where the ramp of a bridge lies across it, it
+         * goes round before the ramp; where that is not possible, one way ends there and another begins behind.
+         */
+        private void along(List<int[]> way, int age) {
+            for (int c = 0; c + 1 < way.size(); c++) {
+                if (goes(way.get(c), way.get(c + 1))) continue;
+                int a = c, b = c + 1;
+                while (a > 0 && l.at(way.get(a)[0], way.get(a)[1]) == Layout.BRIDGE) a--;
+                while (b < way.size() - 1 && l.at(way.get(b)[0], way.get(b)[1]) == Layout.BRIDGE) b++;
+                List<int[]> round = round(way.get(a), way.get(b)), rest = way.subList(b, way.size());
+                if (round == null) {
+                    straight(way.subList(0, a + 1), age);
+                    along(new ArrayList<>(rest), age);
+                    return;
+                }
+                List<int[]> all = new ArrayList<>(way.subList(0, a));
+                all.addAll(round);
+                c = all.size() - 2;
+                all.addAll(rest.subList(1, rest.size()));
+                way = all;
+            }
+            straight(way, age);
+        }
+
+        /** Whether one walks from a column into the one beside it: no more than half a block up or down, and nothing in the way. */
+        private boolean goes(int[] a, int[] b) {
+            return Math.abs(tread(a[0], a[1]) - tread(b[0], b[1])) <= 1;
+        }
+
+        /** The level in half blocks on which one stands in a column; far away where nobody can. */
+        private int tread(int x, int z) {
+            if (!t.in(x, z)) return 1 << 20;
+            if (l.at(x, z) == Layout.NONE) return t.wy[t.i(x, z)] == Terrain.DRY ? 2 * t.ground(x, z) : 1 << 20;
+            return l.walkable(x, z) && !stands(x, z) ? l.lv[t.i(x, z)] : 1 << 20;
+        }
+
+        /** The shortest way on foot from one column to another round what lies between them, both included; null without one of 40 steps. */
+        private List<int[]> round(int[] a, int[] b) {
+            final int R = 26, W = 2 * R + 1;
+            int ox = (a[0] + b[0] >> 1) - R, oz = (a[1] + b[1] >> 1) - R, to = (b[1] - oz) * W + b[0] - ox;
+            if (Math.abs(a[0] - b[0]) >= 2 * R - 8 || Math.abs(a[1] - b[1]) >= 2 * R - 8) return null;
+            int[] from = new int[W * W], line = new int[W * W];
+            java.util.Arrays.fill(from, -1);
+            int n = 1, step = 0;
+            line[0] = (a[1] - oz) * W + a[0] - ox;
+            from[line[0]] = line[0];
+            for (int e = 0, end = 1; e < n && from[to] < 0; e++) {
+                if (e == end) {
+                    end = n;
+                    if (++step >= 40) return null;
+                }
+                int i = line[e], x = i % W, z = i / W, y = tread(ox + x, oz + z);
+                for (Direction d : Direction.Plane.HORIZONTAL) {
+                    int nx = x + d.getStepX(), nz = z + d.getStepZ(), j = nz * W + nx;
+                    if (nx < 0 || nz < 0 || nx >= W || nz >= W || from[j] >= 0 || Math.abs(tread(ox + nx, oz + nz) - y) > 1) continue;
+                    from[j] = i;
+                    line[n++] = j;
+                }
+            }
+            if (from[to] < 0) return null;
+            List<int[]> way = new ArrayList<>();
+            for (int i = to; ; i = from[i]) {
+                way.add(0, new int[]{ox + i % W, oz + i / W});
+                if (from[i] == i) return way;
+            }
+        }
+
+        private void straight(List<int[]> way, int age) {
+            int k = way.size();
+            if (k < 3) return;
+            double[] x = new double[k], z = new double[k], y = new double[k];
+            for (int c = 0; c < k; c++) {
+                int cx = way.get(c)[0], cz = way.get(c)[1];
+                x[c] = cx + 0.5;
+                z[c] = cz + 0.5;
+                y[c] = l.at(cx, cz) == Layout.NONE ? t.ground(cx, cz) : l.lv[t.near(cx, cz)] / 2.0;
+            }
+            p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
+        }
+
+        /** What is in the way of who crosses a quay or a terrace at {@code a} from one row to another: 60 and more where nobody gets through. */
+        private int across(Quay q, int a, int from, int to) {
+            int all = 0, y = Integer.MIN_VALUE;
+            for (int w = from, s = Integer.signum(to - from); ; w += s) {
+                int x = q.px(a, w), z = q.pz(a, w);
+                if (!t.in(x, z)) return 60;
+                boolean bare = l.at(x, z) == Layout.NONE && t.wy[t.i(x, z)] == Terrain.DRY, wall = !bare && stands(x, z);
+                int g = 2 * t.ground(x, z), h = bare ? g : l.lv[t.i(x, z)];
+                if (!bare && !l.walkable(x, z) || wall || y != Integer.MIN_VALUE && Math.abs(h - y) > 2) return 60;
+                all += (bare ? 2 : l.taken(x, z) || pier(x, z) ? 20 : 0) + (y != Integer.MIN_VALUE && Math.abs(h - y) == 2 ? 10 : 0);
+                y = h;
+                if (w == to) return Math.min(all, 59);
+            }
+        }
+
+        /** Whether something stands in a column of the paving that one does not step over. */
+        private boolean stands(int x, int z) {
+            net.minecraft.world.level.block.state.BlockState b = l.o.get(x, l.lv[t.i(x, z)] + 1 >> 1, z);
+            return b != null && b.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).max(Direction.Axis.Y) > 0.6;
+        }
+
+        /** Whether the parapet of a bridge or something on it stands in a column. */
+        private boolean pier(int x, int z) {
+            if (l.at(x, z) != Layout.BRIDGE) return false;
+            int c = t.i(x, z);
+            for (int d : new int[]{1, -1, t.w, -t.w}) if (c + d >= 0 && c + d < t.w * t.h && l.kind[c + d] == Layout.BRIDGE && l.lv[c + d] == l.lv[c] - 2) return true;
+            net.minecraft.world.level.block.state.BlockState b = l.o.get(x, l.lv[c] + 1 >> 1, z);
+            return b != null && !b.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).isEmpty();
         }
 
         /** The rows of a quay to walk in from {@code a} to {@code e}: beside what stands on it, near the middle, and one row to the side at a time. */
@@ -290,7 +436,7 @@ public final class SettlementPlanner {
             double[][] shut = new double[k][m];
             for (int i = 0; i < k; i++) for (int j = 0; j < m; j++) {
                 int w = q.mid(a + i) + j - m / 2, x = q.px(a + i, w), z = q.pz(a + i, w);
-                shut[i][j] = w >= q.frontAt(a + i) || !t.in(x, z) || !l.walkable(x, z) ? 60 : l.taken(x, z) ? 40 : 0;
+                shut[i][j] = w >= q.frontAt(a + i) || !t.in(x, z) || !l.walkable(x, z) ? 60 : l.taken(x, z) || pier(x, z) ? 40 : 0;
             }
             double[] c = new double[m];
             byte[][] from = new byte[k][m];
@@ -364,6 +510,15 @@ public final class SettlementPlanner {
 
         // ============================================================================================ no village here
 
+        /** The country road beyond the first houses is not the place's to shape or to put things on. */
+        private void leaveRoads() {
+            country(0.8, (x, z) -> {
+                if (!t.in(x, z) || l.at(x, z) != Layout.NONE) return;
+                l.take(x, z);
+                l.road.set(t.i(x, z));
+            });
+        }
+
         /** A site that holds no village: the roads meet at a signpost by an inn or chapel, or end at a lone farm. */
         void junction() {
             p.coreRadius = 60;
@@ -382,6 +537,7 @@ public final class SettlementPlanner {
             BuildingType[] lone = entries.size() == 1 ? new BuildingType[]{BuildingType.FARMHOUSE, BuildingType.BARN}
                     : busy ? new BuildingType[]{BuildingType.INN, BuildingType.WAYSIDE_CHAPEL}
                     : new BuildingType[]{rand() < 0.5 ? BuildingType.COTTAGE : BuildingType.WAYSIDE_CHAPEL};
+            country();
             for (BuildingType b : lone) lone(b);
             doors();
             signpost();

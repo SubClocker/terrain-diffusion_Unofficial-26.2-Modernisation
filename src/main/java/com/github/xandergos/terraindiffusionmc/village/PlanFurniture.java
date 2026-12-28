@@ -9,7 +9,15 @@ import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.RotatedPillarBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -339,24 +347,92 @@ abstract class PlanFurniture extends PlanSquares {
         if (b.shut > 0) p.notes.add(b.shut + " of " + b.walled + " parcels open only through the house");
         draw(1, 0);
         squareThings(count());
+        for (Quay q : quays) if (!q.land) wall(q);   // all of them first: where two meet, the wall of one clears the edge of the other
         for (int k = 0; k < quays.size(); k++) {
             // nothing is stacked up where a street comes out on the quay
-            for (Way w : ways) for (int e = 0; e < w.r.n; e += Math.max(1, w.r.n - 1)) for (int c = 0; c < 9; c++) l.take((int) Math.floor(w.r.x[e]) + c % 3 - 1, (int) Math.floor(w.r.z[e]) + c / 3 - 1);
+            for (Way w : ways) for (int e = 0; e < w.r.n; e += Math.max(1, w.r.n - 1)) {
+                double h = w.r.heading(e) + (e == 0 ? Math.PI : 0);
+                // its mouth and two steps on
+                for (int d = 0; d < 3; d++) for (int c = 0; c < 9; c++) l.take((int) Math.floor(w.r.x[e] + d * Math.cos(h)) + c % 3 - 1, (int) Math.floor(w.r.z[e] + d * Math.sin(h)) + c / 3 - 1);
+            }
             Quay q = quays.get(k);
-            wall(q);
+            if (q.land) {
+                if (q.length() > 0) terraces.wall(q);
+                continue;
+            }
             QuayLife.develop(this, q, count(), k);
             QuayLife life = new QuayLife(this, q, count(), k);
             life.run();
             p.waterfronts.add(new SettlementPlan.Waterfront(q.kind.name(), q.length(), q.stage, q.upkeep, life.reaches()));
         }
+        ends();
         street = new StreetLife(this, n);
         street.probe();
         street.run();
+        p.notes.add(street.drawn());
         yardThings();
         lamps();
-        if (tr != Tradition.NORTH_COAST) avenues(tr);
+        if (tr != Tradition.NORTH_COAST) {
+            avenues(tr);
+            street.roadside();
+        }
         signpost();
+        Apart.tree(this);
         if (KeptTree.living()) new PlanTrees(this).plant(n);
+        street.last();
+        StreetLight light = new StreetLight(this, street);
+        int dark = light.run();
+        if (dark > 0) p.notes.add(dark + " columns of streets stay dark:" + light.where);
+    }
+
+    /**
+     * Where the middle of a street passes over the end of a parapet, or over the pier with the lantern at the head of a
+     * bridge, that ends one column earlier, and the street goes on over its place.
+     */
+    private void ends() {
+        List<int[]> heads = new ArrayList<>(), walls = new ArrayList<>();
+        List<double[][]> lines = new ArrayList<>();
+        for (Way w : ways) lines.add(new double[][]{java.util.Arrays.copyOf(w.r.x, w.r.n), java.util.Arrays.copyOf(w.r.z, w.r.n)});
+        for (Crossings.Path c : crossings.paths) lines.add(new double[][]{c.x(), c.z()});
+        for (double[][] w : lines)
+            for (int e = 0; w[0].length > 1 && e <= 40 * (w[0].length - 1); e++) {   // (from one point of the line to the next it may cut a corner)
+                int i = Math.min(e / 40, w[0].length - 2);
+                double f = e / 40.0 - i;
+                int x = (int) Math.floor(w[0][i] + f * (w[0][i + 1] - w[0][i])), z = (int) Math.floor(w[1][i] + f * (w[1][i + 1] - w[1][i]));
+                if (!t.in(x, z)) continue;
+                byte k = l.at(x, z);
+                if (k != Layout.BRIDGE && k != Layout.QUAY && k != Layout.QUAY_EDGE) continue;
+                int c = t.i(x, z), lv = l.lv[c], in = -1;
+                // the face of a stone bridge is a course higher than the carriageway: what is laid beside it is laid here
+                // (a face has the open on its other side; where the deck goes on there, it is a step of the deck itself)
+                if (k == Layout.BRIDGE) for (int d : new int[]{1, -1, t.w, -t.w}) if (Math.min(c + d, c - d) >= 0 && Math.max(c + d, c - d) < t.w * t.h && l.kind[c + d] == Layout.BRIDGE && l.lv[c + d] == lv - 2 && l.kind[c - d] != Layout.BRIDGE) in = c + d;
+                boolean stands = in >= 0;
+                for (int y = lv + 1 >> 1; y <= (lv + 1 >> 1) + 2; y++) {
+                    BlockState b = l.o.get(x, y, z);
+                    if (b == null || b.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).isEmpty()) continue;
+                    l.o.set(x, y, z, Overlay.AIR);
+                    stands = true;
+                }
+                // under the parapet of a small bridge the stones stand half a block higher than the boards
+                if (in < 0 && stands && k == Layout.BRIDGE) for (int d : new int[]{1, -1, t.w, -t.w}) if (Math.min(c + d, c - d) >= 0 && Math.max(c + d, c - d) < t.w * t.h && l.kind[c + d] == Layout.BRIDGE && Math.abs(l.lv[c + d] - lv) < 2 && l.kind[c - d] != Layout.BRIDGE && bare(c + d)) in = c + d;
+                if (in >= 0) {
+                    int deck = l.lv[in] >> 1, nx = t.x0 + in % t.w, nz = t.z0 + in / t.w;
+                    for (int y = deck - 1; y < deck + 4; y++) {
+                        BlockState b = l.o.get(nx, y, nz);
+                        l.o.set(x, y, z, b != null ? b : Overlay.AIR);
+                    }
+                    l.lv[c] = l.lv[in];
+                }
+                List<int[]> of = k == Layout.BRIDGE ? heads : walls;
+                if (stands && of.stream().noneMatch(q -> Math.hypot(q[0] - x, q[1] - z) < 7)) of.add(new int[]{x, z});
+            }
+        if (!heads.isEmpty() || !walls.isEmpty()) p.notes.add("a street passes over the parapets of " + heads.size() + " bridge heads and of " + walls.size() + " quays and terraces");
+    }
+
+    /** Whether nothing stands on the paving or the boards of a column. */
+    private boolean bare(int c) {
+        BlockState b = l.o.get(t.x0 + c % t.w, l.lv[c] + 1 >> 1, t.z0 + c / t.w);
+        return b == null || b.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).isEmpty();
     }
 
     /** Takes out the humps and pits of half a block that are only a few stones wide where the levels of a square and its streets meet. */
@@ -423,6 +499,16 @@ abstract class PlanFurniture extends PlanSquares {
     /** How well off a house is and how well kept. */
     abstract void standing(Plot q);
 
+    /** Whether a column lies straight before a front door, within six blocks of it: no tree stands there. */
+    boolean faces(int x, int z) {
+        for (Plot q : plots) if (!q.gone) for (int[] d : doorsOf(q)) {
+            if (d[2] != BuildingCatalogue.DOOR_FRONT) continue;
+            int dx = x - q.wx(d[0], d[1]), dz = z - q.wz(d[0], d[1]), ahead = dx * q.facing.getStepX() + dz * q.facing.getStepZ();
+            if (ahead > -2 && ahead < 7 && Math.abs(dx * q.facing.getStepZ() - dz * q.facing.getStepX()) < 2) return true;
+        }
+        return false;
+    }
+
     /** Keeps the ways to doors free, those of houses still to come as well. */
     void doors() {
         for (List<Plot> ps : List.of(plots, later))
@@ -475,7 +561,7 @@ abstract class PlanFurniture extends PlanSquares {
         for (int f = 6; f < 12; f++)
             for (int k = 4; k < 7; k++) {
                 int a = x + out.getStepX() * (m + f) + out.getClockWise().getStepX() * k, b = z + out.getStepZ() * (m + f) + out.getClockWise().getStepZ() * k;
-                if (!l.free(a, b) || l.walkable(a, b) || Math.abs(t.ground(a, b) - gy) > 1) continue;
+                if (!l.free(a, b) || l.walkable(a, b) || Math.abs(t.ground(a, b) - gy) > 1 || l.trunk(a, b)) continue;
                 Things.nameBoard(l, a, b, t.ground(a, b), out, p.name, pal);
                 l.take(a, b);
                 return;
@@ -498,7 +584,7 @@ abstract class PlanFurniture extends PlanSquares {
             else if (dry && n >= 7 && w.level) Things.gateposts(l, x, z, y, in, half, p.name, pal);
             else for (int k = half + 1; k < half + 4; k++) {
                 int bx = x + in.getClockWise().getStepX() * k, bz = z + in.getClockWise().getStepZ() * k;
-                if (!l.free(bx, bz) || Math.abs(t.ground(bx, bz) - y) > 1) continue;
+                if (!l.free(bx, bz) || Math.abs(t.ground(bx, bz) - y) > 1 || l.trunk(bx, bz)) continue;
                 Things.nameBoard(l, bx, bz, t.ground(bx, bz), in.getOpposite(), p.name, pal);
                 break;
             }
@@ -546,6 +632,15 @@ abstract class PlanFurniture extends PlanSquares {
         return false;
     }
 
+    /** How many blocks between a trunk and a market stall stay free. */
+    static final int STALL = 3;
+
+    /** Whether a market stall stands too near for a tree in a column. */
+    boolean stall(int x, int z) {
+        for (Plot b : plots) if (b.type == BuildingType.MARKET_STALL && !b.gone && x >= b.minX - STALL && x < b.minX + b.sizeX() + STALL && z >= b.minZ - STALL && z < b.minZ + b.sizeZ() + STALL) return true;
+        return false;
+    }
+
     /** Whether a street column can carry something and still leave {@code clear} columns to pass. */
     boolean room(int x, int z, int clear) {
         if (!l.walkable(x, z) || l.taken(x, z) || over != null && over[t.i(x, z)] || (l.lv[t.i(x, z)] & 1) != 0 || l.stair[t.i(x, z)] != 0) return false;
@@ -576,6 +671,10 @@ abstract class PlanFurniture extends PlanSquares {
 
     void squareThings(int n) {
         over = new boolean[l.kind.length];
+        // the three blocks in the middle of a street that loaded wagons pass
+        for (Way w : ways) if (w.carts()) for (int i = 0; i < w.r.n; i++)
+            for (int z = (int) Math.floor(w.r.z[i]) - 2; z <= w.r.z[i] + 2; z++)
+                for (int x = (int) Math.floor(w.r.x[i]) - 2; x <= w.r.x[i] + 2; x++) if (t.in(x, z) && Math.hypot(x + 0.5 - w.r.x[i], z + 0.5 - w.r.z[i]) < 1.9) over[t.i(x, z)] = true;
         // where a street comes out on a quay, its last blocks
         for (Way w : ways) for (int i = 0; i < w.r.n; i++) if (l.at((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i])) == Layout.QUAY)
             for (int z = (int) Math.floor(w.r.z[i] - 1.5); z <= w.r.z[i] + 1.5; z++)
@@ -592,12 +691,13 @@ abstract class PlanFurniture extends PlanSquares {
 
     /** Steps along the wall down to the water, one column wide, with a landing at the bottom. */
     boolean steps(Quay q, int a) {
-        int y = q.yAt(a), f = q.frontAt(a), drop = y - q.lvAt(a) % 2 - (waterAt(q, a) - 1);
+        int y = q.yAt(a), f = q.frontAt(a), drop = y - waterAt(q, a);
         if (drop < 1 || drop > 3) return false;
         for (int e = -1; e <= drop + 1; e++) {
             int x = q.px(a + e, f), z = q.pz(a + e, f), ox = q.px(a + e, f + 1), oz = q.pz(a + e, f + 1);
             if (!q.at(a + e) || q.frontAt(a + e) != f || q.lvAt(a + e) != 2 * y || l.at(x, z) != Layout.QUAY_EDGE || l.taken(x, z)) return false;
             if (e >= 0 && (l.at(ox, oz) != Layout.NONE || !t.wet(ox, oz) && t.ground(ox, oz) >= y - 1)) return false;
+            if (e >= 0 && waterAt(q, a + e) != waterAt(q, a)) return false;   // where the river falls a block it would run over the foot of the steps
         }
         for (int e = 0; e <= drop + 1; e++) {
             int x = q.px(a + e, f), z = q.pz(a + e, f), top = y - 1 - Math.min(e, drop);
@@ -772,7 +872,7 @@ abstract class PlanFurniture extends PlanSquares {
         }
     }
 
-    /** In a narrow lane a lamp hangs on a wall or stands beyond the edge; only a street of five blocks and more has posts on it. */
+    /** In a narrow lane a lamp hangs on a wall or stands beyond the edge; only a street of five blocks and more has posts on it, and where loaded wagons pass they stand beside the paving as long as the ground there is free. */
     boolean lamp(Way w, int i, int side) {
         double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
         Direction to = Things.dir(Math.atan2(-nz, -nx));
@@ -781,13 +881,18 @@ abstract class PlanFurniture extends PlanSquares {
         if (street.onWall(w.r.x[i] + nx * w.r.halfAt(i), w.r.z[i] + nz * w.r.halfAt(i), narrow ? 5 : 3.5, w.r.x[i], w.r.z[i])) return true;
         if (narrow) for (double q = w.r.halfAt(i); q < w.r.halfAt(i) + 2; q += 0.5)
             if (onFence((int) Math.floor(w.r.x[i] + nx * q), (int) Math.floor(w.r.z[i] + nz * q))) return true;
+        if (w.carts()) for (double q = w.r.halfAt(i); q < w.r.halfAt(i) + 2; q += 0.5) {
+            int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
+            if (l.trunk(x, z) || !l.free(x, z) || l.taken(x, z) || Math.abs(t.ground(x, z) - mid) > 1) continue;
+            beside(x, z, to, true);
+            return true;
+        }
         for (double q = w.r.halfAt(i) - 0.5; q < w.r.halfAt(i) + 5; q += 0.5) {
             int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
+            if (l.trunk(x, z)) continue;
             if (l.free(x, z) && !l.taken(x, z)) {
                 if (Math.abs(t.ground(x, z) - mid) > 1) return false;
-                int y = t.ground(x, z);
-                Things.lamp(l, x, z, y, to, pal, l.clears(x + to.getStepX(), z + to.getStepZ(), y + 3) ? 0 : 1);
-                street.lit(x, t.ground(x, z) + 3, z);
+                beside(x, z, to, w.carts());
                 return true;
             }
             if (narrow) continue;
@@ -799,7 +904,7 @@ abstract class PlanFurniture extends PlanSquares {
                 if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < Math.min(o.r.halfAt(j), 2) + 0.3) amid = true;
             }
             if (amid) continue;
-            if (!l.walkable(x + to.getOpposite().getStepX(), z + to.getOpposite().getStepZ()) && room(x, z, 3)) {
+            if (!l.walkable(x + to.getOpposite().getStepX(), z + to.getOpposite().getStepZ()) && room(x, z, 3) && !lane(x, z)) {
                 Things.lamp(l, x, z, l.y(x, z), to, pal, 1);
                 street.lit(x, l.y(x, z) + 3, z);
                 return true;
@@ -808,21 +913,52 @@ abstract class PlanFurniture extends PlanSquares {
         return false;
     }
 
-    /** Where the yards come up to a narrow lane: a lantern on a post of the fence, or on the wall. */
-    private boolean onFence(int x, int z) {
-        byte k = l.at(x, z);
-        if (k != Layout.YARD && k != Layout.GARDEN || !l.taken(x, z)) return false;
-        int y = l.y(x, z), top = y;
+    /** Whether a column is the paving of a way too narrow for a post. */
+    boolean lane(int x, int z) {
+        if (l.at(x, z) != Layout.STREET) return false;
+        for (Way w : ways) if (w.owner == l.owner[t.i(x, z)] && w.r.halfAt(w.r.nearest(x + 0.5, z + 0.5)) < 2.4) return true;
+        return false;
+    }
+
+    /** A lamp post on the ground beside a way, with an arm where that hangs over no door and not over the paving of a way for wagons. */
+    private void beside(int x, int z, Direction to, boolean carts) {
+        int y = t.ground(x, z), ax = x + to.getStepX(), az = z + to.getStepZ();
+        Things.lamp(l, x, z, y, to, pal, l.clears(ax, az, y + 3) && !(carts && l.walkable(ax, az)) ? 0 : 1);
+        street.lit(x, y + 3, z);
+    }
+
+    /**
+     * How high a lantern would hang on the fence or the low wall in a column, or {@link Integer#MIN_VALUE} where it cannot:
+     * no fence there, a gate, or a wall too high. What merely stands about in a yard, a barrel or a stack of hay, carries none.
+     */
+    int fenceTop(int x, int z) {
+        if (l.at(x, z) != Layout.WALL || !l.taken(x, z)) return Integer.MIN_VALUE;
+        // as seen from the way beside it, where there is one
+        int y = Integer.MIN_VALUE;
+        for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + d.getStepX(), z + d.getStepZ())) y = Math.max(y, l.y(x + d.getStepX(), z + d.getStepZ()));
+        if (y == Integer.MIN_VALUE) y = t.ground(x, z);
+        int top = y;
         while (top < y + 4 && l.o.get(x, top, z) != null && !l.o.get(x, top, z).isAir()) top++;
-        if (top == y || top > y + 2) return false;
+        if (top == y || top > y + 2) return Integer.MIN_VALUE;
+        Block of = l.o.get(x, top - 1, z).getBlock();
+        return of instanceof FenceGateBlock || of instanceof DoorBlock || of instanceof StairBlock ? Integer.MIN_VALUE : y + 2;
+    }
+
+    /** Where the yards come up to a narrow lane: a lantern on a post of the fence, or on the wall. */
+    boolean onFence(int x, int z) {
+        int at = fenceTop(x, z);
+        if (at == Integer.MIN_VALUE) return false;
+        int top = at;
+        while (l.o.get(x, top - 1, z) == null || l.o.get(x, top - 1, z).isAir()) top--;
+        // by class, not by tag: the tags are there only once a world is loaded
         BlockState s = l.o.get(x, top - 1, z);
-        if (s.is(net.minecraft.tags.BlockTags.FENCE_GATES) || s.is(net.minecraft.tags.BlockTags.DOORS) || s.is(net.minecraft.tags.BlockTags.STAIRS)) return false;
-        boolean wall = s.is(net.minecraft.tags.BlockTags.WALLS) || s.is(net.minecraft.tags.BlockTags.SLABS) || s.isSolidRender();
-        if (s.is(net.minecraft.tags.BlockTags.SLABS)) top--;
-        if (!wall) for (int q = y; q < top; q++) l.o.set(x, q, z, pal.fence());
-        for (; top < y + 2; top++) l.o.set(x, top, z, wall ? pal.dressedWall() : pal.fence());
-        l.o.set(x, top, z, Things.s(Blocks.LANTERN));
-        street.lit(x, top, z);
+        Block of = s.getBlock();
+        boolean wood = of instanceof FenceBlock || of instanceof RotatedPillarBlock || !(of instanceof SlabBlock || of instanceof WallBlock || s.isSolidRender());
+        if (of instanceof SlabBlock) top--;
+        if (wood && !(of instanceof RotatedPillarBlock)) for (int q = top - 1; q >= at - 2 && !l.o.get(x, q, z).isSolidRender(); q--) l.o.set(x, q, z, pal.fence());
+        for (; top < at; top++) l.o.set(x, top, z, wood ? pal.fence() : pal.dressedWall());
+        l.o.set(x, at, z, Things.s(Blocks.LANTERN));
+        street.lit(x, at, z);
         return true;
     }
 
@@ -839,10 +975,20 @@ abstract class PlanFurniture extends PlanSquares {
                     int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * sd * (w.r.p.half + 2)), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * sd * (w.r.p.half + 2));
                     // elsewhere only now and then, where the houses leave room
                     if (!rows && SettlementIndex.unit(SettlementIndex.mix(s.seed() ^ 0x77E1L, x, z)) > 0.5) continue;
-                    if (l.free(x, z) && !l.taken(x, z) && street.alone(x, z, k)) Things.tree(l, x, z, t.ground(x, z), k, Things.ageOf(0, SettlementIndex.mix(s.seed(), x, z)), Things.Use.STREET, SettlementIndex.mix(s.seed(), x, z));
+                    if (l.free(x, z) && !l.taken(x, z) && l.alone(x, z) && street.alone(x, z, k)) Things.tree(l, x, z, t.ground(x, z), k, Things.ageOf(0, SettlementIndex.mix(s.seed(), x, z)), Things.Use.STREET, SettlementIndex.mix(s.seed(), x, z));
                 }
             }
         }
+    }
+
+    /** Whether a thing in this column would stand in the way of a wagon that drives through on one of the main streets. */
+    private boolean inTheWay(int x, int z) {
+        for (Way w : ways) {
+            if (w.rank != 0) continue;
+            int j = w.r.nearest(x + 0.5, z + 0.5);
+            if (Math.hypot(w.r.x[j] - x - 0.5, w.r.z[j] - z - 0.5) < 3.5) return true;
+        }
+        return false;
     }
 
     /** Where the roads part: names, distances and arrows. */
@@ -850,15 +996,19 @@ abstract class PlanFurniture extends PlanSquares {
         if (entries.isEmpty()) return;
         double cx = midX(), cz = midZ();
         List<Things.Way> all = new ArrayList<>();
-        for (Entry e : entries) all.add(new Things.Way(SettlementNames.of(e.link().other(s)), e.link().length() + Math.hypot(e.x() - cx, e.z() - cz) + e.link().other(s).coreRadius() + RoadNetwork.JOINT, Math.atan2(e.z() - cz, e.x() - cx)));
+        for (Entry e : entries) {
+            boolean toA = s.id() != e.link().a.id();
+            Things.Way w = RoadWorks.to(e.link(), toA, toA ? e.link().length() : 0, Math.atan2(e.z() - cz, e.x() - cx));
+            all.add(new Things.Way(w.name(), w.blocks() + Math.hypot(e.x() - cx, e.z() - cz), w.about(), w.angle()));
+        }
         int mid = l.y((int) Math.floor(cx), (int) Math.floor(cz));
-        for (int r = 2; r < 24; r++)
+        for (int r = 2; r < 32; r++)
             for (int a = 0; a < 16; a++) {
                 double g = a * Math.PI / 8 + 0.2;
                 int x = (int) Math.floor(cx + Math.cos(g) * r), z = (int) Math.floor(cz + Math.sin(g) * r), y = l.y(x, z);
                 Direction f = null;   // the boards face the way
                 for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + d.getStepX(), z + d.getStepZ())) f = d;
-                if (f == null || Math.abs(y - mid) > 3 || !(l.free(x, z) && !l.taken(x, z) || room(x, z, 4))) continue;
+                if (f == null || Math.abs(y - mid) > 3 || !(l.free(x, z) && !l.taken(x, z) || room(x, z, 4)) || l.trunk(x, z) || inTheWay(x, z)) continue;
                 Things.signpost(l, x, z, y, f, all, pal);
                 return;
             }

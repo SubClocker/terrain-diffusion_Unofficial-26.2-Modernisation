@@ -28,6 +28,7 @@
   },
   "mixins": [
     "terrain-diffusion-mc.mixins.json",
+    "terrain-diffusion-mc.sections.mixins.json",
     {
       "config": "terrain-diffusion-mc.client.mixins.json",
       "environment": "client"
@@ -41,6 +42,10 @@
       "environment": "client"
     },
     {
+      "config": "terrain-diffusion-mc.indigo.mixins.json",
+      "environment": "client"
+    },
+    {
       "config": "terrain-diffusion-mc.journeymap.mixins.json",
       "environment": "client"
     },
@@ -51,7 +56,8 @@
     {
       "config": "terrain-diffusion-mc.dh.mixins.json",
       "environment": "client"
-    }
+    },
+    "terrain-diffusion-mc.saving.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=${loader_version}",

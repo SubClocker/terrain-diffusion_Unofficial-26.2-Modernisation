@@ -55,6 +55,7 @@ public final class ClientOptions {
         choice("calendar_position", ClientSettings.CalendarPosition.TOP_LEFT, CALENDAR, ClientSettings::calendarPosition, ClientSettings::setCalendarPosition);
 
         flag("wind_sounds", true, SOUNDS, ClientSettings::windSounds, ClientSettings::setWindSounds);
+        percent("nature_volume", 100, 0, 200, 5, SOUNDS, ClientSettings::natureVolume, ClientSettings::setNatureVolume);
         percent("wind_volume", 100, 0, 200, 5, SOUNDS, ClientSettings::windVolume, ClientSettings::setWindVolume);
         flag("gust_swells", true, SOUNDS, ClientSettings::gustSwells, ClientSettings::setGustSwells);
         percent("foliage_volume", 100, 0, 200, 5, SOUNDS, ClientSettings::foliageVolume, ClientSettings::setFoliageVolume);
@@ -83,7 +84,7 @@ public final class ClientOptions {
         flag("wave_foam", true, CLOUDS, ClientSettings::waveFoam, ClientSettings::setWaveFoam).in("waves");
         choice("surf", ClientSettings.Surf.MEDIUM, CLOUDS, ClientSettings::surf, ClientSettings::setSurf).in("waves");
         flag("waves_player_scale", true, CLOUDS, ClientSettings::wavesPlayerScale, ClientSettings::setWavesPlayerScale).in("waves");
-        flag("river_wakes", true, CLOUDS, ClientSettings::riverWakes, ClientSettings::setRiverWakes).in("waves");
+        choice("river_wakes", ClientSettings.RiverWakes.NEAR, CLOUDS, ClientSettings::riverWakes, ClientSettings::setRiverWakes).alias("off", "false").in("waves");
         if (ClientSettings.WORLD_CURVE_OFFERED) {
             choice("world_curve", ClientSettings.WorldCurve.OFF, CLOUDS, ClientSettings::worldCurve, ClientSettings::setWorldCurve).in("horizon");
         }
@@ -104,6 +105,7 @@ public final class ClientOptions {
         percent("short_grass_height", 100, 40, 200, 10, FOLIAGE, ClientSettings::shortGrassHeight, ClientSettings::setShortGrassHeight).in("short_grass");
         flag("shaggy_leaves", true, FOLIAGE, ClientSettings::shaggyLeaves, ClientSettings::setShaggyLeaves).in("shaggy_leaves");
         percent("shaggy_leaves_density", 100, 25, 200, 25, FOLIAGE, ClientSettings::shaggyLeavesDensity, ClientSettings::setShaggyLeavesDensity).in("shaggy_leaves");
+        flag("roof_snow", true, FOLIAGE, ClientSettings::roofSnow, ClientSettings::setRoofSnow).in("roof_snow");
         whole("foliage_detail_distance", 8, 2, 32, 1, " chunks", FOLIAGE, ClientSettings::foliageDetailDistance, ClientSettings::setFoliageDetailDistance).in("foliage_distance");
 
         choice("smooth_terrain", SmoothTerrain.Mode.OFF, FOLIAGE, ClientSettings::smoothTerrain, ClientSettings::setSmoothTerrain).in("smooth_terrain").mark(ConfigOption.Mark.EXPERIMENTAL);

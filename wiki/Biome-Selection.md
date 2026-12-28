@@ -51,7 +51,7 @@ The classifier works out a few more values from these. This page uses the follow
 | Test | Condition |
 |---|---|
 | **Tropical** | T ≥ 19 °C and Tc ≥ 14 °C |
-| **Mediterranean** (dry summers) | T 11-21 °C, Tc > 1 °C, σ 2-7.5 °C, P between 250 and 1100 mm; CV ≥ 55 % in endless worlds; on planets CV ≥ 45 % between 28° and 47° latitude, where the westerlies bring the rain in winter |
+| **Mediterranean** (dry summers) | T 11-21 °C, Tc > 1 °C, σ 2-7.5 °C, P between 250 and 1100 mm; CV ≥ 55 % in endless worlds; on planets CV ≥ 45 % between 28° and 47° latitude and more than 45 % of the rain in the five winter months (evenly spread it would be 41 %), by the [rain season](Weather-and-Climate#seasons) the weather uses. At 901 weather stations the rule without the winter rain picks 43, half of them with a dry-summer climate (Köppen Cs); with it 22, of which 86 %. It finds a third of the real Cs stations; most of the others are wetter or cooler than the limits |
 | **Montane** | elevation above 1400 m, or above 800 m with local relief over 160 m |
 | **Coastal air** | sea spray and fog reach the place: within about 250 m of a quiet shore and 950 m of an open one, along a line that wanders with the noise |
 | **Continental** | σ > 7 °C (hot summers, cold winters) |
@@ -97,7 +97,8 @@ Each point goes through these steps in order. The first one that applies decides
 |---|---|---|
 | 1. Sea | elevation below sea level | the seas, coral reef, pack ice, ice shelf |
 | 2. Perennial ice | Tw below −0.5 °C | Ice Sheet, Alpine Glacier, Nunataks |
-| 3. Coast | cliffs, tidal flats, beaches and dunes at the shore | beaches, dunes, sea cliffs, salt marsh, mangrove forest |
+| 3a. Deltas | ground a river itself has built (bars, islands, the plain between the arms) | marshes, fens, swamp forests, mudflats; clay pans and salt in the desert |
+| 3b. Coast | cliffs, tidal flats, beaches and dunes at the shore | beaches, dunes, sea cliffs, salt marsh, mangrove forest |
 | 4. Azonal landforms | volcanic, arid, rock and wetland landforms | the 10 azonal biomes and the wetlands |
 | 5. Tree line | Tw below 10 °C | tundras, alpine biomes, polar desert, puna |
 | 6. Timberline belt | Tw 10-12.5 °C; in the lowlands also T < 3 °C | forest-tundra, subalpine belt, cold steppe |
@@ -147,6 +148,51 @@ The coast biomes are as wide as the coast that makes them. Behind them the fores
 - **Beach width**: (40 + 90·E) m, narrower in pockets, at least 18 m. An open coast gets 80-130 m, a bay 20-40 m. Shores with E < 0.1 have no beach at all.
 - **Dune belt**: 40 to 120 m wide where E > 0.2-0.5, up to about three times that along some reaches (noise), none on sheltered, granite or cold coasts.
 - Frozen coasts (T below −6 °C) get no beach and take the land biome behind them.
+
+### Deltas
+
+*For preview 39.* The bars, islands and plain of a delta are kept wet by the river's floods, not by the rain. So the rule for the depth of the water table (below), under which a river drains the ground beside it, does not count there. What grows follows the height above the arm, the age of the ground and the reach of the sea's salt (`BiomeClassifier.delta`):
+
+| Ground | Climate | Biome |
+|---|---|---|
+| Youngest bars, low | any | Tidal Mudflats (bare) |
+| Salt water | coldest month above about 18 °C | Mangrove Forest; Nipa Palm Swamp where the water is only brackish and more than 1500 mm fall |
+| Salt water | cooler | Salt Marsh, in the desert Salt Flats on the higher ground |
+| Low, under 0.5 m above the arm | T 2-19 °C | Reed Bed along the arms, Freshwater Marsh behind; Fen in the basins between the arms at T 2-11 °C and P > 1.1 E; Peat Bog only on old ground more than 600 m from an arm under a cool sky with P > 2 E |
+| Low and middle | T < 2 °C | Wet Meadow and Tussock Sedge Meadow, on old plains with alder and willow |
+| Rims, over 0.9 m | T < 15 °C | Alder Carr, on the highest in the north Boreal Forest |
+| Rims and old ground | T ≥ 15 °C, P > 1100 mm | Bottomland Hardwood Forest, Deepwater Swamp |
+| Tropics | rain all year, or over 1500 mm | Deepwater Swamp, with Freshwater Marsh in the lowest |
+| Tropics | long dry season | Freshwater Marsh, Flooded Savanna, trees along the arms |
+| Dry country (A < 0.65) | | reeds and a gallery of trees along the arms; behind them steppe or grassland, and in the desert bare clay |
+| North of the trees | | Wet Sedge Tundra, Shrub Tundra on the rims |
+
+The height counts from the level the plain's own water stands at: that of the arms beside them and, between them, a smooth surface falling from the head of the delta to the sea. High ground further than about 400 m from every arm is no levee but the crest of an old beach: a ridge of sand. Rain drains from it to the hollows on either side (between two of them 230 m apart 1500 mm of surplus raise the water in the sand by 0.2 m), so no mire or swamp grows there. It carries what its climate often grows on dry sand elsewhere: kerangas in the rainy tropics, longleaf pine, oak savanna, heath or pine further from the equator, shrub tundra beyond the trees; dune grass on the youngest. The wet hollows between the crests follow the table (in the Danube delta oak and ash stand on the old beach ridges, marsh between them). That crests are dry and hollows wet, and the trees of the Danube delta, are general knowledge here; no source was opened for it.
+
+An arm that silted up keeps its own ground for long: marsh in its bed, ragged and in pieces away from the lake that is left of it, and trees closing in from the sides, Deepwater Swamp where T ≥ 15 °C and P > 1100 mm, Alder Carr (willow and alder) in cooler forest country. In dry country and north of the trees the table holds there too.
+
+Sand that the waves built at the outer edge stays with the coast's rule. Outside deltas nothing changes.
+
+The rule was set against 35 real deltas (ESA WorldCover 2021 in boxes drawn by hand, climate from ERA5, water, fields and towns left out). The game's column is the rule on **one made-up plain** 15 km long, with arms every 1.7 km, under each delta's climate; the real shapes differ in age, salt and height, so only the order of size can agree. Share of the land in %, woods and scrub / marsh / grass / bare / mangrove:
+
+| Delta | Climate | Real | Rule |
+|---|---|---|---|
+| Lena | −13 °C, 280 mm | 0 / 74 / 26 / 1 / 0 | 10 / 86 / 0 / 4 / 0 |
+| Kolyma | −10 °C, 280 mm | 7 / 88 / 4 / 0 / 0 | 34 / 62 / 0 / 4 / 0 |
+| Mackenzie | −8 °C, 320 mm | 29 / 23 / 47 / 0 / 0 | 34 / 62 / 0 / 4 / 0 |
+| Peace-Athabasca | 0 °C, 440 mm | 72 / 21 / 6 / 0 / 0 | 41 / 54 / 0 / 6 / 0 |
+| Northern Dvina | 2 °C, 700 mm | 55 / 42 / 3 / 0 / 0 | 35 / 60 / 0 / 4 / 0 |
+| Danube | 13 °C, 480 mm | 7 / 85 / 8 / 0 / 0 | 14 / 82 / 0 / 4 / 0 |
+| Volga | 11 °C, 250 mm | 2 / 79 / 18 / 0 / 0 | 14 / 76 / 2 / 8 / 0 |
+| Ili | 9 °C, 170 mm | 10 / 27 / 41 / 22 / 0 | 9 / 42 / 33 / 17 / 0 |
+| Atchafalaya | 21 °C, 1400 mm | 44 / 54 / 2 / 0 / 0 | 36 / 59 / 0 / 5 / 0 |
+| Colorado | 25 °C, 70 mm | 5 / 15 / 0 / 80 / 0 | 8 / 9 / 17 / 66 / 0 |
+| Senegal | 27 °C, 150 mm | 2 / 20 / 70 / 8 / 0 | 12 / 10 / 33 / 42 / 2 |
+| Orinoco | 26 °C, 1700 mm | 69 / 23 / 5 / 0 / 3 | 73 / 21 / 0 / 4 / 3 |
+| Niger | 26 °C, 3300 mm | 65 / 0 / 7 / 0 / 27 | 71 / 22 / 0 / 4 / 4 |
+| Okavango | 23 °C, 640 mm | 23 / 65 / 12 / 0 / 0 | 11 / 77 / 6 / 4 / 2 |
+
+Real mangrove deltas have salt far inland where the tide is strong; the made-up plain's ends after 4 km. The Mississippi's outermost arms are 92 % marsh although the climate would let swamp forest grow: the ground there is too young, which only the age in the real shapes can tell.
 
 ### Step 4: azonal landforms and wetlands
 
@@ -468,7 +514,29 @@ What the numbers hide:
 
 Published totals are 6-8 % for wetlands and about 3 % for peatlands (Lehner and Döll 2004, *J. Hydrol.* 296; Xu et al. 2018, *Catena* 160).
 
+**What preview 39 changed.** With the [streams of the sea](Weather-and-Climate#warm-and-cold-streams-of-the-sea) the shores at 28-50° became warmer and drier, and the biomes followed. Share of the land in % on two planets (Earth-like, scale 8), counted on the coarse map with one biome per 2048 blocks; narrow biomes such as river marshes hardly show there, so these mires must not be compared with the table above, which was counted at 30 m:
+
+| | 1669759442707265981: 38 → 39 | 3997601788640906987: 38 → 39 |
+|---|---|---|
+| **All mires together** | **1.76 → 1.47** | **2.20 → 1.88** |
+| Mires, land 40-50° | 1.50 → 0.78 | 2.07 → 1.43 |
+| Mires, land 50-58° | 9.94 → 8.39 | 11.19 → 9.76 |
+| Mires, land 58-66° | 8.89 → 7.74 | 12.66 → 11.29 |
+| Boreal Forest | 7.73 → 7.49 | 6.70 → 6.59 |
+| Hemiboreal Forest | 3.97 → 3.15 | 4.66 → 3.14 |
+| Temperate Deciduous Forest | 3.28 → 2.89 | 3.29 → 3.27 |
+| Steppes (all) | 4.83 → 5.98 | 4.58 → 5.27 |
+| Mediterranean shrublands and mallee | 1.31 → 2.09 | 1.75 → 2.33 |
+| Mediterranean Woodland | 1.35 → 0.86 | 0.90 → 0.73 |
+| Tundras (all) | 9.10 → 8.82 | 8.23 → 7.56 |
+| Deserts (all) | 3.60 → 3.69 | 3.91 → 4.12 |
+| Ice sheet and polar desert | 11.73 → 11.73 | 11.82 → 11.81 |
+
+The biome changes on 15 % of the land of each planet, nowhere equatorward of 28°, and on 5 % of the sea.
+
 **Shores** were checked on 20 real coasts at 30 m against WorldCover, with an assumed amplitude of 0.7 m for the mean tide. Beaches come out 30-90 m wide (median per coast) and 60-130 m at their widest tenth. On an open sandy coast of the Gulf of Aden they line 98 % of the shore, where the real cover is 98 % bare sand; on a lagoon coast of the Gulf of Mexico there is no beach, and mangroves cover 71 % of the ground within 120 m of the sea, where the real cover is 80 % wetland; in the fjords of southern Chile there is neither beach nor cliff, and forest reaches the water as it does there. Steep forested sounds (British Columbia) still differ from Earth's: the rules call a third of them cliffs. On real ground without its rivers the mud coasts (the Guianas, the Yukon delta) come out sandy; in the game the rule for the mud of large rivers covers them.
+
+**Black sand**: the beach biome and the ground of the shore ask the same share of volcanic rock, so a volcanic coast has one sand. Counted on 22 finished tiles of an endless world (1 km square each, on made-up ground): on the 12 tiles of volcanic coast 9,434 columns of pale sand lay within 8 blocks of black sand before and none do now; on the 10 tiles without volcanic rock not one column changed.
 
 **Salt marsh and mangroves** were checked on 205 random pieces of the world's coast between 56° S and 62° N, each 7.7 km wide at 30 m, with the same tide of 0.7 m everywhere. Areas are scaled up to all coasts, in 1000 km² (90 % range of the sample in brackets):
 

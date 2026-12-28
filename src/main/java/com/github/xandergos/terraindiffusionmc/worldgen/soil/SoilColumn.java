@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen.soil;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -22,8 +23,6 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class SoilColumn {
     // ---- inputs ----
     final int x, z;
-    /** Identity of the surface pass (the chunk's rule context) this column belongs to. */
-    Object pass;
     /** Block y of the column's top block, set by the first top-layer call of the pass. */
     int topY = Integer.MIN_VALUE;
     /** True once a biome layer that is not generic soil was seen: the biome keeps its own ground here. */
@@ -376,7 +375,7 @@ public final class SoilColumn {
     }
 
     private float bedNoise(int salt) {
-        return 2f * smoothValue(x / 40f, z / 40f, salt) - 1f;
+        return 2f * smoothValue(ExactPlaces.of(x / 40.0), ExactPlaces.of(z / 40.0), salt) - 1f;
     }
 
     private boolean pocket(int y, float share) {
@@ -406,9 +405,9 @@ public final class SoilColumn {
         return u(Math.floorDiv(a, size), 0, Math.floorDiv(c, size), salt);
     }
 
-    private float smoothValue(float fx, float fz, int salt) {
+    private float smoothValue(double fx, double fz, int salt) {
         int ix = (int) Math.floor(fx), iz = (int) Math.floor(fz);
-        float tx = fx - ix, tz = fz - iz;
+        float tx = (float) (fx - ix), tz = (float) (fz - iz);
         tx = tx * tx * (3 - 2 * tx);
         tz = tz * tz * (3 - 2 * tz);
         float a = u(ix, 0, iz, salt), b = u(ix + 1, 0, iz, salt), c = u(ix, 0, iz + 1, salt), d = u(ix + 1, 0, iz + 1, salt);
@@ -440,11 +439,16 @@ public final class SoilColumn {
     /**
      * The soil order and profile at (x, z) for a biome entry, built outside the surface rules (for
      * farming, maps and other features, e.g. landslide scars exposing the lower horizons through
-     * {@link #blockAt}). Not cached.
+     * {@link #blockAt}). Not cached. It waits for terrain that is not at hand: the server's thread asks {@link #known} first.
      */
     public static SoilColumn at(int x, int z, SoilCatalogue.Entry e) {
         SoilColumn c = new SoilColumn(x, z);
         c.build(e, SoilLattice.values(x, z));
         return c;
+    }
+
+    /** Whether {@link #at} answers at (x, z) without waiting; if not, the terrain it needs is made in the background. */
+    public static boolean known(int x, int z) {
+        return com.github.xandergos.terraindiffusionmc.world.Loaded.terrain((x & ~15) + 8, (z & ~15) + 8, 8 + SoilLattice.reach());
     }
 }

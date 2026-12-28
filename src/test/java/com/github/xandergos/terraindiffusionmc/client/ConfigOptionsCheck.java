@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Self-checking test (run its main from the project's folder, with the classes of main and client): every option of the
+ * Self-checking test (part of Gradle's {@code check}; it runs from the project's folder): every option of the
  * mod is described, has its place on a page of the settings screen and its texts, and the options files keep what a
  * player has written into them. With the argument {@code wiki} it writes the wiki's page of all settings from the same
  * descriptions instead; the check fails when that page is out of date.
@@ -96,9 +96,13 @@ public final class ConfigOptionsCheck {
         serverFile(dir.resolve(FILE));
         clientFile(dir.resolve("terrain-diffusion-mc-client.properties"));
         lines();
-        ok(Files.exists(WIKI) && Files.readString(WIKI).equals(wiki()), WIKI + " is out of date: run this check with the argument wiki");
+        ok(Files.exists(WIKI) && Files.readString(WIKI).replace("\r\n", "\n").equals(wiki()), WIKI + " is out of date: write it anew with gradlew configOptionsCheck --args=wiki");
         int n = ServerOptions.all().size(), c = ClientOptions.all().size(), w = WorldOptions.all().size();
         System.out.println(n + " options of the server's file, " + c + " of the player's, " + w + " of a world; " + good + " checks right, " + bad + " wrong" + (bad == 0 ? ": PASS" : ""));
+        try (Stream<Path> made = Files.walk(dir)) {
+            for (Path p : made.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(p);
+        }
+        Files.deleteIfExists(quiet);
         System.exit(bad == 0 ? 0 : 1);
     }
 

@@ -56,7 +56,7 @@ final class ContinentalIsostasy {
      * out of the erosion run at Earth's height (17 shields and platforms, 19.5 million km2, in the elevation data:
      * mean 421 m, median 329 m).
      */
-    static double E_REF = 420;
+    static final double E_REF = 420;
     /** Elevation (m) the shore of a passive margin stands at (the top of its coastal plain). */
     static final double E_SHORE = 25;
     /** Width (km) over which a passive margin's stretching fades inland. */
@@ -132,7 +132,6 @@ final class ContinentalIsostasy {
 
     ContinentalIsostasy(PlanetTectonics t) {
         this.t = t;
-        E_REF = Double.parseDouble(System.getProperty("td.planet.freeboard", "420"));
         float[] e0 = t.e0ref;
         boolean[] landC = new boolean[N];
         for (int k = 0; k < N; k++) landC[k] = e0[k] > 0;

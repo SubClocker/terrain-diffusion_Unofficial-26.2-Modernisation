@@ -59,6 +59,7 @@ final class ExplorerApi {
         server.createContext("/api/rivers/spot", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverSpot)));
         server.createContext("/api/rivers/named", ExplorerServer.guard(ExplorerApi::handleRiverNamed));
         server.createContext("/api/rivers/map", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverMap)));
+        server.createContext("/api/rivers/ground", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverGround)));
         server.createContext("/api/settlements/area", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementArea)));
         server.createContext("/api/settlements/search", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementSearch)));
         server.createContext("/api/settlements/card", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementCard)));
@@ -349,10 +350,35 @@ final class ExplorerApi {
         }
         byte[] body = ExplorerRivers.blocks((int) a0, (int) b0, (int) a1, (int) b1, since >= 0 ? (int) since : 0,
                 min >= 0 ? (float) min : 0f, "1".equals(q.get("want")), Double.isFinite(num(q, "w")) ? (float) num(q, "w") : 0f);
+        sendBytes(ex, body);
+    }
+
+    private static void sendBytes(HttpExchange ex, byte[] body) throws IOException {
         ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
         ex.getResponseHeaders().set("Cache-Control", "no-store");
         ex.sendResponseHeaders(200, body.length);
         try (java.io.OutputStream os = ex.getResponseBody()) { os.write(body); }
+    }
+
+    /** GET /api/rivers/ground?of=a:b:rev;a:b:rev&stamp: the rivers of the land that is made, see {@link ExplorerCourses#answer}. */
+    private static void handleRiverGround(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        Map<String, String> q = query(ex);
+        List<int[]> of = new ArrayList<>();
+        int stamp = 0;
+        try {
+            stamp = Integer.parseInt(q.getOrDefault("stamp", "0"));
+            for (String s : q.getOrDefault("of", "").split(";")) {
+                String[] p = s.split(":");
+                int[] v = {Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2])};
+                if (p.length != 3 || Math.abs((long) v[0]) > 100_000 || Math.abs((long) v[1]) > 100_000 || of.size() >= ExplorerCourses.MOST_ASKED) throw new IllegalArgumentException();
+                of.add(v);
+            }
+        } catch (RuntimeException e) {
+            ExplorerServer.sendError(ex, 400, "Missing or bad areas.");
+            return;
+        }
+        sendBytes(ex, ExplorerRivers.ground(of, stamp));
     }
 
     // =========================================================================
@@ -389,7 +415,7 @@ final class ExplorerApi {
     }
 
     /**
-     * GET /api/settlements/search?x&z&km&min&q&sort=near|big&page: settlements round a place by size and name. While {@code done}
+     * GET /api/settlements/search?x&z&km&min&q&what=light|monastery|castle&sort=near|big&page: settlements round a place by size and name, or with {@code what} lights, monasteries or castles. While {@code done}
      * is less than {@code total}, the same request goes on where this one stopped ({@link ExplorerSettlements#search}). Without {@code page} it looks
      * through the land already surveyed only.
      */
@@ -402,7 +428,8 @@ final class ExplorerApi {
             return;
         }
         double blocks = Math.min(km, MAX_SEARCH_KM) * 1000 / ExplorerRaster.M_PER_NATIVE * com.github.xandergos.terraindiffusionmc.world.WorldScaleManager.getCurrentScale();
-        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.search(x, z, blocks, min >= 0 ? (int) min : 0, q.get("q"), "big".equals(q.get("sort")), 60, SEARCH_MS, who(q, "search"), ExplorerServer.eyes(ex)));
+        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.search(x, z, blocks, min >= 0 ? (int) min : 0, q.get("q"),
+                "light".equals(q.get("what")) ? ExplorerSettlements.What.LIGHT : "monastery".equals(q.get("what")) ? ExplorerSettlements.What.MONASTERY : "castle".equals(q.get("what")) ? ExplorerSettlements.What.CASTLE : null, "big".equals(q.get("sort")), 60, SEARCH_MS, who(q, "search"), ExplorerServer.eyes(ex)));
     }
 
     /** GET /api/settlements/card?x&z: all that is known of the settlement whose listed centre ({@code at}) is block (x, z). */
@@ -419,10 +446,24 @@ final class ExplorerApi {
         else ExplorerServer.sendJson(ex, 200, c);
     }
 
-    /** GET /api/settlements/plan?x&z: the map of the settlement whose listed centre is block (x, z), as far as there is one ({@link ExplorerSettlements#plan}). */
+    /**
+     * GET /api/settlements/plan?x&z: the map of the settlement whose listed centre is block (x, z), as far as there is one
+     * ({@link ExplorerSettlements#plan}); ?sight=ID (hexadecimal): that of a monastery or castle.
+     */
     private static void handleSettlementPlan(HttpExchange ex) throws IOException {
         if (!get(ex)) return;
         Map<String, String> q = query(ex);
+        if (q.get("sight") != null) {
+            Map<String, Object> p = null;
+            try {
+                p = ExplorerSettlements.plan(Long.parseUnsignedLong(q.get("sight"), 16), ExplorerServer.eyes(ex));
+            } catch (NumberFormatException e) {
+                // (no such id)
+            }
+            if (p == null) ExplorerServer.sendError(ex, 404, "There is no such place.");
+            else ExplorerServer.sendJson(ex, 200, p);
+            return;
+        }
         double x = num(q, "x"), z = num(q, "z");
         if (!(Math.abs(x) <= 1e8) || !(Math.abs(z) <= 1e8)) {
             ExplorerServer.sendError(ex, 400, "Missing or bad position.");

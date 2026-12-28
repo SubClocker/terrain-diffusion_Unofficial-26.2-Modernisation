@@ -98,6 +98,8 @@ final class Footbridges {
     private final int c0, c1;
     /** When it was built, by the count of the plan that has it. */
     int age;
+    /** The posts at its ends that were left out for a way, one bit for each end and side. */
+    private int gone;
 
     private Overlay o;
 
@@ -362,11 +364,61 @@ final class Footbridges {
 
     /** Takes its ground in a layout. */
     void claim(Layout l) {
-        all((x, z, foot) -> {
+        Columns all = (x, z, foot) -> {
             l.claim(x, z, Layout.BRIDGE, level(at.alongX ? x : z), -1);
             if (!foot) l.take(x, z);
             return true;
-        });
+        };
+        all(all);
+        if (hung()) posts(all);
+    }
+
+    // ================================================================================================= posts on the banks
+
+    /** Whether its roof or its ropes hang on the posts at its ends, so that none of them can be left out. */
+    boolean hung() {
+        return kind == Kind.ROOFED || kind == Kind.ROPE;
+    }
+
+    /** The bit of a post at an end of a rail; 0 where none stands on natural ground beside the path. */
+    private int post(int c, int r) {
+        // a deck that goes on over the bank takes its rails along, and those are in {@link #all}; boards over wet ground have none there
+        if (kind == Kind.WALK || r >= 0 && r < at.clear || c != head0 && c != head1 || c != at.from - 1 && c != at.to + 1) return 0;
+        return 1 << (c == head0 ? 0 : 2) + (r < 0 ? 0 : 1);
+    }
+
+    private boolean left(int c, int r) {
+        return (gone & post(c, r)) != 0;
+    }
+
+    /** Whether something holds for every post that stands on natural ground beside the path at an end. */
+    boolean posts(Columns f) {
+        for (int end = 0; end < 2; end++)
+            for (int r = -lo; r < at.clear + hi; r++) {
+                int c = head(end);
+                if (post(c, r) != 0 && !left(c, r) && !f.at(x(c, r), z(c, r), false)) return false;
+            }
+        return true;
+    }
+
+    /** Leaves out the posts on the banks that stand in the way of others; the rail over the water stays as it is. */
+    void leave(Columns way) {
+        if (hung()) return;
+        for (int end = 0; end < 2; end++)
+            for (int r = -lo; r < at.clear + hi; r++) {
+                int c = head(end);
+                if (post(c, r) != 0 && way.at(x(c, r), z(c, r), false)) gone |= post(c, r);
+            }
+    }
+
+    /** Whether someone who walks along a line would come against what stands in a column. */
+    static boolean meets(double[] x, double[] z, int cx, int cz) {
+        for (int i = 0; i < x.length; i++)
+            for (int k = i == 0 ? 3 : 0; k < 4; k++) {
+                double u = (k + 1) / 4.0, px = i == 0 ? x[0] : x[i - 1] + u * (x[i] - x[i - 1]), pz = i == 0 ? z[0] : z[i - 1] + u * (z[i] - z[i - 1]);
+                if (Math.max(Math.abs(px - cx - 0.5), Math.abs(pz - cz - 0.5)) < 0.8) return true;
+            }
+        return false;
     }
 
     // ================================================================================================= drawing
@@ -508,6 +560,7 @@ final class Footbridges {
         for (int r : new int[]{-1, at.clear}) {
             if (r < 0 ? lo == 0 : hi == 0) continue;
             for (int c = a; c <= b; c++) {
+                if (left(c, r)) continue;
                 int g = base(c, r);
                 boolean end = c == a || c == b;
                 // the posts are nailed to the side of the log, those at the ends stand on the bank
@@ -558,6 +611,7 @@ final class Footbridges {
         for (int c = a; c <= b; c++) {
             int foot = hand(c), g = base(c, r);
             o.stage = RAIL;
+            if (left(c, r)) continue;
             if (c == a || c == b) {
                 BlockState s = stout ? post() : fence();
                 for (int y = g; y <= foot; y++) set(c, y, r, s);
@@ -582,6 +636,10 @@ final class Footbridges {
         for (int e = 0; e < 2; e++) {
             if (job.wealth < 0.7 && (e == 0) != first) continue;
             int c = e == 0 ? a : b, r = lo > 0 && (hi == 0 || (e == 0) == first) ? -1 : at.clear;
+            if (left(c, r)) {
+                r = at.clear - 1 - r;
+                if ((r < 0 ? lo : hi) == 0 || left(c, r)) continue;
+            }
             int foot = kind == Kind.ARCH ? above(level(c)) : hand(c);
             if (kind == Kind.ARCH) set(c, foot, r, stone(Stonework.Use.RUBBLE, Stonework.Form.WALL, c, foot, r));
             set(c, foot + 1, r, Blocks.LANTERN.defaultBlockState());
@@ -648,6 +706,7 @@ final class Footbridges {
             boolean odd = (lev & 1) != 0, over = c >= at.from && c <= at.to;
             double q = (c - m) / half, under = over ? at.wl + rise * Math.sqrt(Math.max(0, 1 - q * q)) : 0;
             for (int r = -lo; r < at.clear + hi; r++) {
+                if (left(c, r)) continue;
                 boolean face = r == -lo || r == at.clear - 1 + hi, walk = r >= 0 && r < at.clear;
                 int g = ground(c, r);
                 o.stage = FILL;
