@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.worldgen.BedLevel;
 import java.util.Map;
 
@@ -30,7 +31,9 @@ public final class BedLevels {
         return BedLevel.between(cell(p, ci, cj, res, beds), r - ci * (double) BedLevel.CELL, c - cj * (double) BedLevel.CELL);
     }
 
-    private static float[] cell(WorldPipeline p, int ci, int cj, double res, BedLevel.Beds beds) {
+    /** The nodes of cell (ci, cj); on a planet of the same one from both sides of the line where x begins anew. */
+    private static float[] cell(WorldPipeline p, int ci, int column, double res, BedLevel.Beds beds) {
+        int cj = WorldPlanet.active() ? WorldPlanet.wrap(column, WorldPlanet.PERIOD_PX / BedLevel.CELL) : column;
         int world = WorldCaches.number();
         Key key = new Key(LocalTerrainProvider.cacheStamp(), ci, cj);
         synchronized (CELLS) {
@@ -45,7 +48,7 @@ public final class BedLevels {
                 float[] g = p.computeElevRaw(i0, j0, i1, j1);
                 ground[0] += System.nanoTime() - t;
                 return g;
-            }, beds, ci, cj, res);
+            }, WorldPlanet.active() ? once(beds, WorldPlanet.PERIOD_PX * res) : beds, ci, cj, res);
             long t = System.nanoTime() - t0;
             TIMES[0]++;
             TIMES[1] += t - ground[0];
@@ -56,5 +59,20 @@ public final class BedLevels {
             if (WorldCaches.open(world)) CELLS.put(key, n);
         }
         return n;
+    }
+
+    /** The rock of a planet, asked at the one x of a place that is its own. */
+    private static BedLevel.Beds once(BedLevel.Beds beds, double period) {
+        return new BedLevel.Beds() {
+            @Override
+            public void strength(double x, double z, double regional, double low, float[] out) {
+                beds.strength(WorldPlanet.wrap(x, period), z, regional, low, out);
+            }
+
+            @Override
+            public double level(double x, double z) {
+                return beds.level(WorldPlanet.wrap(x, period), z);
+            }
+        };
     }
 }
