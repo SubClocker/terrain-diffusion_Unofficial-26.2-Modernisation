@@ -710,18 +710,23 @@ How it is worked out:
 - **The mod's own rapids** count too: the bare rock that parts the water there and the boulders piled in it.
 - **A wall across the whole river** piles the water up and leaves it slow and without foam below.
 
-Wakes are shown up to about 56 blocks from you, for the nearest 400 things. They fade in, nearest first, and when the river
+Wakes are shown up to 28 blocks from you, or up to 38 or 56 if you choose so, for the nearest 400 things. They fade in, nearest first, and when the river
 rises or you build in it they run into their new shape. Eddies too small to be seen from where you stand are left out.
 
-*Wakes in Rivers* in **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves** (config key `river_wakes`,
-on by default) turns them off. The current is weaker behind things either way: that belongs to the world, not to the picture.
+*Wakes in Rivers* in **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves** (config key `river_wakes`)
+says how far they are drawn: Near 28 blocks (the default), Medium 38, Far 56, fading out over the last fifth; Off draws none.
+In a river full of rocks a shorter reach is cheaper. The current is weaker behind things either way: that belongs to the
+world, not to the picture.
 Without a shader pack there are none yet. Boats, players and animals make none, and lakes and the sea have none: there the
 water does not run.
 
 **What it costs.** They are worked out on a thread of their own, some tenths of a second to a few seconds of work for a river
 full of rocks each time you come to a new stretch. On the graphics card they should take some tenths of a millisecond a frame at
 full HD where wakes fill the view, and nothing where nothing stands near; that is an estimate from a software renderer, not
-measured on a card.
+measured on a card. In the game itself, tested without a graphics card in a river with 400 rocks, a frame took this much more
+processor time than without wakes (the range of the median in brackets): Near about 4 % (3.5 to 5.4), Medium 5.3 % (3.9 to
+6.0), Far 6.1 % (5.6 to 7.4). The aim was no more than 5 %: Far is over it, for Medium that is not decided, and for Near it is
+not proven either. How it is on a real card is not known.
 
 ## Trees and riverside forest
 
