@@ -1,5 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -17,6 +20,33 @@ public final class StandInModels implements OnnxModel.Stand {
 
     public static void use() {
         OnnxModel.stand = (name, inputs) -> metered(new StandInModels(), name, inputs);
+    }
+
+    /** A game folder with empty files in place of the terrain models and round numbers for what comes with them: else the game would fetch them, two gigabytes. */
+    public static void files(Path game) throws IOException {
+        Path models = Files.createDirectories(game.resolve("terrain-diffusion-models")), config = Files.createDirectories(game.resolve("config")).resolve("terrain-diffusion-mc.properties");
+        if (!Files.exists(config) || !Files.readString(config).contains("validate_model=false")) Files.writeString(config, "validate_model=false\n");
+        for (String n : new String[]{"base_model.onnx", "coarse_model.onnx", "decoder_model.onnx"}) if (!Files.exists(models.resolve(n))) Files.createFile(models.resolve(n));
+        // height, warmth, its change over the year, rain and its change: the least, the quarters and the most of all places on earth, 64 steps between them
+        Path earth = models.resolve("pipeline_data.json");
+        if (!Files.exists(earth)) {
+            float[][] quarters = {{-8800, -4350, -1700, 330, 5800}, {-8, 10, 22, 27, 36}, {-1200, -200, 0, 200, 750}, {0, 300, 600, 1200, 6400}, {0, 35, 60, 95, 200}};
+            StringBuilder b = new StringBuilder("{\"n_quantiles\": 64, \"a_temp_std\": -35, \"b_temp_std\": 1200, \"temp_std_p1\": -900, \"temp_std_p99\": 630, \"data_quantile_tables\": [");
+            for (float[] q : quarters) {
+                b.append(q == quarters[0] ? "[" : "], [");
+                for (int k = 0; k < 64; k++) {
+                    float at = k * 4f / 63f;
+                    int n = Math.min(3, (int) at);
+                    b.append(k == 0 ? "" : ", ").append(q[n] + (q[n + 1] - q[n]) * (at - n));
+                }
+            }
+            Files.writeString(earth, b.append("]]}"));
+        }
+        Path numbers = models.resolve("world_pipeline_config.json");
+        if (!Files.exists(numbers)) Files.writeString(numbers, """
+                {"coarse_means": [0, 0, 0, 0, 0, 0], "coarse_stds": [1, 1, 1, 1, 1, 1], "coarse_pooling": 1, "cond_snr": [0.5, 0.5, 0.5, 0.5, 0.5],
+                 "frequency_mult": [1, 1, 1, 1, 1], "latent_compression": 8, "native_resolution": 30, "residual_mean": 0, "residual_std": 1}
+                """);
     }
 
     /** CPU time (ns) and bytes allocated by what stands in for the models, to be left out of the cost of the code around. */
