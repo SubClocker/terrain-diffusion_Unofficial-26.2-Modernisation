@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.hydro.DeltaGrowth;
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
+import com.github.xandergos.terraindiffusionmc.hydro.KeptDeltas;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverDelta;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor;
@@ -38,6 +39,7 @@ import java.util.Map;
  * <p>The ground is a pure function of world position: a delta is grown once, on its own grid, and every tile takes its part.
  */
 public final class RiverDeltas implements RiverRouter.Deltas {
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("terrain-diffusion-mc");
     /** Smallest river (m^3/s) that builds a delta. */
     public static final float MIN_Q = 40f;
     /** Share of a river's load that is sand and stays at its mouth. */
@@ -182,7 +184,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             Mouth m = mouths.get(key);
             if (m != null) return m;
         }
-        Mouth m = guess(ci, cj) <= 0f ? NONE : find(ci, cj, old(ci, cj));
+        Mouth m = guess(ci, cj) <= 0f ? NONE : found(ci, cj, old(ci, cj));
         synchronized (mouths) {
             mouths.put(key, m);
         }
@@ -272,6 +274,52 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         return r;
     }
 
+    /** {@link #find}, or what is kept of it with the world: to find a mouth all rivers of its cell have to be laid, some seconds. */
+    private Mouth found(int ci, int cj, boolean old) {
+        byte[] key = madeFrom(ci, cj);
+        KeptDeltas.Mouth k = KeptDeltas.read(seed, ci, cj, key);
+        if (k != null && k.old == old) return k.river == null ? NONE : new Mouth(ci, cj, k.river, k.q, k.sand, k.radius, old);
+        Mouth m = find(ci, cj, old);
+        if (key != null) KeptDeltas.write(seed, ci, cj, key, note(m, old));
+        return m;
+    }
+
+    private static KeptDeltas.Mouth note(Mouth m, boolean old) {
+        KeptDeltas.Mouth k = new KeptDeltas.Mouth();
+        k.old = old;
+        if (m == NONE) return k;
+        k.river = m.river;
+        k.q = m.q;
+        k.sand = m.sand;
+        k.radius = m.radius;
+        return k;
+    }
+
+    /**
+     * The check number of what a cell's mouth and its delta are made from: the build of the mod, the settings, and the drainage network about
+     * the cell, as it came from the terrain model. Null when they are not kept: no world is open, or it is another one's land.
+     */
+    private byte[] madeFrom(int ci, int cj) {
+        if (!KeptDeltas.on(seed)) return null;
+        String build = com.github.xandergos.terraindiffusionmc.explorer.ExplorerTileStore.build();
+        if (build == null) return null;
+        // (three cells round about: so far off another mouth's delta takes room from this one's)
+        float[] v = new float[8 * 49 + 3];
+        int n = 0;
+        for (int a = -3; a <= 3; a++)
+            for (int b = -3; b <= 3; b++) {
+                HydroNetwork.Cell c = hydro.cell(ci + a, cj + b);
+                for (float x : new float[]{c.discharge(), c.level(), c.p5(), c.elev(), c.temperature(), c.precipitation(), c.dir(), c.flags()}) v[n++] = x;
+            }
+        System.arraycopy(hydro.basin(ci, cj), 0, v, n, 3);
+        return KeptDeltas.key(build + "\n" + world(seed) + " " + ci + " " + cj, v);
+    }
+
+    /** What the ground of a world hangs on besides the mod itself: its settings, seed and scale. */
+    static String world(long seed) {
+        return com.github.xandergos.terraindiffusionmc.explorer.ExplorerTileStore.settings() + "\n" + LocalTerrainProvider.settings() + "\n" + seed + " " + WorldScaleManager.getCurrentScale();
+    }
+
     private Mouth find(int ci, int cj, boolean old) {
         float most = guess(ci, cj);
         if (most <= 0f) return NONE;
@@ -330,6 +378,39 @@ public final class RiverDeltas implements RiverRouter.Deltas {
     private RiverDelta grow(int ci, int cj) {
         Mouth m = mouth(ci, cj);
         if (m == NONE || m.old) return null;
+        byte[] key = madeFrom(ci, cj);
+        KeptDeltas.Mouth k = KeptDeltas.read(seed, ci, cj, key);
+        if (k != null && k.asked && k.river != null && !k.old) {
+            if (k.growth == null) return null;
+            try {
+                return new RiverDelta(ci, cj, k.li, k.lj, m.river, k.head, k.reach, k.growth);
+            } catch (RuntimeException e) {   // (nobody has to be able to write such a file, but it must not cost the land)
+                LOGGER.warn("Terrain Diffusion: the kept delta of the river mouth {}, {} does not fit and is grown anew", ci, cj, e);
+            }
+        }
+        Plan p = plan(ci, cj, m);
+        DeltaGrowth g = p == null ? null : DeltaGrowth.grow(p.site);
+        if (key != null) {
+            k = note(m, false);
+            k.asked = true;
+            if (g != null) {
+                k.growth = g;
+                k.li = p.li;
+                k.lj = p.lj;
+                k.head = p.head;
+                k.reach = p.radius;
+            }
+            KeptDeltas.write(seed, ci, cj, key, k);
+        }
+        return g == null ? null : new RiverDelta(ci, cj, p.li, p.lj, m.river, p.head, p.radius, g);
+    }
+
+    /** Where a delta is to grow (its grid's corner, counted as the river's places are, the river's vertex at its head, its reach in metres) and from what. */
+    private record Plan(int li, int lj, int head, float radius, DeltaGrowth.Site site) {
+    }
+
+    /** The delta to grow at a mouth, or null where there is none. */
+    private Plan plan(int ci, int cj, Mouth m) {
         // positions here are counted as the river's, from (fi, fj)
         int fi = RiverRouter.origin(ci), fj = RiverRouter.origin(cj), i0 = ci * CELL - fi, j0 = cj * CELL - fj;
         float mi = m.river.i[m.river.n - 1], mj = m.river.j[m.river.n - 1], radius = m.radius;
@@ -378,8 +459,8 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         s.n = N;
         s.dx = Math.max(45f, SPAN * radius / N);
         float px = s.dx / RES;
-        int oi = fi + Math.round(mi + (float) di * 0.35f * radius / RES - 0.5f * N * px), oj = fj + Math.round(mj + (float) dj * 0.35f * radius / RES - 0.5f * N * px);
-        s.z = ground(oi, oj, px);
+        int gi = Math.round(mi + (float) di * 0.35f * radius / RES - 0.5f * N * px), gj = Math.round(mj + (float) dj * 0.35f * radius / RES - 0.5f * N * px);
+        s.z = ground(fi + gi, fj + gj, px);
         // the river's course from the delta's head down: on the last flat stretch, at most a third of the delta's reach up
         RiverRouter.Reach r = m.river;
         int head = r.n - 1;
@@ -389,8 +470,8 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         s.courseR = new float[r.n - head];
         s.courseC = new float[r.n - head];
         for (int k = head; k < r.n; k++) {
-            s.courseR[k - head] = (r.i[k] - (oi - fi)) / px - 0.5f;
-            s.courseC[k - head] = (r.j[k] - (oj - fj)) / px - 0.5f;
+            s.courseR[k - head] = (r.i[k] - gi) / px - 0.5f;
+            s.courseC[k - head] = (r.j[k] - gj) / px - 0.5f;
         }
         s.dirR = (float) di;
         s.dirC = (float) dj;
@@ -412,7 +493,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         for (float v : e) sum += v;
         if (WAVE_SAND * sum * 1.2f * DeltaGrowth.QT_MAX > MOST_WAVES * m.sand) return null;
         s.seed = mix(ci, planet ? Math.floorMod(cj, WorldPlanet.PERIOD_CELLS) : cj, seed);
-        return new RiverDelta(ci, cj, oi, oj, r, head, radius, s);
+        return new Plan(gi, gj, head, radius, s);
     }
 
     private static long mix(int a, int b, long seed) {
