@@ -61,6 +61,17 @@ public final class RockCountry {
         return of(d.rock.kind);
     }
 
+    /**
+     * The country made by the rock right under a place (m) whose ground stands at height {@code y} (m above the sea), also where the land is one of
+     * volcanoes: for what follows from the rock alone, as the rows and hollows of a cliff.
+     */
+    public static Province under(double x, double y, double z) {
+        if (!WorldRock.history()) return BiomeClassifier.province(x, z);
+        Desk d = DESK.get();
+        Rocks.history().at(x, y - 3, z, RockField.KIND, d.rock);
+        return of(d.rock.kind);
+    }
+
     /** The same by most of the rock from {@code half} metres below that height to as much above it. */
     public static Province at(double x, double y, double z, double half) {
         if (!WorldRock.history()) return BiomeClassifier.province(x, z);
