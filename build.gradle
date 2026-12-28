@@ -416,6 +416,16 @@ def serverWaitsCheck = tasks.register('serverWaitsCheck', JavaExec) {
 }
 check.dependsOn serverWaitsCheck
 
+// The search for beds, places of work and bells asks fewer heights than the game's own and must find the same in the same order (half a minute; see the class).
+def poiSearchCheck = tasks.register('poiSearchCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when villagers find other beds, places of work or bells than with the game\'s own search, or in another order.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.PoiSearchCheck'
+    maxHeapSize = '400m'
+}
+check.dependsOn poiSearchCheck
+
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)
     inputs.property('modelRepositoryRevision', modelRepositoryRevision)
