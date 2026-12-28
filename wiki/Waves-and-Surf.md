@@ -12,6 +12,7 @@ On this page:
 - [How waves come in](#how-waves-come-in)
 - [Breakers](#breakers)
 - [On the beach and on rocks](#on-the-beach-and-on-rocks)
+- [The sound of a breaker](#the-sound-of-a-breaker)
 - [What the surf does to you](#what-the-surf-does-to-you)
 - [How it is drawn](#how-it-is-drawn)
 - [Settings](#settings)
@@ -68,7 +69,8 @@ bright line has its dark field beside it, and the bed as a whole is as bright as
 
 **Waves on a current.** On a river or in a river's mouth the wind's ripples ride on the water. Running with it they are
 longer and lower; against it shorter and steeper, by the conservation of wave action (`c = c0 (1 + sqrt(1 + 4 U / c0)) / 2`,
-Longuet-Higgins and Stewart 1961), and those slower than four times the current cannot come up it at all.
+Longuet-Higgins and Stewart 1961), and those slower than four times the current cannot come up it at all. Where a river at
+the sea's height runs out into it, as the arms of a delta do, its look goes over into the sea's within its last twelve blocks.
 
 **Behind land.** The weather's cells are 64 blocks wide, wider than many an inlet. Around you (256 × 256 blocks) the mod
 therefore looks from every 4 blocks of water over 11 directions what land stands in the waves' way: a cove or an inlet gets
@@ -116,7 +118,10 @@ some way or the sea has changed):
 ## Breakers
 
 A wave breaks where it is about 0.8 of the depth. How it breaks follows from the **Iribarren number**, the slope of the
-bottom over the square root of the wave's steepness (Battjes 1974):
+bottom over the square root of the wave's steepness (Battjes 1974). The slope is the ground's own, from the shore to
+beyond the breakers, together with that of the smooth profile the waves feel: a flat beach spills, a steep one or a long swell plunges. On a very
+flat shore (under about 1 in 40) the waves break a hundred blocks out and roll in from there as rows of white water, several
+behind one another, each about half as high as the water is deep.
 
 | | Iribarren number | Where | What you see |
 |---|---|---|---|
@@ -127,15 +132,40 @@ bottom over the square root of the wave's steepness (Battjes 1974):
 The plunging wave's shape is a simulation: the full, nonlinear flow of a wave that shoals and overturns
 (`tools/surf/breaking_wave.py`, a boundary-element method after Longuet-Higgins and Cokelet 1976, Vinje and Brevig 1981
 and Grilli and others 1997), stored at 19 moments from the first steepening to the lip's touch-down. Each wave breaks at
-another place on every path, so the break runs along the crest.
+another place on every path, so the break runs along the crest. It spreads sideways, too, about as fast as the wave runs,
+where the wave is near its breaking (from seven tenths of that height on): no crest stands for long beside white water. A
+spilling wave whitens slowly, from a little at the crest to its foot over some seconds; a thrown lip turns the front white
+where it lands.
+
+**Wind on the breakers.** The wind that is felt at the shore, behind hills and round headlands, measured by the wave's own
+speed, changes how the wave ends. Its pressure acts on the wave's back or its face for the seconds in which it stands on the edge:
+
+- **Off the land** it holds the face up. The wave runs on into shallower water, rather plunges, and throws its lip a little
+  further over a larger tube; the thin edge of the lip tears off and blows back over the crest as a plume of spray.
+- **Onto the land** it pushes the crest over. The wave breaks earlier, further out in deeper water, and more often spills;
+  its face is rough with the wind's own short waves and the lip falls closer to it.
+- **No wind** changes nothing.
+
+In the laboratory the zone of breaking waves was up to twice as wide in the strongest wind onto the land as in one off it,
+while the breakers' height stayed nearly the same, and the wind changed most what stood between two kinds of breaking
+(Douglass and Weggel 1988; Douglass 1990; King and Baker 1996). So the depth at breaking changes here by a factor of up to
+1.4 to either side and the Iribarren number by the same; the height only as the shoaling to the new place makes it. In a
+wave basin the shape of the tube answered to winds of about 0.7 of the wave's speed and more, larger with the wind off the
+land, smaller and narrower with a wind onto it (Feddersen and others 2023); there the effect here is a third of its largest.
+For a wave of 1.5 m that is a wind of 4 m/s; a breeze does little.
 
 After the lip has come down the wave goes on as a **bore**, a heap of tumbling foam that sinks within one and a half to two
-seconds to about 0.4 of the depth (Dally and others 1985) and thins out towards its ragged lower edge. Its froth travels
-with it; the foam it leaves lies on the water behind it: a white sheet at first, then torn lace round growing holes,
+seconds to about 0.4 of the depth (Dally and others 1985) and thins out towards its ragged lower edge. The heap
+is made of clods from two steps wide down to a hand, which break its outline and lie in each other's shade, with dark hollows
+between them whichever way the sun stands. The smaller ones near the player tumble from the top down the front and are drawn
+one by one. Its lower edge is torn, here ahead, there behind. What flies off it is of every size, from rags of water a hand long to drops so fine
+that they are only a haze. Its froth travels with it as one body; the foam it leaves lies on the water behind it: a white sheet at first, then torn lace round growing holes,
 then threads. Most of it is gone after some three seconds, the rest after some thirteen, so that the next wave still finds
 part of it; high waves stir bubbles deeper, and their foam lasts up to twice as long. The water under it stays full of
 bubbles, pale and green. In the shade white water is grey, not blue: the sun's light goes through the froth and from one
 heap to the next.
+Its front is steep; its back runs out long and low, over about nine times its height, and along its crest it swells and sinks by
+up to a third within some metres (both numbers are our choice).
 
 Old foam goes with the water it lies on. A wave carries the water forward by its volume over the depth (the solitary wave of
 Munk 1949), and once it has broken, up to a few blocks further. Until the next wave all of it runs back, faster and
@@ -150,18 +180,76 @@ metre of water each wave stirs up sand, in clouds that drift and thin out again;
   the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge. The sand it
   leaves is wet: dark and shining, until the film has drained or the next wave comes. The water lies on the blocks themselves,
   on their tops and on the sides of the steps it gets over: at each step it waits until it stands high enough, then runs on; a
-  step too high for it ends it. As far as a middling wave comes the sand stays wet from one wave to the next.
+  step too high for it ends it. The run starts when the foot of the white front reaches the shore line, some tenths of a second before
+  the crest; where the shore begins with a step the white water rises against it first and then shoots over its top. As far as a middling wave comes the sand stays wet from one wave to the next.
 - **Rocks and walls.** Where the shore stands up from the water the wave stands up against it. The water climbs the rock,
   here half the wave's height and there twice as high, but no higher than the rock itself, and drains back down it in white streaks; what is
   torn off flies up as spray, up to 2.6 times the wave's height. Foam lies along the whole foot, and each wave stirs it up
   again. The rock stays wet and dark, the upper part for about a quarter of a minute. A part of the wave runs back out and meets the next.
-- **Sound.** The breaking you hear follows the waves you see: each roar comes as a wave comes down.
+
+## The sound of a breaker
+
+What you hear comes from the waves you see, at the place where the lip comes down, and goes along the crest with it as the
+wave peels, to the left or to the right. Up to three breaking sections are heard at once, the ones that are loudest at your
+ear; each is a roar and a hiss that rise and fall with the wave, and short sounds on top.
+
+| Stage | What you hear | How it is set |
+|---|---|---|
+| The lip is thrown | a tearing hiss | from the moment it hangs over until it lands |
+| It lands and shuts the air in | a thump | the lowest note of the plume of air and bubbles beaten under, 33 Hz for a wave of 1 m, 17 Hz for one of 2 m, with the two notes above it |
+| The air breaks up | the roar | its power grows as the wave's height to the power of 2.6: 18 dB from 0.4 m to 2 m |
+| The foam dies | a fizz | longer after high waves |
+| A long piece of a tube shuts beside an open one | the spit: air and spray out of the open end | only tubes of more than about 0.4 m radius |
+| A spilling wave | only a rushing hiss, no thump and no spit | |
+| A wave against rock | the clap of the shut-in air, the sheet of water going up, drops falling back, the water draining | |
+
+**Inside a tube**, between the face and the lip, what comes from outside gets duller and quieter the more of the sky the
+water shuts out. The wave's own roar is all round you, and the air in the tube rings like a pipe of its radius (168 Hz for
+0.6 m, higher in a smaller one). It ends at once when the tube shuts.
+
+The sound falls with the distance as it does in open air, the hiss a little faster than the roar (ISO 9613-1). A dune, a wall or
+a hill between you and the wave holds the hiss back twice as much as the roar, so behind the dunes only the low rumble is
+left. In small surf there is no more than a slap and a short hiss. With your head in a wave you hear it as from under water. Shores further off than the surf is drawn
+keep their simpler sound, a roar for each wave, with the sea's distant rumble and the wash on the sand. All of
+it obeys the setting **Surf** under the ambient sounds (see [[HUD Settings and Maps]]). All samples are made by the mod's own script
+(`scripts/generate_ambient_sounds.py`); nothing is recorded.
+
+### The water's edge
+
+Within about 16 blocks of the edge of the water you also hear the thin sheet that runs up the shore and back, from where the
+drawn edge is at that moment, on your left and on your right apart. It is much softer than the breaking wave and is lost under
+high surf.
+
+| The edge | What you hear |
+|---|---|
+| Runs up | a soft hiss, as loud as the edge is fast, and small laps |
+| Turns | almost nothing |
+| Drains back | trickling: single bubbles of 1 to 3 mm, each with the note of its size (3.3 kHz for a radius of 1 mm, Minnaert 1933) |
+
+On sand the sheet fizzes as it sinks in; gravel rattles on the way back; at rock, quays and walls the water slaps and gurgles
+in the joints; ice and snow muffle it. When each lap, bubble and stone comes, and which, is drawn by chance.
+
+Still water has its edge too: lakes, ponds, harbours and the side of a boat, with waves of a few centimetres. How high they are
+follows from the wind and the free water it blows over from there (the effective fetch of Saville 1954), so the shore the wind
+blows on laps and the one in its lee is still. In a dead calm there is no sound. Running water keeps the sounds of its banks.
+
+Between two waves you hear the rest of the shore: a soft roar from both sides that follows the height of the waves and rises
+and falls slowly by chance.
+
+The levels of the breakers follow what was measured in the air beside breaking waves (Bolin and Abom 2010), the thump the theory of a plume that
+swings as one body (Carey and others 1993; Loewen and Melville 1994; the single bubble's note is Minnaert's of 1933). At
+such depths most loudspeakers play only the upper notes of a big wave's thump.
 
 ## What the surf does to you
 
-A wave takes you towards the shore under its crest and roller; the water it brought runs back out below and between the
-waves (the undertow), and waves that come in at an angle push along the shore (Longuet-Higgins 1970). It is the same drag as in rivers (see
-[[Rivers and Lakes]]): gentle in small surf; in high surf you lose your footing in the breakers.
+A wave takes you towards the shore under its crest and roller; the water it brought runs back out until the next one comes
+(the undertow), and waves that come in at an angle push along the shore (Longuet-Higgins 1970). It is the same drag as in rivers (see
+[[Rivers and Lakes]]): in small surf you stand; in high surf you lose your footing in the breakers.
+
+A wave also lifts you. Its water is higher than the still sea, so a crest that closes over you floats you up off the bottom,
+and where it runs up over a step of the sea floor it takes you along over it, up to one block. So a broken wave of 1.6 m carries
+you some blocks nearer to the beach, and the undertow brings back a part of them. Swim against it, or hold sneak to stay down;
+between the waves you sink as in any water. It never throws you into the air and does no harm.
 
 `water.surf_push` in the config sets its strength (1 as described, 0 off, up to 2). In multiplayer the server's value counts.
 
@@ -249,14 +337,27 @@ Crests above the horizon in a storm, and boats that ride the waves, need the sea
 
 ## Sources
 
+Of the papers below on breaking waves, run-up, foam and the sound of the surf, Gemmrich and others (2008), Leibovich (1983)
+and Zhao and Toba (2001) were looked up, as far as a web search shows them. These are quoted from memory, and neither their
+formulas nor their numbers have been compared with the papers: Battjes, Blum, Bolin and Abom, Carey and others, Loewen and
+Melville, Minnaert, Deane and Stokes, Means and Heitmeyer, Douglass and Weggel, Douglass, King and Baker, Feddersen and
+others, Longuet-Higgins (1970), Munk, Saville, Shen and Meyer, Stockdon and others, Whitlock and others.
+
 - Barber, N.F. and Ursell, F. (1948), *The generation and propagation of ocean waves and swell*, Philosophical Transactions
   of the Royal Society A 240, 527-560.
 - Battjes, J.A. (1974), *Surf similarity*, Proceedings of the 14th Coastal Engineering Conference, 466-480.
 - Blum, H. (1967), *A transformation for extracting new descriptors of shape*, in: Models for the Perception of Speech and
   Visual Form, MIT Press, 362-380.
+- Bolin, K. and Abom, M. (2010), *Air-borne sound generated by sea waves*, Journal of the Acoustical Society of America
+  127(5), 2771-2779.
 - Bruun, P. (1954), *Coast erosion and the development of beach profiles*, Beach Erosion Board Technical Memorandum 44;
   Dean, R.G. (1977), *Equilibrium beach profiles: U.S. Atlantic and Gulf coasts*, University of Delaware Ocean Engineering
   Report 12.
+- Carey, W.M., Fitzgerald, J.W., Monahan, E.C. and Wang, Q. (1993), *Measurement of the sound produced by a tipping trough
+  with fresh and salt water*, Journal of the Acoustical Society of America 93(6), 3178-3192; Loewen, M.R. and Melville, W.K.
+  (1994), *An experimental investigation of the collective oscillations of bubble plumes entrained by breaking waves*, Journal
+  of the Acoustical Society of America 95(3), 1329-1343; Minnaert, M. (1933), *On musical air-bubbles and the sounds of
+  running water*, Philosophical Magazine 16, 235-248.
 - Dally, W.R., Dean, R.G. and Dalrymple, R.A. (1985), *Wave height variation across beaches of arbitrary profile*, Journal of
   Geophysical Research 90(C6), 11917-11927.
 - Cox, C. and Munk, W. (1954), *Measurement of the roughness of the sea surface from photographs of the sun's glitter*,
@@ -265,6 +366,15 @@ Crests above the horizon in a storm, and boats that ride the waves, need the sea
   wind-driven waves*, Journal of Geophysical Research 102(C7), 15781-15796.
 - Gemmrich, J.R., Banner, M.L. and Garrett, C. (2008), *Spectrally resolved energy dissipation rate and momentum flux of
   breaking waves*, Journal of Physical Oceanography 38(6), 1296-1312.
+- Deane, G.B. and Stokes, M.D. (2002), *Scale dependence of bubble creation mechanisms in breaking waves*, Nature 418,
+  839-844; Means, S.L. and Heitmeyer, R.M. (2002), *Surf-generated noise signatures: a comparison of plunging and spilling
+  breakers*, Journal of the Acoustical Society of America 112(2), 481-488.
+- Douglass, S.L. and Weggel, J.R. (1988), *Laboratory experiments on the influence of wind on nearshore wave breaking*,
+  Proceedings of the 21st Coastal Engineering Conference, 632-643; Douglass, S.L. (1990), *Influence of wind on breaking
+  waves*, Journal of Waterway, Port, Coastal, and Ocean Engineering 116(6), 651-663; King, D.M. and Baker, C.J. (1996),
+  *Changes to wave parameters in the surf zone due to wind effects*, Journal of Hydraulic Research 34(1), 55-76.
+- Feddersen, F. and others (2023), *Cross-shore wind-induced changes to field-scale overturning wave shape*, Journal of
+  Fluid Mechanics 958, A4.
 - Goda, Y. (2010), *Random Seas and Design of Maritime Structures*, 3rd edition, World Scientific; Kimura, A. (1980),
   *Statistical properties of random wave groups*, Proceedings of the 17th Coastal Engineering Conference, 2955-2973.
 - Grilli, S.T., Svendsen, I.A. and Subramanya, R. (1997), *Breaking criterion and characteristics for solitary waves on
@@ -283,6 +393,7 @@ Crests above the horizon in a storm, and boats that ride the waves, need the sea
   wind speed*, Journal of Physical Oceanography 10(12), 2094-2099.
 - Munk, W.H. (1949), *The solitary wave theory and its application to surf problems*, Annals of the New York Academy of
   Sciences 51, 376-424.
+- Saville, T. (1954), *The effect of fetch width on wave generation*, Beach Erosion Board, Technical Memorandum 70.
 - Shen, M.C. and Meyer, R.E. (1963), *Climb of a bore on a beach. Part 3: run-up*, Journal of Fluid Mechanics 16(1),
   113-125.
 - Snodgrass, F.E. and others (1966), *Propagation of ocean swell across the Pacific*, Philosophical Transactions of the

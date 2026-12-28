@@ -4,6 +4,8 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
@@ -14,7 +16,8 @@ import java.util.*;
 /**
  * Whether somebody can walk out of every front door of every building to the edge of its plot, two blocks high and without a
  * jump of more than one, on flat ground and on ground that falls or rises in all directions. It draws far more houses than
- * {@link BuildingCheck}, which walks through every room: some designs are rare. Arguments: types or - for all, seeds, land (0..8, - for all).
+ * {@link BuildingCheck}, which walks through every room: some designs are rare. Where a house stands across a yard and has no door to the
+ * street, one of its other doors has to lead out. Arguments: types or - for all, seeds, land (0..8, - for all).
  */
 public final class DoorCheck {
     private static final int GY = 64;
@@ -75,6 +78,24 @@ public final class DoorCheck {
             return null;
         }
 
+        /** What somebody has put down in line with a front door, one step beyond the cell before it, where one could go straight on without it. Null: nothing. */
+        String before(int x, int z) {
+            for (Direction d : Direction.Plane.HORIZONTAL) for (int y = GY - 3; y <= GY + 3; y++) {
+                if (!(get(x - d.getStepX(), y, z - d.getStepZ()).getBlock() instanceof DoorBlock) || !open(x, y, z) || !open(x + 2 * d.getStepX(), y, z + 2 * d.getStepZ())) continue;
+                Block b = get(x + d.getStepX(), y, z + d.getStepZ()).getBlock();
+                if (b == Blocks.BARREL || b == Blocks.HAY_BLOCK || b == Blocks.COMPOSTER || b == Blocks.CAULDRON || b == Blocks.WATER_CAULDRON || b == Blocks.DECORATED_POT)
+                    return net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(b).getPath();
+            }
+            return null;
+        }
+
+        /** What stands on the very cell where one steps off before a door, steps not counted. Null: nothing. */
+        String on(int x, int z) {
+            BlockState b = get(x, GY, z);
+            if (open(x, GY, z) || b.getBlock() instanceof net.minecraft.world.level.block.StairBlock || b.getBlock() instanceof net.minecraft.world.level.block.SlabBlock) return null;
+            return net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(b.getBlock()).getPath();
+        }
+
         boolean leaves(int x0, int z0) {
             if (out(x0, z0)) return true;   // the gate of a light on natural ground lies in the lane itself
             int y0 = feet(x0, GY, z0);
@@ -107,7 +128,7 @@ public final class DoorCheck {
         WarmthCheck.tags();
         String type = a.length > 0 && !a[0].equals("-") ? a[0] : "";
         int seeds = a.length > 1 ? Integer.parseInt(a[1]) : 6, only = a.length > 2 && !a[2].equals("-") ? Integer.parseInt(a[2]) : -1;
-        int doors = 0, shut = 0, none = 0, houses = 0, shown = 0, leaves = 0, blocked = 0;
+        int doors = 0, shut = 0, none = 0, houses = 0, shown = 0, leaves = 0, blocked = 0, before = 0;
         Map<String, Integer> by = new TreeMap<>(), things = new TreeMap<>();
         Map<String, String> first = new TreeMap<>();
         for (BuildingType t : BuildingType.values()) {
@@ -134,18 +155,32 @@ public final class DoorCheck {
                 for (int[] d : BuildingCatalogue.doors(b)) {
                     if (d[2] != BuildingCatalogue.DOOR_FRONT) continue;
                     front++;
+                    if (kind == 0) {
+                        int x = b.worldX(d[0], d[1]), z = b.worldZ(d[0], d[1]);
+                        String on = w.on(x, z), what = on != null ? on + " where one steps out of the front door" : w.before(x, z) == null ? null : w.before(x, z) + " in line with the front door";
+                        if (what != null) { before++; things.merge(t + ":" + v + " " + what, 1, Integer::sum); first.putIfAbsent(t + ":" + v + " " + what, tr + " i=" + i + " " + b.facing() + " at " + d[0] + " " + d[1]); }
+                    }
                     if (w.leaves(b.worldX(d[0], d[1]), b.worldZ(d[0], d[1]))) continue;
                     shut++;
                     by.merge(t + ":" + v + ":" + tr, 1, Integer::sum);
                     if (shown++ < 12) System.out.println("      " + t + ":" + v + ":" + tr + " i=" + i + " land " + kind + ", door " + d[0] + "," + d[1]);
                 }
                 doors += front;
-                if (front == 0 && t.dwelling()) none++;
+                if (front > 0 || !t.dwelling()) continue;
+                // a house across a yard: one of its doors has to lead out all the same
+                none++;
+                boolean out = false;
+                for (int[] d : BuildingCatalogue.doors(b)) out |= w.leaves(b.worldX(d[0], d[1]), b.worldZ(d[0], d[1]));
+                if (out) continue;
+                shut++;
+                by.merge(t + ":" + v + ":" + tr + " yard", 1, Integer::sum);
+                if (shown++ < 12) System.out.println("      " + t + ":" + v + ":" + tr + " i=" + i + " land " + kind + ", no door leads out of the yard");
             }
         }
         System.out.println((shut == 0 ? "ok    " : "FAULT ") + shut + " of " + doors + " front doors of " + houses + " buildings have no way to the edge of the plot " + by + "; dwellings without a front door: " + none);
         System.out.println((blocked == 0 ? "ok    " : "FAULT ") + blocked + " of " + leaves + " leaves of doors have something standing right before them " + things);
+        System.out.println((before == 0 ? "ok    " : "FAULT ") + before + " front doors have something on the cell before them, or a barrel or the like in line a step farther out");
         first.forEach((k, at) -> System.out.println("      " + k + ": " + at));
-        return shut == 0 && blocked == 0;
+        return shut == 0 && blocked == 0 && before == 0;
     }
 }

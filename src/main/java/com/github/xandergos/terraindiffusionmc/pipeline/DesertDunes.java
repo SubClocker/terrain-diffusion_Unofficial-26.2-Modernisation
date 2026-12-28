@@ -108,6 +108,24 @@ public final class DesertDunes {
             sheet = new boolean[n];
         }
 
+        /** {@link #streaks} on a lattice of 15 m (at least one block) fixed to the world, worked out where it is asked for. */
+        private float[] uneven;
+
+        /** The unevenness of the sand cover at a column, -1 to 1. */
+        private float uneven(int r, int c) {
+            int L = Math.max(1, Math.round(15f / blockM)), i0 = Math.floorDiv(i1, L), j0 = Math.floorDiv(j1, L);
+            int w = Math.floorDiv(j1 + W - 1, L) - j0 + 2, h = Math.floorDiv(i1 + H - 1, L) - i0 + 2;
+            if (uneven == null) java.util.Arrays.fill(uneven = new float[w * h], Float.NaN);
+            int gi = i1 + r - i0 * L, gj = j1 + c - j0 * L, k = gi / L * w + gj / L;
+            float fz = gi % L / (float) L, fx = gj % L / (float) L;
+            for (int q = 0; q < 4; q++) {
+                int m = k + (q >> 1) * w + (q & 1);
+                if (Float.isNaN(uneven[m])) uneven[m] = streaks(nz, (j0 + m % w) * (double) L * blockM, (i0 + m / w) * (double) L * blockM);
+            }
+            float a = uneven[k] + (uneven[k + 1] - uneven[k]) * fx, b = uneven[k + w] + (uneven[k + w + 1] - uneven[k + w]) * fx;
+            return a + (b - a) * fz;
+        }
+
         /** Surface class per column, whatever the biome (see {@link #DESERT_SHEET}). */
         public byte[][] classes() {
             byte[][] out = new byte[H][W];
@@ -128,8 +146,13 @@ public final class DesertDunes {
                     }
                     // sand sheets on the margins of the sand seas and between crescentic dunes; elsewhere the
                     // interdune corridors and the bare plains are reg (desert pavement)
-                    float S = supply[q];
-                    if ((S >= 0.12f && S < 0.3f) || (S >= 0.3f && wind[q] > 0.66f)) out[r][c] = DESERT_SHEET;
+                    float S = supply[q], U = wind[q];
+                    if (S > 0f && (Math.abs(S - 0.12f) < FRAY || Math.abs(S - 0.3f) < FRAY || Math.abs(U - 0.66f) < 0.2f * FRAY)) {
+                        float f = FRAY * smoothstep(0f, 0.06f, S) * uneven(r, c);
+                        S += f;
+                        U += 0.2f * f;
+                    }
+                    if ((S >= 0.12f && S < 0.3f) || (S >= 0.3f && U > 0.66f)) out[r][c] = DESERT_SHEET;
                     else if (arid[q] > 0.7f && slope[q] < 0.05f) out[r][c] = PAVEMENT;
                 }
             }
@@ -399,6 +422,20 @@ public final class DesertDunes {
 
     /** Size (m) of the patches of sand sheet between the dunes. */
     private static final float SHEET_M = 250f;
+
+    /**
+     * How much supply the unevenness of the wind adds or takes at the edge of a sand sheet ({@link #streaks}). The supply is a
+     * field many kilometres wide, so without this the edge would run dead straight for hundreds of metres; with it the sand
+     * ends in tongues and patches over some 200 m. An estimate, chosen by eye.
+     */
+    private static final float FRAY = 0.15f;
+
+    /** Streaks of more and less sand, drawn out downwind: 700 m long and 220 m wide, with finer ones of 180 m by 70 m on them. */
+    private static float streaks(Noises nz, double X, double Z) {
+        double a = X * nz.c0 + Z * nz.s0, b = -X * nz.s0 + Z * nz.c0;
+        return 0.7f * nz.sinu.GetNoise((float) (a / 700.0), (float) (b / 220.0))
+                + 0.3f * nz.crest.GetNoise((float) (a / 180.0), (float) (b / 70.0));
+    }
 
     /** Rise over run of sand that has slid (32 degrees). */
     private static final float REPOSE = 0.62f;

@@ -311,6 +311,20 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
   ground stays as high as under its guide (1.5 m either way at scale 8), and at most half the way to its neighbour or
   to another stretch of itself. Where two still come too near, both swing less until they do not. Older worlds keep the
   courses they have (`feature_versions` key `brooks`).
+- **How the bends were checked** (scale 8, 3.75 m a block). *Real ground* here is 30 m ground from the terrain model,
+  recorded in three test worlds, in cells of 7.7 km. *Made-up ground* is plain noise, without the model; it was used
+  where more places were wanted than are recorded.
+  - Older worlds, real ground: with the bends off, 504 of 504 checksums are the same as before the bends were added.
+    They cover the courses, widths and levels, and the ground, water, bed and current as carved, on 18 cells, 14 of
+    them with rivers or streams.
+  - New worlds, real ground: on 32 cells, 27 of them with streams, the streams are 975 km long instead of 838 km.
+    Measured over stretches of 300 m, a stream is 1.34 times as long as the straight line instead of 1.16 times.
+  - Beside rivers: a stream that swings might leave the bed of the river it runs along, and stand above it. On the 32
+    real cells (14 where a stream touches a river) and on 28 made-up ones (19) no column of stream water stands two or
+    more blocks above river water directly beside it, with the bends or without. One block above it: 12 columns without
+    and 11 with the bends on real ground, 4 and 6 on made-up ground.
+  - What this leaves open: around most of the real cells some neighbours were not recorded and were taken as sea, in
+    both runs alike. Streams that would come in from there are missing from these figures.
 - **No square corners.** The courses of channels under 12 m wide are rounded at every turn sharper than 24 degrees with
   a quadratic curve cut from its sides (corner cutting, Chaikin 1974).
 - **Meeting the river.** A tributary ends on its river's course, and the last stretch eases over to it.
@@ -493,6 +507,16 @@ mobs, in main rivers, tributaries and small streams alike.
 | River | 150 m³/s, 0.08 % | 1.4 m/s | 2.6 m/s | 2.7 / 5.1 blocks/s | sprinting / no |
 | Large lowland river | 1500 m³/s, 0.012 % | 1.5 m/s | 2.5 m/s | 3.1 / 4.9 blocks/s | sprinting / no |
 | Gorge with rapids | 120 m³/s, 2 % | 2.6 m/s | 5.3 m/s | 5.3 / 10.5 blocks/s | no / no |
+
+That is mid-stream in rivers of a textbook's form. In a world, over all of the water from bank to bank (368,000 river columns
+in fourteen places of one world, 3.75 m a block, at the mean flow), half of the columns run slower than the first number and
+one in twenty faster than the second:
+
+| Width | Nearly level (under 0.03 %) | 0.2 to 1 % | 1 to 4 % | Steeper than 4 % | Fastest column |
+|---|---|---|---|---|---|
+| Brooks, under 12 m | 0.18 / 0.44 m/s | 0.30 / 0.56 m/s | 0.30 / 0.56 m/s | 0.48 / 0.76 m/s | 2.9 m/s |
+| Tributaries, 30 to 80 m | 0.62 / 1.64 m/s | 1.14 / 1.76 m/s | 1.44 / 2.18 m/s | 1.98 / 2.74 m/s | 3.4 m/s |
+| Rivers, 80 to 250 m | 1.08 / 2.02 m/s | 1.22 / 2.22 m/s | 1.48 / 2.30 m/s | 1.70 / 2.36 m/s | 3.1 m/s |
 
 **What it does to you.**
 

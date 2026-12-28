@@ -61,12 +61,16 @@ public final class BreakerTable {
         after(frames);
     }
 
-    /** The turbulent bore: a long back and a front that tumbles down at about forty degrees. */
+    /**
+     * The turbulent bore: a front that tumbles down at about forty degrees and a long low back, nine heights long (a broken
+     * wave has the shape of a saw's tooth, its back falls away nearly evenly to the next wave; the numbers are our choice).
+     */
     private void bore() {
         for (int i = 0; i < REAR; i++) {
-            float t = i / (float) (REAR - 1);
-            boreX[i] = -5f + 5f * t;
-            boreY[i] = (float) (0.95 * Math.pow(t, 1.6));
+            // (the points close together at the crest, where the froth is)
+            double t = Math.pow(1 - i / (double) (REAR - 1), 1.5);
+            boreX[i] = (float) (-9 * t);
+            boreY[i] = (float) (0.95 * Math.pow(1 - t, 1.3));
         }
         int m = POINTS - REAR;
         for (int i = 0; i < m; i++) {
@@ -109,6 +113,20 @@ public final class BreakerTable {
         }
         stage[f] = 1.5f;
         stage[f + 1] = 2.2f;
+    }
+
+    /** The radius of a round tube as large as the one the lip shuts, in breaker heights. */
+    public double tube() {
+        int f = 0, tip = REAR + TOP - 1;
+        while (f < stage.length - 3 && stage[f] < 1) f++;
+        double area = 0;
+        for (int i = tip; i < POINTS; i++) {
+            // from the tip round the tube to the water below the tip, and back up to it
+            int n = i + 1 < POINTS && x[f][i] <= x[f][tip] ? i + 1 : tip;
+            area += x[f][i] * y[f][n] - x[f][n] * y[f][i];
+            if (n == tip) break;
+        }
+        return Math.sqrt(Math.abs(area) / 2 / Math.PI);
     }
 
     public float firstStage() {

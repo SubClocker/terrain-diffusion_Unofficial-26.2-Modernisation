@@ -175,7 +175,7 @@ final class Decor {
 
     // ================================================================================================= yards
 
-    /** Washing over a line between two posts, or nets drying where {@code nets}; along {@code r}, {@code len} long. */
+    /** Washing over a rail between two posts, or nets drying where {@code nets}; along {@code r}, {@code len} long. (Over a chain the cloth would hang in the air.) */
     static void line(Layout l, int x, int z, int y, Direction r, int len, Palette p, boolean nets, long h) {
         String[] cloth = nets ? new String[]{"brown_carpet", "gray_carpet", "brown_carpet", "green_carpet"} : new String[]{"white_carpet", "white_carpet", "light_blue_carpet", "red_carpet", "yellow_carpet", "light_gray_carpet"};
         for (int k = 0; k < len; k++) {
@@ -184,7 +184,7 @@ final class Decor {
                 l.o.set(bx, y, bz, p.fence());
                 l.o.set(bx, y + 1, bz, p.fence());
             } else {
-                l.o.set(bx, y + 1, bz, chain(r.getAxis()));
+                l.o.set(bx, y + 1, bz, p.fence());
                 long q = SettlementIndex.mix(h, k, 2);
                 if ((q & 7) != 0) l.o.set(bx, y + 2, bz, b(cloth[(int) Math.floorMod(q >>> 5, (long) cloth.length)]));
             }
@@ -266,7 +266,7 @@ final class Decor {
                 for (int v = 0; v < 4; v++) l.o.set(bx, y + v, bz, v == 0 ? p.dressedWall() : p.fence());
                 mark(l, bx, bz);
             } else {
-                l.o.set(bx, y + 4, bz, chain(r.getAxis()));
+                l.o.set(bx, y + 4, bz, chain(k == n / 2 ? Direction.Axis.Y : r.getAxis()));   // (down to the lantern in the middle)
                 if (k == n / 2) l.o.set(bx, y + 3, bz, s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
             }
             if (k == 0 || k == n) l.o.set(bx, y + 4, bz, p.fence());

@@ -399,8 +399,13 @@ public final class GrowthCheck {
 
     /** Where the feet are of somebody who comes to a column from {@code from}: at most one block up or down and two blocks of room; MIN_VALUE where nobody can. */
     static int feet(Ground g, int x, int from, int z) {
-        for (int y = from + 1; y >= from - 1; y--) if (g.get(x, y - 1, z).blocksMotion() && open(g.get(x, y, z)) && open(g.get(x, y + 1, z))) return y;
+        for (int y = from + 1; y >= from - 1; y--) if (g.get(x, y - 1, z).blocksMotion() && !(y > from && high(g.get(x, y - 1, z))) && open(g.get(x, y, z)) && open(g.get(x, y + 1, z))) return y;
         return Integer.MIN_VALUE;
+    }
+
+    /** A block nobody gets onto from the ground beside it: it stops one half a block above its top. */
+    static boolean high(BlockState s) {
+        return s.getBlock() instanceof net.minecraft.world.level.block.FenceBlock || s.getBlock() instanceof net.minecraft.world.level.block.WallBlock || s.getBlock() instanceof FenceGateBlock;
     }
 
     static boolean open(BlockState s) {
@@ -525,6 +530,11 @@ public final class GrowthCheck {
         System.out.println(o);
     }
 
+    private static boolean field(FieldNet.Field[] of) {
+        for (FieldNet.Field f : of) if (f != null && Fields.kind(f) == ' ') return true;
+        return false;
+    }
+
     /** How many gates stand side by side in the fences of the fields, and whether fields are left out where nobody thinks of their village. */
     private static void edges(SettlementPlan p, Ground g) {
         Set<Long> open = new HashSet<>(), seen = new HashSet<>();
@@ -551,7 +561,7 @@ public final class GrowthCheck {
         FieldNet net = p.land.net;
         for (int z = (net.z0 * FieldNet.S >> 4) - 4; z <= ((net.z0 + net.h) * FieldNet.S >> 4) + 4; z++)
             for (int x = (net.x0 * FieldNet.S >> 4) - 4; x <= ((net.x0 + net.w) * FieldNet.S >> 4) + 4; x++) {
-                if (!p.land.touches(x << 4, z << 4, 64) || !Fields.near(p, x << 4, z << 4, RoadTile.of(x, z), 0)) continue;
+                if (!p.land.touches(x << 4, z << 4, 64) || !field(Fields.shown(p, x << 4, z << 4, RoadTile.of(x, z), 0))) continue;
                 fields++;
                 if (SettlementPlacer.near((x << 4) + 8, (z << 4) + 8, 12).stream().anyMatch(q -> q.s().id() == p.settlement.id())) continue;
                 cut++;
@@ -918,7 +928,7 @@ public final class GrowthCheck {
         System.out.println((beyond == 0 ? "PASS " : "FAIL ") + beyond + " looks of a drawing beyond its own chunk" + over);
         whole &= beyond == 0;
         System.out.println((whole ? "PASS" : "FAIL") + " drawings broken off: " + broken + " of " + drawn + " chunks; houses not whole: " + thin + " of " + houses + "; warnings in the log: " + warned + fault);
-        boolean linked = bridges == null || bridges.report();
+        boolean linked = bridges == null || BridgeEnds.planted() & bridges.report();
         System.out.println((stray == 0 ? "PASS " : "FAIL ") + stray + " of " + pens + " herds can get out of their pasture, " + across + " of these pastures lie in more than one terrain tile" + strays);
         if (fields > 0) System.out.println((cut == 0 && gates.keySet().stream().allMatch(n -> n < 5) ? "PASS " : "LOOK ") + cut + " of " + fields + " chunks with fields are cut off at the end of what a village may reach" + cuts
                 + "; gates in the fences by columns side by side " + gates + rows + "; streets over the parapets of " + heads + " bridge heads and " + walls + " quays and terraces");
@@ -931,6 +941,8 @@ public final class GrowthCheck {
         System.out.println(String.format(Locale.ROOT, "%s %.2f %% of %d walked blocks near houses have no light", darkness < 0.01 * walked ? "PASS" : "DARK", 100.0 * darkness / Math.max(1, walked), walked) + (lanes == 0 ? "" : String.format(Locale.ROOT, "; of %d in the back lanes of poor places %.1f %%", lanes, 100.0 * unlit / lanes)) + shades);
         System.out.println((steep == 0 && lips == 0 ? "PASS " : "CART ") + steep + " of " + road + " samples of main roads climb more than one in six" + climbs + " " + lips + " have a step of more than half a block" + steps);
         System.out.println((noticed == barred ? "PASS " : "FAIL ") + noticed + " of " + barred + " doors with a stone before them are seen to be shut");
+        // (in this program, since starting one more takes longer than the few hundred places that are tried)
+        ClearAirCheck.sample();
         System.exit(few == 0 && filled == 0 && whole && flooded == 0 && crowded.isEmpty() && bare == 0 && lostRoads == 0 && stray == 0 && linked && crammed.isEmpty() && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
     }
 }

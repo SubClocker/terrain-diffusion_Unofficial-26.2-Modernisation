@@ -122,6 +122,8 @@ final class Industry {
 
     private Paint spoil() { return f.mix(Look.name(raw), "gravel", 35, "coarse_dirt", 15); }
 
+    private BlockState slabBottom(BlockState full) { return bottom(slabOf(full)); }
+
     private BlockState slabOf(BlockState full) {
         BlockState s = B(Look.name(full) + "_slab");
         return s.isAir() ? B("cobblestone_slab") : s;
@@ -187,7 +189,18 @@ final class Industry {
             Room r = in.room(h.grow(-1), 0, 3, at);
             r.anywhere(B("chest"));
             in.lamps(r);
-        } else if (yard < 0.75) {   // rails on a trestle over the end of the heap
+        } else if (yard >= 0.8 || w < 13 && yard < 0.3) {   // an ore bin on legs, a chute over the cart below it
+            int a = left ? 1 : w - 4;
+            for (int x = a; x < a + 3; x += 2) for (int z = 1; z < 4; z += 2) for (int y = 0; y < 2; y++) k.set(x, y, z, Frame.log(B(wood + "_log"), Direction.Axis.Y));
+            for (int x = a; x < a + 3; x++) for (int z = 1; z < 4; z++) {
+                boolean mid = x == a + 1 && z == 2;
+                k.set(x, 2, z, mid ? B(wood + "_trapdoor") : top(B(wood + "_slab")));
+                k.set(x, 3, z, mid ? raw : B(wood + "_planks"));
+                if (mid) k.set(x, 4, z, k.roll(533) < 0.5 ? slabBottom(raw) : ore(x, 4, z));
+            }
+            for (int z = 1; z < 4; z++) k.set(a + 1, 0, z, B("rail"));
+            for (int i = 1; i < 3; i++) k.put(left ? a + 3 : a - 1, 0, i, i == 1 ? raw : slabBottom(raw));
+        } else if (yard < 0.65) {   // rails on a trestle over the end of the heap
             heap(left ? 1.4 : w - 2.4, 1.8, 2.6, 2.4, spoil(), slabOf(raw));
             for (int i = 1; i < c - 1; i++) { int x = left ? c - i : c + i; if (k.free(x, 0, 3)) k.set(x, 0, 3, B("rail")); }
         } else heap(left ? 1.6 : w - 2.6, 2.6, 2.7, 2.6, spoil(), slabOf(raw));

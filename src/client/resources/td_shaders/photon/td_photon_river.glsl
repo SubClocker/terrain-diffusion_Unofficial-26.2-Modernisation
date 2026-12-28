@@ -23,10 +23,11 @@ struct TdRiver {
     vec2 flow;      // blocks/s
     float white;    // 0..1
     float on;       // 0..1
+    float mouth;    // 1; less where it runs out into the sea
 };
 
 TdRiver td_river(vec2 scene_xz) {
-    TdRiver r = TdRiver(vec2(0.0), 0.0, 0.0);
+    TdRiver r = TdRiver(vec2(0.0), 0.0, 0.0, 1.0);
     if (uRiverBox.z <= 0.0) return r;
     vec2 uv = (cameraPositionFract.xz + scene_xz - uRiverBox.xy) / uRiverBox.z;
     vec2 e = min(uv, 1.0 - uv);
@@ -36,16 +37,20 @@ TdRiver td_river(vec2 scene_xz) {
     if (t.w < 0.01) return r;
     r.flow = t.xy / t.w;   // (texels without running water hold zeros)
     r.white = max(t.z, 0.0) / t.w;
-    r.on = inside * smoothstep(0.05, 0.4, t.w);
+    // (in its mouth the sea's look takes over)
+    r.mouth = clamp(td_sea_texel(uv).z / t.w, 0.0, 1.0);
+    r.on = inside * smoothstep(0.05, 0.4, t.w) * r.mouth;
     return r;
 }
 
-// How much the surf's mesh covers the sea here (0..1): the still water under it lies still.
+// How far the sea's own heave is kept down here (0..1): under the surf's mesh, which has the waves in its shape, and where a
+// river has the water.
 float td_surf_cover(vec2 scene_xz) {
     if (uRiverBox.z <= 0.0) return 0.0;
     vec2 uv = (cameraPositionFract.xz + scene_xz - uRiverBox.xy) / uRiverBox.z;
     if (clamp(uv, 0.0, 1.0) != uv) return 0.0;
-    return clamp(-td_river_texel(uv).z, 0.0, 1.0);
+    vec4 t = td_sea_texel(uv);
+    return 1.0 - (1.0 - clamp(t.y, 0.0, 1.0)) * (1.0 - clamp(t.z, 0.0, 1.0));
 }
 
 // Value noise of k cells a block drawn out along the current (samples in a row along it, pace blocks apart), 0..1 with its
@@ -89,14 +94,14 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
         float wide = td_foam_patches(scene_xz, 4, 92u);
         bunch = smoothstep(0.50, 0.80, 0.65 * held + 0.35 * wide);
         // the current is never straight: its threads wind, and are here longer and there shorter
-        wind = vec2(-dir.y, dir.x) * (1.5 * (td_foam_patches(scene_xz, 2, 93u) - 0.5) + 0.7 * (td_foam_patches(scene_xz, 1, 94u) - 0.5));
-        pace = mix(0.05, 0.20, smoothstep(0.25, 0.75, td_foam_patches(scene_xz, 2, 95u)));
+        wind = vec2(-dir.y, dir.x) * (0.9 * (td_foam_patches(scene_xz, 2, 93u) - 0.5) + 0.25 * (td_foam_patches(scene_xz, 1, 94u) - 0.5));
+        pace = mix(0.10, 0.28, smoothstep(0.25, 0.75, td_foam_patches(scene_xz, 2, 95u)));
         shear = clamp(abs(length(td_river_texel((base + across) / uRiverBox.z).xy) - length(td_river_texel((base - across) / uRiverBox.z).xy)) / max(speed, 0.5) * 3.0 - 0.2, 0.0, 1.0);
     }
     float near = 1.0 - smoothstep(0.04, 0.22, footprint), mid = 1.0 - smoothstep(0.15, 0.6, footprint);
     // standing waves, their crests across the current, drawn in the two nearest of 16 fixed directions
-    float stand = smoothstep(0.35, 1.0, v) * (0.35 + 0.90 * r.white) * mid * (1.0 - 0.75 * wake.near), crest = 0.0;   // (behind a thing stand its own waves)
-    if (stand > 0.01) {
+    float stand = smoothstep(0.35, 1.0, v) * (0.35 + 0.90 * r.white) * mid * (1.0 - wake.near), crest = 0.0;   // (behind a thing stand its own waves)
+    if (stand > 0.03) {
         float len = clamp(0.64 * v * v, 0.7, 5.0);
         float o = log2(len);
         float a = atan(dir.y, dir.x) * (16.0 / 3.14159265), a0 = floor(a), t = a - a0;
@@ -130,7 +135,6 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
     // boils, ripples and white water ride on the current
     float norm = 0.0, foam_w = 0.0;
     vec2 ride = vec2(0.0);
-    vec4 loose = vec4(0.0);   // (opacity, light and relief of what no one thing in the river has left)
     for (int i = 0; i < 2; i++) {
         float c = uRiverBox.w + 0.5 * float(i);
         float ph = fract(c), w = 1.0 - abs(2.0 * ph - 1.0);
@@ -157,7 +161,7 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
                 float lot = max(bunch, shear);
                 if (lot > 0.0) {
                     float t = 1.02 - 0.42 * lot, fine = mix(0.5, td_river_streaks(at + wind, dir, 5, pace, salt + 5u), mid);
-                    float sum = 0.60 * fine + 0.40 * td_foam_noise(at + wind, 1, salt + 6u).x, thick = smoothstep(t - 0.12, t + 0.16, sum);
+                    float sum = 0.60 * fine + 0.40 * td_foam_noise(at + wind, 1, salt + 6u).x, thick = smoothstep(t - 0.17, t + 0.26, sum);
                     if (thick > 0.0 && near > 0.0) {
                         // close by it is no paint but bubbles: torn at the edges, open inside
                         vec3 a = td_foam_noise(at + 0.6 * wind, 7, salt + 7u), b = td_foam_noise(at + 0.03 * a.yz, 19, salt + 8u);
@@ -173,29 +177,28 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
             relief += w * rl * f;
             light += w * li;
         }
-        if (wake.loose > 0.0 && wake.cover > 0.004) {
-            vec2 rl;
-            float li, f = td_foam(at, wake.cover, footprint, rl, li);
-            loose += w * vec4(f, li * f, rl * f);
-        }
         foam_w += w;
     }
     grad += ride / sqrt(max(norm, 1e-3));
     foam /= foam_w;
     relief /= foam_w;
     light = light > 0.0 ? light / foam_w : 1.0;
-    if (loose.x > 0.0) {
-        loose.yzw /= loose.x;
-        float part = wake.loose * loose.x / foam_w, all = wake.foam + part;
-        wake.light = mix(wake.light, loose.y, part / all);
-        wake.relief += part * loose.zw;
-        wake.foam = all;
-    }
+    // (white water shows the light and the shade of a wave more than clear water does: no light comes through it from below)
+    grad *= 1.0 + 0.6 * wake.foam;
     // (what the things in the river leave behind lies over it)
     light = mix(light, wake.light, wake.foam);
     relief = relief * (1.0 - wake.foam) + wake.relief;
     foam = 1.0 - (1.0 - foam) * (1.0 - wake.foam);
     return grad;
+}
+
+// What faces the viewer (who looks along v) of a river's waves with normal n. The back of a crest is hidden by the crest
+// itself, but here the surface is straight from one block's corner to the next, and round the edge some of it shows: turned
+// away from the eye it would be a dark slit or a bright mirror all along the crest. So nothing is seen flatter than a part of
+// how still water would be.
+vec3 td_river_facing(vec3 n, vec3 v) {
+    float d = -dot(n, v), least = 0.45 * abs(v.y), over = d - least;
+    return normalize(n - v * (least + 0.5 * (over + sqrt(over * over + 0.0036)) - d));
 }
 
 #endif // TD_PHOTON_RIVER_INCLUDED

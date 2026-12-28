@@ -1085,7 +1085,7 @@ final class PlazaLook {
         else sett(x, z);
     }
 
-    /** What time and neglect do: moss in the joints by the walls, grass where nobody walks, stones gone and gravel in their place. */
+    /** What time and neglect do: moss in the joints, stones gone and gravel in their place, and in poor places grass at the foot of the walls. */
     private void wear(int x, int z, int e, int way, double v, double fine) {
         if (q.stage < 2) return;
         BlockState top = l.top[l.t.i(x, z)];
@@ -1094,8 +1094,33 @@ final class PlazaLook {
         for (Direction d : Direction.Plane.HORIZONTAL) rim |= l.walkable(x + d.getStepX(), z + d.getStepZ()) && l.lv[l.t.i(x + d.getStepX(), z + d.getStepZ())] < l.lv[l.t.i(x, z)];
         double bad = (1 - q.upkeep) * (1 - q.upkeep), quiet = way > 3 ? 1 : way > 1 ? 0.45 : 0.1, patch = Layout.noise(x, z, 5, q.seed + 9);
         if (st.mossy() != st.sett() && fine < f.damp * (e < 2 ? 0.3 : 0.05 + 0.5 * bad) * (patch > 0.5 ? 1.5 : 0.4)) put(x, z, st.mossy(), st.mossySlab());
-        else if (rim) return;
-        else if (patch > 1 - 1.1 * bad * quiet && f.damp > 0.12) put(x, z, s(Blocks.GRASS_BLOCK), null);
-        else if (patch < 0.42 * bad && v < 0.6) put(x, z, s(Blocks.GRAVEL), null);
+        else if (rim || top == st.flag() || top == st.drain() && top != st.sett()) return;   // the bands are the best stones, and last
+        else if (patch > 1 - 1.1 * bad * quiet && f.damp > 0.12) {
+            if (way > 1 && f.wealth < 0.4 && corner(x, z)) put(x, z, s(Blocks.GRASS_BLOCK), null);
+            else if (st.mossy() != st.sett() && fine < 0.45) put(x, z, st.mossy(), st.mossySlab());
+            else if (fine > 0.9) put(x, z, s(Blocks.GRAVEL), null);
+        } else if (patch < 0.42 * bad && v < 0.6) put(x, z, s(Blocks.GRAVEL), null);
     }
+
+    /** Where nobody steps: right at a wall, a fence or a trunk, two blocks clear of all doors and of everything that is put up on the square. */
+    private boolean corner(int x, int z) {
+        boolean at = false;
+        for (int dz = -2; dz <= 2; dz++)
+            for (int dx = -2; dx <= 2; dx++) {
+                int cx = x + dx, cz = z + dz;
+                byte k = l.at(cx, cz);
+                boolean by = Math.abs(dx) < 2 && Math.abs(dz) < 2, tree = l.trunk(cx, cz, 1);
+                if (by && (tree || k == Layout.PLOT || k == Layout.WALL || k == Layout.FENCE)) at = true;
+                if (k == Layout.THING || l.walkable(cx, cz) && l.taken(cx, cz) && !tree) return false;
+            }
+        if (!at) return false;
+        if (thresholds == null) {
+            thresholds = new java.util.ArrayList<>();
+            for (Plot o : f.plots) if (!o.gone) for (int[] d : f.doorsOf(o)) thresholds.add(new int[]{o.wx(d[0], d[1]), o.wz(d[0], d[1])});
+        }
+        for (int[] d : thresholds) if (Math.max(Math.abs(d[0] - x), Math.abs(d[1] - z)) < 4) return false;
+        return true;
+    }
+
+    private List<int[]> thresholds;
 }

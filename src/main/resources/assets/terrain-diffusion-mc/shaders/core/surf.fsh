@@ -130,10 +130,16 @@ void main() {
         vec2 px = floor(across * cells) / cells, q = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * px * 1.6 + seed * vec2(3.7, 1.9);
         vec2 drift = (1.0 - surf.r) * vec2(0.9, -0.7) + 40.0;
         float n = 0.50 * noise(q + drift) + 0.28 * noise(q * 2.7 + 90.0 - drift) + 0.22 * noise(q * 7.1 + 30.0 + drift);
+        if (surf.g > 0.5) {
+            // (a clod of froth the roller throws up: whole, with a torn outline, darker below, its foot in the froth it lies in)
+            if (length(px) > 0.16 + 1.05 * n || px.y + 0.8 * (n - 0.5) < -0.5 || hash(floor(across * cells) + 100.0 + seed * 7.0) > surf.r) discard;
+            color = vec4(light * mix(0.74, 1.0, smoothstep(-0.6, 0.4, px.y + n - 0.5)), 1.0);
+        } else {
         float dense = surf.r * smoothstep(0.34, 0.80, n + 0.30 * (1.0 - r) - 0.45 * r * r) * (1.0 - smoothstep(0.55, 1.0, r));
         float lot = hash(floor(across * cells) + 100.0 + seed * 7.0 + floor(surf.r * 12.0) * 31.0);
         if (lot > 0.9 * dense) discard;
         color = vec4(light * (0.86 + 0.14 * hash(floor(across * cells) + 50.0)), 0.70 + 0.25 * smoothstep(0.1, 0.6, dense));
+        }
     } else if (surf.a > 0.6) {
         vec3 run = running(world, surf.r * TextureMat[1].w);
         run.xy *= surf.g;

@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.OnnxModel;
 import com.github.xandergos.terraindiffusionmc.pipeline.PipelineModels;
 import com.github.xandergos.terraindiffusionmc.pipeline.StandInModels;
 import com.github.xandergos.terraindiffusionmc.weather.SnowWeather;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherModel;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 
@@ -19,7 +20,7 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Self-checking test (run its main; the argument is a game folder with the terrain models' data files): the snow of a world that is closed while its thread is still at work leaves no trace in the
@@ -213,15 +214,15 @@ public final class SnowpackChangeCheck {
                 close();
                 SnowpackData d = data(null);
                 open(B, TIME_B, d);
-                AtomicBoolean atWork = (AtomicBoolean) field(Snowpack.class, "BUSY");
+                AtomicInteger atWork = (AtomicInteger) field(Snowpack.class, "BUSY");
                 if (busy) own(d, TIME_B);
-                atWork.set(true);   // B's thread is at work
+                atWork.set(WorldCaches.number());   // B's thread is at work
                 held.go.countDown();
                 t.join();
                 String when = who + " of A ends " + (busy ? "after" : "before") + " B's first step: ";
                 ok(busy ? saved(d).equals(b) : saved(d).isEmpty(), when + "nothing of A is saved with B");
                 ok(nodes().size() == (busy ? 1 : 0), when + "no point of A is in use in B");
-                ok(atWork.get(), when + "B's thread still counts as at work");
+                ok(atWork.get() == WorldCaches.number(), when + "B's thread still counts as at work");
                 ok(own(d, TIME_B).equals(b), when + "B's snow is as if A had never been");
                 close();
             }

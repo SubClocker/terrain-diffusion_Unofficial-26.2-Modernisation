@@ -565,6 +565,17 @@ public final class LocalTerrainProvider {
     }
 
     /**
+     * The rivers of coarse cell (ci, cj) as they lie on its finished ground, for a map: null where the cell is not finished,
+     * a record without courses where it is and has no river. Never computes; safe from any thread. Every cell is told of as
+     * it is finished: {@link com.github.xandergos.terraindiffusionmc.hydro.FinishedRivers#listen}.
+     */
+    public static com.github.xandergos.terraindiffusionmc.hydro.FinishedRivers finishedRivers(int ci, int cj) {
+        LocalTerrainProvider p = INSTANCE;
+        var r = p == null ? null : p.pipeline.rivers();
+        return r == null ? null : r.finished(ci, cj);
+    }
+
+    /**
      * Elevation (m), mean temperature (degC), annual precipitation (mm), temperature seasonality
      * (BIO4) and precipitation seasonality (BIO15, %) of coarse cell (ci, cj) where the drainage
      * network has already been solved there, else null. Never computes; safe

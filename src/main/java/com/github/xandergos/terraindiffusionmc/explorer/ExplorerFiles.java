@@ -65,10 +65,14 @@ final class ExplorerFiles {
     }
 
     static void write(Path f, String text) throws IOException {
+        write(f, text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static void write(Path f, byte[] data) throws IOException {
         Files.createDirectories(f.getParent());
         Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
         try (FileChannel c = FileChannel.open(tmp, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
-            for (ByteBuffer b = StandardCharsets.UTF_8.encode(text); b.hasRemaining(); ) c.write(b);
+            for (ByteBuffer b = ByteBuffer.wrap(data); b.hasRemaining(); ) c.write(b);
             c.force(true);
         }
         try {

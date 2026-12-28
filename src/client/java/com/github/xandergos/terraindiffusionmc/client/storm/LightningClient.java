@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.client.storm;
 
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import com.github.xandergos.terraindiffusionmc.client.shader.WeatherShaderBridge;
+import com.github.xandergos.terraindiffusionmc.client.shader.WorldOrigin;
 import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
 import com.github.xandergos.terraindiffusionmc.weather.FlashEnvelope;
 import com.github.xandergos.terraindiffusionmc.weather.LightningEvent;
@@ -79,6 +80,7 @@ public final class LightningClient {
     private static float ambient, brightest;
     private static final float[] BRIGHTEST_POS = new float[3];
     private static double frameTime = Double.NaN;
+    private static int originX, originZ;
     private static int version;
 
     /** Called once from the client entrypoint. */
@@ -287,8 +289,11 @@ public final class LightningClient {
      * Returns a number that changes whenever the data did.
      */
     public static int frame(double t) {
-        if (t == frameTime) return version;
+        int ox = WorldOrigin.x(), oz = WorldOrigin.z();
+        if (t == frameTime && ox == originX && oz == originZ) return version;
         frameTime = t;
+        originX = ox;
+        originZ = oz;
         version++;
         java.util.Arrays.fill(TEXELS, 0f);
         count = 0;
@@ -310,9 +315,9 @@ public final class LightningClient {
             ambient += (float) (i / (1.0 + k * k));
             if (i > brightest) {
                 brightest = i;
-                BRIGHTEST_POS[0] = (float) f.x;
+                BRIGHTEST_POS[0] = (float) (f.x - ox);
                 BRIGHTEST_POS[1] = (float) f.y;
-                BRIGHTEST_POS[2] = (float) f.z;
+                BRIGHTEST_POS[2] = (float) (f.z - oz);
             }
             int at = n < MAX_FLASHES ? n++ : -1;
             if (at < 0) {
@@ -334,13 +339,13 @@ public final class LightningClient {
                 hz = f.z + f.dirZ * run;
             }
             int a = j * 4, b = (MAX_FLASHES + j) * 4;
-            TEXELS[a] = (float) hx;
+            TEXELS[a] = (float) (hx - ox);
             TEXELS[a + 1] = (float) f.y;
-            TEXELS[a + 2] = (float) hz;
+            TEXELS[a + 2] = (float) (hz - oz);
             TEXELS[a + 3] = level[j];
             TEXELS[b] = f.e.type();
-            TEXELS[b + 1] = (float) (f.e.type() == LightningEvent.CLOUD_TO_CLOUD ? f.tailX : f.groundY);
-            TEXELS[b + 2] = (float) f.tailZ;
+            TEXELS[b + 1] = (float) (f.e.type() == LightningEvent.CLOUD_TO_CLOUD ? f.tailX - ox : f.groundY);
+            TEXELS[b + 2] = (float) (f.tailZ - oz);
             TEXELS[b + 3] = (float) (GLOW_M / mpb);
         }
         count = n;
@@ -348,7 +353,7 @@ public final class LightningClient {
         return version;
     }
 
-    /** 16 x 2 RGBA floats: row 0 the light (x, y, z blocks; w brightness), row 1 (type, CG ground y / CC tail x, CC tail z, glow radius in blocks). */
+    /** 16 x 2 RGBA floats: row 0 the light (x, y, z blocks, x and z here as all of them from the {@link WorldOrigin}; w brightness), row 1 (type, CG ground y / CC tail x, CC tail z, glow radius in blocks). */
     public static float[] texels() {
         return TEXELS;
     }

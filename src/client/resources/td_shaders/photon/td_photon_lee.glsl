@@ -21,6 +21,12 @@ vec4 td_river_texel(vec2 uv) {
     return textureLod(uRiverWakeTex, (vec2(0.0, 1024.0) + clamp(uv * 256.0, 0.5, 255.5)) * TD_WAKE_TEXEL, 0.0);
 }
 
+// What the sea does there: the share of its waves' energy that comes there, how much the surf's sheet covers it, how much of
+// the water's look is a river's (each 0..1), 0. RiverSurface.sea.
+vec4 td_sea_texel(vec2 uv) {
+    return textureLod(uRiverWakeTex, (vec2(512.0, 1280.0) + clamp(uv * 256.0, 0.5, 255.5)) * TD_WAKE_TEXEL, 0.0);
+}
+
 // How much of the sea's waves come here past the land about (0..1, a share of their energy): the sea state's cells are 64
 // blocks wide, wider than many an inlet.
 float td_open_water(vec2 scene_xz) {
@@ -29,7 +35,7 @@ float td_open_water(vec2 scene_xz) {
     vec2 e = min(uv, 1.0 - uv);
     float inside = smoothstep(0.0, 0.12, min(e.x, e.y));
     if (inside <= 0.0) return 1.0;
-    return 1.0 - inside * clamp(-td_river_texel(uv).w, 0.0, 1.0);
+    return 1.0 - inside * (1.0 - clamp(td_sea_texel(uv).x, 0.0, 1.0));
 }
 
 #endif // TD_PHOTON_LEE_INCLUDED

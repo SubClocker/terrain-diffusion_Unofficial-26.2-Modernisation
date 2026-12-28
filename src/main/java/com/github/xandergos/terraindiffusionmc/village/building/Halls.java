@@ -420,6 +420,10 @@ final class Halls {
         main.floor(paving);
         for (Wing g : m.wings) g.floor(paving);
         m.build();
+        if (form == Market.LOGGIA) {   // before the tables, which leave the way to it free
+            Wing g = m.wings.get(0);
+            m.door(g, Direction.NORTH, g.face(Direction.NORTH).n / 2);
+        }
         Room r = in.room(goods, 0, main.high);
         for (Direction s : Frame.SIDES) {   // ways in on all sides
             Face a = f.face(goods, s);
@@ -441,8 +445,6 @@ final class Halls {
         } else tables(r, goods, form);
         if (form == Market.LOGGIA) {
             Wing g = m.wings.get(0);
-            Face a = g.face(Direction.NORTH);
-            m.door(g, Direction.NORTH, a.n / 2);
             Room o = in.room(g.inner(), 0, high);
             for (Direction q2 : new Direction[]{Direction.EAST, Direction.WEST}) { int[] at = o.wallSpot(q2); if (at != null && o.job(at[0], at[1], B(q2 == Direction.EAST ? "grindstone" : "cartography_table").trySetValue(BlockStateProperties.ATTACH_FACE, net.minecraft.world.level.block.state.properties.AttachFace.FLOOR), q2 == Direction.EAST ? "weaponsmith" : "cartographer")) break; }
             for (int i = 0; i < 3; i++) o.anywhere(Inside.barrel());
@@ -513,6 +515,7 @@ final class Halls {
     }
 
     private void table(Room r, int x, int z) {
+        if (k.before(x, z)) return;
         double q = k.h(x, 41, z);
         if (q < 0.12) { if (r.put(x, z, Inside.barrel()) && k.h(x, 42, z) < 0.4) k.set(x, 1, z, Inside.barrel()); return; }
         if (!r.put(x, z, q < 0.6 ? Kit.top(l.boardSlab) : stair(l.boardStair, Direction.NORTH, true)) || q > 0.92) return;
