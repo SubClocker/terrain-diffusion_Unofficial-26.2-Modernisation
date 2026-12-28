@@ -421,7 +421,8 @@ public final class SurfManager {
             }
         }
         boolean vanilla = SurfRenderer.vanilla();
-        RiverSurface r = river != null && (vanilla ? river.rivers : !river.falls.isEmpty()) ? river : null;
+        // (a pack that knows the rivers draws them, and what falls over their steps, on the game's own water: td_photon_fall.glsl)
+        RiverSurface r = vanilla && river != null && river.rivers ? river : null;
         if (f == null && r == null) {
             drop(shown);
             shown = null;
@@ -473,10 +474,10 @@ public final class SurfManager {
                 MESH.drops = q.drops;
                 MESH.nearFirst = !vanilla;   // (the own shader draws the depth first)
                 MESH.build(TRAIN, at, eye.x, eye.y, eye.z, still, far, foam);
-                if (r != null && vanilla) MESH.rivers(r, eye.x, eye.z, RIVER_RADIUS);
-                // (a pack that knows the rivers draws a high fall on the game's own falling water, which stands before this
-                // sheet; over a step of one block none stands there)
-                if (r != null) MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS, vanilla ? Double.MAX_VALUE : 1.6);
+                if (r != null) {
+                    MESH.rivers(r, eye.x, eye.z, RIVER_RADIUS);
+                    MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS);
+                }
                 into.swimHeight = f == null ? Float.NaN : MESH.water(TRAIN, at, bx, bz, into.swim);
                 into.heard = f == null ? null : MESH.heard;
                 into.impacts = MESH.impacts.isEmpty() ? List.of() : new ArrayList<>(MESH.impacts);
@@ -566,7 +567,7 @@ public final class SurfManager {
             else riverHold = ticks + AGAIN;
         }
         wakes(level, eye);
-        if (river != null) river.look(level, FALLS_A_TICK);
+        if (river != null && SurfRenderer.vanilla()) river.look(level, FALLS_A_TICK);   // (for SurfMesh.falls)
         if (ticks % 5 != 0 || ticks < riverHold) return;
         if (level.dimension() != Level.OVERWORLD || !SurfRenderer.packKnows() && !(SurfRenderer.vanilla() && wanted(level))) {
             river = null;
