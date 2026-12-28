@@ -1019,9 +1019,7 @@ final class GroundDetail {
             for (int p = 0; p < H2 * W2; p++) if (water[p] != RiverCarver.NO_WATER) fade[p] = 0f;
         }
         if (router == null) return;
-        float near = 30f;           // fade distance beyond the carved banks (m)
-        float clampDist = 40f;      // keep the ground above the water this far out (m)
-        float marginPx = (clampDist + 2f * bm) / RES;
+        float marginPx = (CLAMP + 2f * bm) / RES;
         int cell = HydroNetwork.CELL;
         int ci0 = Math.floorDiv((int) Math.floor(z0 / (double) scale - marginPx - 1), cell);
         int ci1 = Math.floorDiv((int) Math.ceil((z0 + H2) / (double) scale + marginPx + 1), cell);
@@ -1034,6 +1032,17 @@ final class GroundDetail {
                 if (!cr.isEmpty()) cells.add(cr);
             }
         }
+        banks(fade, floorMin, preCarve, cells, H2, W2, z0, x0, scale, bm);
+    }
+
+    /** Keep the ground above the water this far out from the carved banks (m). */
+    private static final float CLAMP = 40f;
+
+    /** The fade and the lowest heights beside the rivers and lakes of these cells. */
+    static void banks(float[] fade, float[] floorMin, float[] preCarve, java.util.List<RiverRouter.CellRivers> cells,
+                      int H2, int W2, int z0, int x0, int scale, float bm) {
+        final float near = 30f;           // fade distance beyond the carved banks (m)
+        final float clampDist = CLAMP, marginPx = (clampDist + 2f * bm) / RES;
         // The pieces of a river overlap many times over: a block is beside dozens of them, of which one or two count. First,
         // for squares of blocks, how far beyond a bank all of the square is at most, and what its lowest height is at least.
         final int S = SQUARE, across = (W2 + S - 1) / S, squares = (H2 + S - 1) / S * across;
