@@ -516,11 +516,6 @@ public final class Monasteries {
         return at(m, true);
     }
 
-    /** Buildings of a monastery of size 0..5. */
-    public static int buildings(int size) {
-        return BUILDINGS[size];
-    }
-
     /** The monastery with this id, in its own frame, as far as it is listed already; else null. For maps: works out nothing. */
     public static Monastery listed(long id) {
         if (!SettlementIndex.enabled()) return null;
