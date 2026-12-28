@@ -196,6 +196,7 @@ worldgen/RockFaces.java | bends | 8 | waves of 190 m and more; distances across 
 worldgen/RockFaces.java | couloir | 2 | waves of 190 m and more; distances across the strike to a vein
 worldgen/RockFaces.java | evenDepth | 2 | waves of 190 m and more; distances across the strike to a vein
 worldgen/RockFaces.java | fracture | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/RockFaces.java | joints | 3 | waves of 190 m and more; distances across the strike to a vein
 worldgen/RockFaces.java | ledges | 2 | waves of 190 m and more; distances across the strike to a vein
 worldgen/RockFaces.java | outcrop | 2 | waves of 190 m and more; distances across the strike to a vein
 worldgen/RockFaces.java | rampDatum | 2 | waves of 190 m and more; distances across the strike to a vein
