@@ -173,16 +173,27 @@ public final class Talus {
 
     /** Shapes the grid of ground heights before the cliffs are looked for on it, as a pure function of position. */
     interface Shape {
+        /** How far (m, down: below 0) rivers cut gh x gw cells from world cell (r0, c0), {@code per} cells to a native pixel, or null: none is near. */
+        float[] cut(int r0, int c0, int gh, int gw, int per);
+
         /**
-         * @param z heights of gh x gw cells from world cell (r0, c0), {@code per} cells to a native pixel
+         * @param z    heights of the same cells
+         * @param cut  what {@link #cut} says of them
+         * @param need the native pixels (gh / per x gw / per) whose cells must be shaped in full, while the rest may lack its hills; null: all
          * @return what part (0..1) of the rock each cell loses comes down in pieces that stay as scree, or null: all of it
          */
-        float[] apply(float[] z, int r0, int c0, int gh, int gw, int per);
+        float[] apply(float[] z, float[] cut, boolean[] need, int r0, int c0, int gh, int gw, int per);
     }
 
     /** As above, on the ground as {@code shape} (may be null) makes it. */
     static Tile compute(float[] elevNative, int bH, int bW, int oi, int oj, int scale, int i1, int j1, int H, int W, Shape shape,
                         List<RiverRouter.Lake> lakes) {
+        return compute(elevNative, bH, bW, oi, oj, scale, i1, j1, H, W, shape, lakes, true);
+    }
+
+    /** As above; {@code look} false: without asking beforehand what the tile can depend on, for the check that this changes nothing. */
+    static Tile compute(float[] elevNative, int bH, int bW, int oi, int oj, int scale, int i1, int j1, int H, int W, Shape shape,
+                        List<RiverRouter.Lake> lakes, boolean look) {
         long t0 = System.nanoTime();
         float px = WorldPipelineModelConfig.nativeResolution();
         int k = cellsPerPixel(scale), g = scale / k;
@@ -204,9 +215,28 @@ public final class Talus {
             float[][] up = LaplacianUtils.bicubicResize(nat, GH, GW);
             for (int r = 0; r < GH; r++) System.arraycopy(up[r], 0, z, r * GW, GW);
         }
-        float[] coarse = shape == null ? null : shape.apply(z, wi * k, wj * k, GH, GW, k);
         // grid cell (0, 0) is world cell (wi * k, wj * k); a cell is g x g blocks
-        Grid grid = run(z, coarse, GH, GW, cs, 2 * k);
+        float[] coarse = null;
+        boolean[] cliffs = null;
+        if (shape != null) {
+            float[] cut = shape.cut(wi * k, wj * k, GH, GW, k);
+            boolean[] need = null;
+            if (look) {
+                Look at = look(nat, z, cut, wH, wW, k, pad);
+                cliffs = at.cliffs;
+                need = at.need;
+            }
+            if (look && need == null) {
+                Tile none = new Tile(new short[H * W], new float[(H + 2) * (W + 2)], new float[(H + 2) * (W + 2)]);
+                Arrays.fill(none.thick, -DEEP);
+                Arrays.fill(none.surface, Float.NEGATIVE_INFINITY);
+                TIMES[0] += System.nanoTime() - t0;
+                TIMES[1]++;
+                return none;
+            }
+            coarse = shape.apply(z, cut, need, wi * k, wj * k, GH, GW, k);
+        }
+        Grid grid = run(z, coarse, cliffs, GH, GW, cs, 2 * k, k);
         float[][] shores = shores(z, GH, GW, wi * k, wj * k, k, cs, pad * k, lakes);
 
         // per block: the margins of the cells around, bilinear
@@ -265,6 +295,135 @@ public final class Talus {
         TIMES[0] += System.nanoTime() - t0;
         TIMES[1]++;
         return out;
+    }
+
+    /**
+     * Slope (rise over run) of the ground of the terrain model, rivers' cuts and all, from which hills and benches can turn it
+     * into a cliff, and how far (native pixels, and that for each metre of relief around it) such ground can eat into gentler
+     * ground beside it. On real ground of fourteen places all sources lay on such ground or on a pixel next to it, but for the
+     * rim of the Black Canyon of the Gunnison, where walls of 500 m had eaten two pixels into the plateau.
+     */
+    private static final float QUICK = 0.3f, NEXT = 1.5f, EATS = 1 / 60f;
+    /** Least that anything on its way loses for each metre off a cliff (m): less than cone and boulders do (0.625, 0.62). */
+    private static final float LOSS = 0.6f;
+    /** Metres over what it reaches that debris can stand, with its surface followed on under the ground. */
+    private static final float OVER = 40f;
+    /** Native pixels round the tile whose cliffs always count (its own cells ask 80 m around), and how far up a cliff the debris at its foot can lean. */
+    private static final int ROUND = 5, LEAN = 7;
+    /** Native pixels within which hills and benches find their relief, and round a pixel in need whose ground must be right too. */
+    private static final int RELIEF = 4, BESIDE = 5;
+
+    /** Where cliffs can be (a function of the place alone), and which native pixels the debris on the tile can depend on; null: it has none. */
+    private record Look(boolean[] cliffs, boolean[] need) {
+    }
+
+    /**
+     * The hills cost far more than the rest and are wanted 900 m around the tile only where a cliff there could send something
+     * down to it. So this asks beforehand, of the ground without its hills: how high can the ground of a pixel be at most and how
+     * low can it be at least (all relief around it either way), what line comes to it at the highest from the cliffs there may
+     * be, and what line is needed at the least to go on from there to the tile. Across cliffs nothing is lost. What is left out
+     * can have no part in the tile, so the result is the same as if all had been worked out ({@code TalusLookCheck}).
+     *
+     * @param nat the terrain model's ground, wH x wW, the tile in it but for {@code pad} pixels on each side
+     * @param z   the same on cells, k to a pixel
+     */
+    private static Look look(float[][] nat, float[] z, float[] cut, int wH, int wW, int k, int pad) {
+        int n = wH * wW, GH = wH * k, GW = wW * k;
+        float px = WorldPipelineModelConfig.nativeResolution(), cs = px / k;
+        float[] steep = new float[n], lo = new float[n], hi = new float[n];
+        Arrays.fill(lo, Float.POSITIVE_INFINITY);
+        Arrays.fill(hi, Float.NEGATIVE_INFINITY);
+        for (int r = 0; r < wH; r++) {
+            for (int c = 0; c < wW; c++) {
+                float s = 0f;
+                for (int i = 0; i < 8; i++) {
+                    int a = r + DR[i], b = c + DC[i];
+                    if (a < 0 || b < 0 || a >= wH || b >= wW) continue;
+                    s = Math.max(s, Math.abs(nat[a][b] - nat[r][c]) / (DR[i] != 0 && DC[i] != 0 ? 1.41421f * px : px));
+                }
+                steep[r * wW + c] = s;
+            }
+        }
+        float[] g = z;
+        if (cut != null) {
+            g = z.clone();
+            for (int q = 0; q < g.length; q++) g[q] += cut[q];
+        }
+        for (int r = 0; r < GH; r++) {
+            for (int c = 0; c < GW; c++) {
+                int q = r * GW + c, o = r / k * wW + c / k;
+                lo[o] = Math.min(lo[o], g[q]);
+                hi[o] = Math.max(hi[o], g[q]);
+                if (r == 0 || c == 0 || r == GH - 1 || c == GW - 1) continue;
+                float gx = (g[q + 1] - g[q - 1]) / (2f * cs), gz = (g[q + GW] - g[q - GW]) / (2f * cs), s = gx * gx + gz * gz;
+                if (s > steep[o] * steep[o]) steep[o] = (float) Math.sqrt(s);
+            }
+        }
+        float[] top = extreme(extreme(hi, wH, wW, RELIEF, 1, 1f), wH, wW, RELIEF, wW, 1f);
+        float[] low = extreme(extreme(lo, wH, wW, RELIEF, 1, -1f), wH, wW, RELIEF, wW, -1f);
+        boolean[] cliffs = new boolean[n];
+        boolean any = false;
+        for (int q = 0; q < n; q++) {
+            any |= steep[q] >= QUICK;
+            steep[q] = steep[q] >= QUICK ? NEXT + EATS * (top[q] - low[q]) : Float.NEGATIVE_INFINITY;
+        }
+        if (!any) return new Look(cliffs, null);
+        carry(steep, null, null, wH, wW, -1f);
+        for (int q = 0; q < n; q++) cliffs[q] = steep[q] >= 0f;
+        for (int q = 0; q < n; q++) {
+            float relief = 5f + 1.5f * (top[q] - low[q]);
+            lo[q] -= relief;
+            hi[q] += relief;
+        }
+        // the lowest line that suffices: from the tile and the cliffs beside it outwards
+        float[] least = new float[n], most = new float[n];
+        Arrays.fill(least, Float.POSITIVE_INFINITY);
+        Arrays.fill(most, Float.NEGATIVE_INFINITY);
+        for (int r = 0; r < wH; r++) {
+            for (int c = 0; c < wW; c++) {
+                int q = r * wW + c, off = Math.max(Math.max(pad - r, r - (wH - 1 - pad)), Math.max(pad - c, c - (wW - 1 - pad)));
+                if (off <= ROUND || off <= ROUND + LEAN && cliffs[q]) least[q] = lo[q] - OVER;
+            }
+        }
+        carry(least, null, cliffs, wH, wW, LOSS * px);
+        any = false;
+        for (int q = 0; q < n; q++) {
+            if (!cliffs[q] || hi[q] < least[q]) continue;
+            most[q] = hi[q];
+            any = true;
+        }
+        if (!any) return new Look(cliffs, null);
+        carry(most, lo, cliffs, wH, wW, -LOSS * px);
+        float[] need = new float[n];
+        for (int q = 0; q < n; q++) need[q] = most[q] >= least[q] ? 1f : 0f;
+        need = extreme(extreme(need, wH, wW, BESIDE, 1, 1f), wH, wW, BESIDE, wW, 1f);
+        boolean[] out = new boolean[n];
+        for (int q = 0; q < n; q++) out[q] = need[q] > 0f;
+        return new Look(cliffs, out);
+    }
+
+    /**
+     * Carries heights from pixel to pixel, each step off the {@code cliffs} (null: there are none) {@code rise} higher a pixel:
+     * the lowest that comes to each (rise above 0) or the highest (below 0), which ends where it is under {@code ground} (or null).
+     */
+    private static void carry(float[] v, float[] ground, boolean[] cliffs, int h, int w, float rise) {
+        boolean up = rise > 0f, more = true;
+        while (more) {
+            more = false;
+            for (int turn = 0; turn < 2; turn++) {
+                for (int i = 0, n = h * w; i < n; i++) {
+                    int q = turn == 0 ? i : n - 1 - i, r = q / w, c = q - r * w;
+                    for (int d = 0; d < 8; d++) {
+                        int a = r + DR[d], b = c + DC[d];
+                        if (a < 0 || b < 0 || a >= h || b >= w) continue;
+                        float t = v[a * w + b] + (cliffs != null && cliffs[q] ? 0f : DR[d] != 0 && DC[d] != 0 ? 1.41421f * rise : rise);
+                        if (up ? t >= v[q] : t <= v[q] || ground != null && t < ground[q]) continue;
+                        v[q] = t;
+                        more = true;
+                    }
+                }
+            }
+        }
     }
 
     /** Distance (m) from a lake within which its shore holds the debris down. */
@@ -411,11 +570,17 @@ public final class Talus {
 
     private static final int[] DR = {-1, -1, -1, 0, 0, 1, 1, 1}, DC = {-1, 0, 1, -1, 1, -1, 0, 1};
 
+    /** As below, a cliff wherever the ground is steep enough. */
+    static Grid run(float[] z, float[] coarse, int GH, int GW, float cs, int edge) {
+        return run(z, coarse, null, GH, GW, cs, edge, 1);
+    }
+
     /**
      * Runs the model on a grid of ground heights z (m), GH x GW cells of cs metres. Cells within {@code edge}
-     * of the border (where the upsampling is clamped) are never sources.
+     * of the border (where the upsampling is clamped) are never sources, nor are those of native pixels ({@code k} cells
+     * each way) that are not among the {@code cliffs}, if these are given.
      */
-    static Grid run(float[] z, float[] coarse, int GH, int GW, float cs, int edge) {
+    private static Grid run(float[] z, float[] coarse, boolean[] cliffs, int GH, int GW, float cs, int edge, int k) {
         int n = GH * GW;
         Grid gr = new Grid();
         boolean[] src = new boolean[n];
@@ -423,7 +588,7 @@ public final class Talus {
         for (int r = edge; r < GH - edge; r++) {
             for (int c = edge; c < GW - edge; c++) {
                 int q = r * GW + c;
-                if (z[q] <= 0f) continue;
+                if (z[q] <= 0f || cliffs != null && !cliffs[r / k * (GW / k) + c / k]) continue;
                 float gx = (z[q + 1] - z[q - 1]) / (2f * cs), gz = (z[q + GW] - z[q - GW]) / (2f * cs);
                 if (gx * gx + gz * gz >= SRC_SLOPE * SRC_SLOPE) {
                     src[q] = true;

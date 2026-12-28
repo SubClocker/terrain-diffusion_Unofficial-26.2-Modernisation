@@ -354,5 +354,15 @@ public final class WorldCachesCheck {
         if (!m.isEmpty()) bad.add("work of the last world is kept in the next one");
         WorldCaches.put(m, 2, "of the second world", WorldCaches.number());
         if (m.size() != 1) bad.add("WorldCaches.put keeps nothing after a change of world");
+        // a store of so many bytes: never more than that, of all things the ones asked for last, and nothing after a change of world
+        ByteStore<Integer, float[]> store = WorldCaches.kept(new ByteStore<>(100_000, a -> 4L * a.length));
+        for (int i = 0; i < 100; i++) {
+            store.put(i, new float[i == 60 ? 5_000 : 1_000]);
+            store.get(0);
+            if (store.bytes() > store.most()) bad.add("ByteStore holds more than it may, after entry " + i);
+        }
+        if (store.size() != 24 || !store.containsKey(0) || store.containsKey(50) || !store.containsKey(99)) bad.add("ByteStore keeps " + store.keySet());
+        WorldCaches.empty();
+        if (!store.isEmpty() || store.bytes() != 0) bad.add("ByteStore: something is left after a change of world");
     }
 }

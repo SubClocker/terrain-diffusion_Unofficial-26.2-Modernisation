@@ -392,6 +392,16 @@ def talusBeforeCheck = tasks.register('talusBeforeCheck', JavaExec) {
 }
 check.dependsOn talusBeforeCheck
 
+// The scree asks for the hills only where a cliff can send something to the tile: that may not change what comes out (some seconds; see the class).
+def talusLookCheck = tasks.register('talusLookCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the scree of a tile is not the same without the ground it is said not to depend on.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.TalusLookCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn talusLookCheck
+
 // Single blocks and shafts on walls are mended, wider shapes, banks and stacks in the sea are not, and tiles agree (a second; see the class).
 def singleBlocksCheck = tasks.register('singleBlocksCheck', JavaExec) {
     group = 'verification'

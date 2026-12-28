@@ -1154,6 +1154,23 @@ public final class LocalTerrainProvider {
         return a;
     }
 
+    /** Something worked out when it is first asked for, and once only. */
+    private static final class Once<T> implements java.util.function.Supplier<T> {
+        private java.util.function.Supplier<T> from;
+        private T is;
+
+        Once(java.util.function.Supplier<T> from) {
+            this.from = from;
+        }
+
+        @Override
+        public T get() {
+            if (from != null) is = from.get();
+            from = null;
+            return is;
+        }
+    }
+
     /** Nearness to open water of the columns of a tile and a ring of one block (see {@link WaterContext#waterNear()}), or null without rivers. */
     private float[] waterNear(int i1, int j1, int H, int W, int scale) {
         return rivers() == null ? null : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();
@@ -1718,7 +1735,7 @@ public final class LocalTerrainProvider {
                     H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink(),
                     over);
         }
-        float[] nearWater = com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured() ? waterNear(i1, j1, H, W, scale) : null;
+        Once<float[]> nearWater = new Once<>(() -> waterNear(i1, j1, H, W, scale));
         if (com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured()) {
             // (here the ring of one block round the tile is as whole as the tile: dunes are laid on the tile's own blocks only,
             // so after them two tiles would not agree on the blocks along their edge)
@@ -1745,11 +1762,11 @@ public final class LocalTerrainProvider {
         if (scale >= 2 && com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus()) {
             if (com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured()) {
                 Talus.Tile t = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
-                        : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, rivers(), z, gh, gw, r0, c0, per, scale, cacheStamp()),
+                        : HillRelief.forScree(pipeline, rivers(), scale, cacheStamp()),
                         lakesNear(i1n, j1n, i2n, j2n));
                 if (t.raises()) {
                     Talus.applyRaise(elevOutBig, t, rivers == null ? null : rivers.water(), rivers == null ? null : rivers.flow(),
-                            nearWater, H, W, i1 - 1, j1 - 1, pixelSizeM);
+                            nearWater.get(), H, W, i1 - 1, j1 - 1, pixelSizeM);
                 }
                 talus = t.cls;
             } else {

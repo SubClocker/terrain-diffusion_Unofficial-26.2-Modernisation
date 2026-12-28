@@ -101,7 +101,7 @@ pipeline/GroundDetail.java | erodibility | 2 | no place: heights and widths alon
 pipeline/HillRelief.java | <init> | 6 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in
 pipeline/HillRelief.java | benches | 1 | no place: distance to the line where a planet's x starts anew
 pipeline/HillRelief.java | change | 1 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in
-pipeline/HillRelief.java | changeAt | 2 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in
+pipeline/HillRelief.java | row | 2 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in
 pipeline/HillRelief.java | lateral | 2 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in
 pipeline/HillRelief.java | soils | 4 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in
 pipeline/LandscapeEvolutionPass.java | poleWeight | 1 | no place: a weight or a height

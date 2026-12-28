@@ -35,7 +35,7 @@ public final class SingleBlocksCheck {
         for (int r = 10; r < 15; r++) for (int c = 21; c < 28; c++) water[r * N + c] = 150;   // a lake right beside the block
 
         float[] now = was.clone();
-        SingleBlocks.mend(now, fault ? null : near, fault ? null : water, N - 2, N - 2, BM);
+        SingleBlocks.mend(now, () -> fault ? null : near, fault ? null : water, N - 2, N - 2, BM);
         is("a knob comes down to what is beside it", now[knob] < was[knob] - 6f && now[knob] > was[knob] - 12f);
         is("a shaft fills up", now[shaft] > was[shaft] + 10f && now[shaft] < was[shaft] + 15f);
         is("a knob on a river's bank stays", now[bank] == was[bank]);
@@ -59,7 +59,7 @@ public final class SingleBlocksCheck {
                     System.arraycopy(near, r * N + c0, by, r * w, w);
                     System.arraycopy(water, r * N + c0, wet, r * w, w);
                 }
-                SingleBlocks.mend(part, by, wet, N - 2, w - 2, BM);
+                SingleBlocks.mend(part, () -> by, wet, N - 2, w - 2, BM);
                 boolean same = true;
                 for (int r = 1; r < N - 1; r++) for (int c = 1; c < w - 1; c++) same &= part[r * w + c] == now[r * N + c0 + c];
                 is("tiles agree, cut at " + cut + (side == 0 ? ", left" : ", right"), same);

@@ -18,24 +18,30 @@ final class SingleBlocks {
     /**
      * Mends the inner H x W blocks of {@code big} ((H + 2) x (W + 2), metres), each judged by the ground as it was, so that
      * two tiles agree on the blocks along their edge. Rivers and their banks ({@code near}, nearness to them as
-     * {@link WaterContext#waterNear()}, or null: there are none), what stands in water or beside it ({@code water}, its level
-     * over each block, or null) and what stands in the sea or at its edge are left alone.
+     * {@link WaterContext#waterNear()}, or null: there are none; asked for once, and only if a block is to be mended), what
+     * stands in water or beside it ({@code water}, its level over each block, or null) and what stands in the sea or at its
+     * edge are left alone.
      */
-    static void mend(float[] big, float[] near, short[] water, int H, int W, float bm) {
+    static void mend(float[] big, java.util.function.Supplier<float[]> near, short[] water, int H, int W, float bm) {
         int w = W + 2, n = 0;
+        float[] banks = null;
+        boolean asked = false;
         int[] at = new int[32];
         float[] to = new float[32];
         float alone = ALONE * bm;
         for (int r = 1; r <= H; r++) {
             for (int q = r * w + 1, end = q + W; q < end; q++) {
                 float z = big[q], over = z - alone, under = z + alone;
-                if (z <= 0f || near != null && near[q] > BANK) continue;
+                if (z <= 0f) continue;
                 // of the four lines through a block at least three lead down (up) on both sides
                 float t;
                 if (count(big, q, w, over) >= 3) t = -third(-hi(big, q, 1), -hi(big, q, w), -hi(big, q, w + 1), -hi(big, q, w - 1)) + LEFT * bm;
                 else if (rises(big, q, w, under) >= 3) t = third(lo(big, q, 1), lo(big, q, w), lo(big, q, w + 1), lo(big, q, w - 1)) - LEFT * bm;
                 else continue;
                 if (sea(big, q, w) || water != null && wet(water, q, w)) continue;
+                if (!asked) banks = near.get();
+                asked = true;
+                if (banks != null && banks[q] > BANK) continue;
                 if (n == at.length) {
                     at = java.util.Arrays.copyOf(at, 2 * n);
                     to = java.util.Arrays.copyOf(to, 2 * n);

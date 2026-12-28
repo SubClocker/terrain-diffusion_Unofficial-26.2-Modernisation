@@ -4,7 +4,6 @@ import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -29,13 +28,16 @@ final class RiverCuts {
     private record Key(long stamp, int bi, int bj) {
     }
 
-    private static final Window NONE = new Window(null, null);
-    private static final Map<Key, Window> BLOCKS = WorldCaches.kept(new LinkedHashMap<Key, Window>(64, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Key, Window> e) {
-            return size() > 32;
+    /** A block as it is kept: the change of the ground, and which cells are under water, a bit each. */
+    private record Block(float[] cut, long[] wet) {
+        long bytes() {
+            return cut == null ? 0 : 4L * cut.length + 8L * wet.length;
         }
-    });
+    }
+
+    private static final Block NONE = new Block(null, null);
+    // (96 blocks with a river, for a view of 16 x 16 tiles, and as many without as there are)
+    private static final Map<Key, Block> BLOCKS = WorldCaches.kept(new ByteStore<>(26L << 20, Block::bytes));
     /** Nanoseconds spent and blocks carved, for the probes. */
     static final long[] TIMES = new long[2];
 
@@ -45,7 +47,7 @@ final class RiverCuts {
         Window out = null;
         for (int bi = Math.floorDiv(a0, K); bi <= Math.floorDiv(a0 + h - 1, K); bi++) {
             for (int bj = Math.floorDiv(b0, K); bj <= Math.floorDiv(b0 + w - 1, K); bj++) {
-                Window b = block(p, rivers, bi, bj, stamp);
+                Block b = block(p, rivers, bi, bj, stamp);
                 if (b == NONE) continue;
                 if (out == null) out = new Window(new float[h * w], new boolean[h * w]);
                 int r0 = Math.max(a0, bi * K), r1 = Math.min(a0 + h, bi * K + K);
@@ -53,7 +55,7 @@ final class RiverCuts {
                 for (int r = r0; r < r1; r++) {
                     int from = (r - bi * K) * K + c0 - bj * K, to = (r - a0) * w + c0 - b0;
                     System.arraycopy(b.cut, from, out.cut, to, n);
-                    System.arraycopy(b.wet, from, out.wet, to, n);
+                    for (int c = 0; c < n; c++) out.wet[to + c] = (b.wet[from + c >> 6] >>> (from + c & 63) & 1L) != 0;
                 }
             }
         }
@@ -87,10 +89,10 @@ final class RiverCuts {
         return out;
     }
 
-    private static Window block(WorldPipeline p, RiverRouter rivers, int bi, int bj, long stamp) {
+    private static Block block(WorldPipeline p, RiverRouter rivers, int bi, int bj, long stamp) {
         Key key = new Key(stamp, bi, bj);
         synchronized (BLOCKS) {
-            Window b = BLOCKS.get(key);
+            Block b = BLOCKS.get(key);
             if (b != null) return b;
         }
         long t0 = System.nanoTime();
@@ -105,17 +107,18 @@ final class RiverCuts {
         // (with the rapids the tiles have, so that the slopes come down to the river as it is)
         RiverCarver.Result water = RiverCarver.carve(cut, K, K, bi * K, bj * K, PER, rivers::cell,
                 WorldPipelineModelConfig.nativeResolution() / WorldScaleManager.getCurrentScale());
-        boolean[] wet = new boolean[K * K];
+        long[] wet = new long[K * K / 64];
         boolean any = false;
         for (int q = 0; q < cut.length; q++) {
-            if (water != null && water.water()[q] != RiverCarver.NO_WATER) {
-                wet[q] = true;
+            boolean under = water != null && water.water()[q] != RiverCarver.NO_WATER;
+            if (under) {
+                wet[q >> 6] |= 1L << (q & 63);
                 cut[q] = Math.max(cut[q], water.water()[q]);
             }
             cut[q] -= z[q];
-            any |= wet[q] || Math.abs(cut[q]) > 0.05f;
+            any |= under || Math.abs(cut[q]) > 0.05f;
         }
-        Window out = any ? new Window(cut, wet) : NONE;
+        Block out = any ? new Block(cut, wet) : NONE;
         TIMES[0] += System.nanoTime() - t0;
         TIMES[1]++;
         synchronized (BLOCKS) {
