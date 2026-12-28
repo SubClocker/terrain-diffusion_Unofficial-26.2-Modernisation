@@ -193,8 +193,30 @@ bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
         TdFall past = td_fall_of(td_fall_texel(scene.xz + 0.5 * side.xz), y);
         if (past.speed > 0.0 && y > past.lip && y < past.lip + 3.2) return true;
     }
-    if (!f.on && !raised || side.y > 0.5 && y < f.lip - 0.4 || level < 0.3) return false;
+    if (!f.on && !raised || level < 0.3) return false;
     float over = f.foot + 0.5, step = 0.25 / level, t = 0.0;
+    if (side.y > 0.5 && y < f.lip - 0.4) {
+        // (the pool: in a corner that the sheet fills it lies behind it, and would end in the corners of the blocks)
+        if (scene.y > -0.05 || y > f.foot + 0.3 || y < f.foot - 0.3) return false;
+        float s = td_fall_sheet(scene.xz, over) - TD_FALL_EDGE;
+        if (s <= 0.0 || dot(td_fall_slope(scene.xz, over), scene.xz) <= 0.0) return false;   // (nor does it from behind the fall)
+        for (int i = 0; i < 6 && t > step - 0.95; i++) {
+            float s1 = td_fall_sheet(scene.xz * (1.0 + t - step), over) - TD_FALL_EDGE;
+            if (s1 < 0.0) {
+                td_fall_scene = scene * (1.0 + t - step * s / (s - s1));
+                vec2 slope = td_fall_slope(td_fall_scene.xz, over);
+                if (eye + td_fall_scene.y > f.lip || dot(slope, slope) <= 1e-4) return false;
+                td_fall_lip = 0.0;
+                td_fall_side = -normalize(vec3(slope.x, 0.0, slope.y));
+                td_fall_here = f;
+                td_fall_found = true;
+                return false;
+            }
+            t -= step;
+            s = s1;
+        }
+        return false;
+    }
     // (over a step of one block the game lets water run out for a block, which the map does not know of: the sheet hangs behind it)
     bool runs = y > td_fall_top(own, y) + 0.05 && y < f.lip + 0.02;
     // (so far over the lip that not even the nearest place looked at below lies under it)
