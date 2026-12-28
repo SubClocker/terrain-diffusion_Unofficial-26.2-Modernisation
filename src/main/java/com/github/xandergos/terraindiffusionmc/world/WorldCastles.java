@@ -7,7 +7,8 @@ package com.github.xandergos.terraindiffusionmc.world;
  *
  * <ul>
  *   <li>{@link #POINTED} (0): worlds made before: a yard on a narrow crest may run out into a point.</li>
- *   <li>{@link #ENDED} (1): there a wall stands across the crest. New worlds get it.</li>
+ *   <li>{@link #ENDED} (1): there a wall stands across the crest, and a roof slab that touches nothing is left out. New
+ *       worlds get it.</li>
  * </ul>
  */
 public final class WorldCastles {
