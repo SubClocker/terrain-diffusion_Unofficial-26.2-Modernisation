@@ -7,6 +7,7 @@ import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PositionMoveRotation;
@@ -65,6 +66,11 @@ public final class PlayerWaits {
             waits = !tooLong;
             if (begun == 0) begun = told = now;
             return waits;
+        }
+
+        /** He was sent on, or flies on, while he waits: it is another land now, and the ten seconds begin anew. */
+        void elsewhere() {
+            nobody = 0;
         }
 
         /** Whether he is to be told now that he waits. */
@@ -147,7 +153,12 @@ public final class PlayerWaits {
         }
         if (s.tooLong) return;
         // (what he needs is known by where he was when his last step was heard; a teleport is none)
-        if (p.getLastSectionPos().asLong() != SectionPos.asLong(p.blockPosition())) p.level().getChunkSource().move(p);
+        if (p.getLastSectionPos().asLong() != SectionPos.asLong(p.blockPosition())) {
+            p.level().getChunkSource().move(p);
+            s.elsewhere();
+        }
+        ask(p.level(), p.getBoundingBox());
+        if (s.towards != null) ask(p.level(), s.towards);
         long now = System.nanoTime();
         if (!s.goesOn(beingMade(p), now)) {
             LoggerFactory.getLogger(PlayerWaits.class).info("Nobody is making the land at {} {}; the game now waits for it", p.getBlockX(), p.getBlockZ());
@@ -157,6 +168,17 @@ public final class PlayerWaits {
         // (he hangs in the air, but nobody is to take him for one who flies without being allowed to)
         p.connection.resetFlyingTicks();
         if (s.tells(now)) p.sendOverlayMessage(Component.translatableWithFallback("terrain-diffusion-mc.waits.land", "Making the land here ..."));
+    }
+
+    /**
+     * Has the chunks made that a body in this place would touch. The game has the chunks round a player handed out by one of
+     * the threads that make chunks, four at a time. When all of these threads wait for terrain, as after he was sent on from
+     * land that was not finished either, the land under his feet is not even asked for.
+     */
+    private static void ask(ServerLevel level, AABB body) {
+        for (int x = Mth.floor(body.minX - 1) >> 4; x <= Mth.floor(body.maxX + 1) >> 4; x++)
+            for (int z = Mth.floor(body.minZ - 1) >> 4; z <= Mth.floor(body.maxZ + 1) >> 4; z++)
+                if (!Loaded.at(level, x << 4, z << 4)) level.getChunkSource().addTicketWithRadius(TicketType.PLAYER_SPAWN, new ChunkPos(x, z), 0);   // (holds for a second)
     }
 
     /** Whether every chunk that a body in this place would touch is finished, with a block to spare. */
