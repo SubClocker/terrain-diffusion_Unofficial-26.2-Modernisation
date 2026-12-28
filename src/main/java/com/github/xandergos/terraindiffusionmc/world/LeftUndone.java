@@ -8,8 +8,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
 
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
@@ -30,7 +34,25 @@ public final class LeftUndone {
     public static CompletableFuture<ChunkAccess> step(ServerLevel level, ChunkStatus status, ChunkAccess chunk, Supplier<CompletableFuture<ChunkAccess>> step) {
         if (status.isAfter(ChunkStatus.FEATURES) || !SeaLevelShift.isOurs(level.getChunkSource().getGenerator())) return step.get();
         if (LocalTerrainProvider.worldDropped() || status == ChunkStatus.FEATURES && !planned(chunk.getPos())) return CompletableFuture.failedFuture(new LocalTerrainProvider.Unwanted());
-        return step.get();
+        return status == ChunkStatus.STRUCTURE_STARTS ? structures(chunk, step) : step.get();
+    }
+
+    /**
+     * Where the game's own structures begin. Which land that takes is known only on the way, so it is let go in the middle, and
+     * the chunk gets the beginnings back that it had before: none, or those of its last try, which would come out the same.
+     */
+    private static CompletableFuture<ChunkAccess> structures(ChunkAccess chunk, Supplier<CompletableFuture<ChunkAccess>> step) {
+        Map<Structure, StructureStart> before = Map.copyOf(chunk.getAllStarts());
+        AtomicReference<CompletableFuture<ChunkAccess>> done = new AtomicReference<>();
+        LocalTerrainProvider.refused();   // (what came before this does not count)
+        try {
+            LocalTerrainProvider.forWorld(() -> done.set(step.get()));
+            if (!LocalTerrainProvider.refused()) return done.get();
+        } catch (RuntimeException e) {
+            if (!LocalTerrainProvider.refused() && !unwanted(e)) throw e;
+        }
+        chunk.setAllStarts(before);
+        return CompletableFuture.failedFuture(new LocalTerrainProvider.Unwanted());
     }
 
     /**
