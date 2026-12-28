@@ -212,6 +212,9 @@ Channel width and depth follow hydraulic geometry laws of real rivers, scaled up
   together; Chang and others 2023, [arXiv:2312.11476](https://arxiv.org/abs/2312.11476), table 9). That is the ordinary flow, not the bankfull one this law gives, so it does not test the law; a
   comparison with measured bankfull widths of rivers in sand and gravel is still to be made.
 - **Depth at the centre line:** `D = Q^0.45` metres.
+  In a metre world (1 block = 1 metre, not released yet) rivers have their true depth, `0.4 x Q^0.4` metres on average over the width and a
+  sixth more in the middle; at the other scales they are drawn three to four times deeper, or most would be less than a block. That law
+  for the true depth is general knowledge: no source was opened for it.
 - **Valley:** the ground beside the channel is reshaped out to where the valley's sides meet it, at most 420 m (see
   [Flood plain and valley sides](#flood-plain-and-valley-sides)).
 
