@@ -95,6 +95,11 @@ public final class PlanetRockCheck {
     private static final java.util.Map<String, double[]> ALL = new java.util.LinkedHashMap<>();
 
     private static void is(String what, double v, double low, double high) {
+        if (Double.isNaN(v)) {
+            // (a planet without any rift on land, for one: the mean is that of the others)
+            System.out.println("none   " + what);
+            return;
+        }
         System.out.printf(Locale.ROOT, "%s %-86s %8.3f   (%.3g .. %.3g)%n", v >= low && v <= high ? "in   " : "out  ", what, v, low, high);
         double[] a = ALL.computeIfAbsent(what, k -> new double[]{0, 0, v, v, low, high});
         a[0] += v;
