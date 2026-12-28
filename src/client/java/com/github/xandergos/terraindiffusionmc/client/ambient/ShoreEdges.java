@@ -19,9 +19,10 @@ import java.util.List;
 
 /**
  * The edge of still water beside the player where no surf is drawn: lakes, ponds, harbours, the sea with the surf switched
- * off, and the side of a boat. The columns within {@link #R} blocks are looked at once a second, a few each tick. How high
+ * off, the bank of a river that runs calmly, and the side of a boat. The columns within {@link #R} blocks are looked at once a second, a few each tick. How high
  * the ripples are there follows from the wind and the free water it blows over (effective fetch as Saville 1954 took it:
- * rays about the wind, weighed by the cosine), at the sea from its waves and how open the shore is to them.
+ * rays about the wind, weighed by the cosine), at the sea from its waves and how open the shore is to them; a current adds
+ * the ripples it makes at every stone and root of the bank.
  */
 final class ShoreEdges {
     static final int R = 13;
@@ -31,15 +32,26 @@ final class ShoreEdges {
     private static final BlockPos.MutableBlockPos POS = new BlockPos.MutableBlockPos();
     private static final float[] UV = new float[3];
 
-    /** A block of the edge: its middle, the way from the water to the land, what the land is made of. */
-    private record Bit(double x, double y, double z, int nx, int nz, int ground) {
+    /** A river faster than this (m/s) drowns its own ripples ({@link NatureGroup#RIVER}). */
+    private static final float CALM = 1.3f;
+    /** From here (m/s) on the water flows: a river, not a lake. */
+    private static final float FLOWS = 0.05f;
+    private static final RiverWater.Flow FLOW = new RiverWater.Flow();
+
+    /** A block of the edge: its middle, the way from the water to the land, what the land is made of, the current there. */
+    private record Bit(double x, double y, double z, int nx, int nz, int ground, float current) {
     }
+
+    /** Height (m) of the ripples of a current of 1 m/s at its bank: half the height its speed could lift the water (v2 / 2g). */
+    private static final double RIPPLES = 0.026;
 
     private List<Bit> found = new ArrayList<>(), working = new ArrayList<>();
     private int next, ox, oz;
     private double hs;
     private AbstractBoat boat;
     final int[] ground = {0, 0};
+    /** What the edge's sounds are multiplied by: more than 1 only at the bank of a river ({@link NatureMix#bank}). */
+    float louder = 1f;
     private final ShoreVoices.Ripples ripples = new ShoreVoices.Ripples(System.nanoTime());
 
     void clear() {
@@ -47,6 +59,7 @@ final class ShoreEdges {
         working.clear();
         next = 0;
         boat = null;
+        louder = 1f;
     }
 
     /** What a shore of this block sounds like. */
@@ -82,10 +95,11 @@ final class ShoreEdges {
             boat = null;
             for (AbstractBoat b : boats) if (boat == null || b.distanceToSqr(ex, ey, ez) < boat.distanceToSqr(ex, ey, ez)) boat = b;
             Bit b = nearest(ex, ez);
-            if (b != null) hs = height(level, b.x - 0.6 * b.nx, b.y, b.z - 0.6 * b.nz, -b.nx, -b.nz);
+            if (b != null) hs = Math.hypot(height(level, b.x - 0.6 * b.nx, b.y, b.z - 0.6 * b.nz, -b.nx, -b.nz), RIPPLES * b.current * b.current);
             else if (boat != null) hs = height(level, boat.getX(), boat.getY(), boat.getZ(), 0, 0);
         }
         List<SurfSound.Edge> edges = new ArrayList<>(2);
+        double flowing = 0, whole = 0;
         Bit first = nearest(ex, ez);
         if (first != null) {
             double[] sum = new double[8];
@@ -94,6 +108,8 @@ final class ShoreEdges {
                 double dx = b.x - ex, dz = b.z - ez, q = SurfSound.edge(dx * dx + dz * dz + (b.y - ey) * (b.y - ey));
                 if (q <= 0) continue;
                 int side = first.nx * dz - first.nz * dx < 0 ? 0 : 1;
+                whole += q;
+                if (b.current >= FLOWS) flowing += q;
                 sum[4 * side] += q;
                 sum[4 * side + 1] += q * b.x;
                 sum[4 * side + 2] += q * b.y;
@@ -114,12 +130,14 @@ final class ShoreEdges {
             double q = 2.5 * SurfSound.edge(boat.distanceToSqr(ex, ey, ez));
             int slot = edges.size() < 2 ? edges.size() : edges.get(0).near() < edges.get(1).near() ? 0 : 1;
             if (q > 1e-3 && (slot == edges.size() || q > edges.get(slot).near())) {
+                whole += q;
                 SurfSound.Edge e = ripples.step(slot, boat.getX(), boat.getY() + 0.2, boat.getZ(), Math.min(hs, 0.35), q);
                 ground[slot] = ShoreVoices.ROCK;
                 if (slot == edges.size()) edges.add(e);
                 else edges.set(slot, e);
             }
         }
+        louder = NatureMix.bank(flowing, whole);
         return edges;
     }
 
@@ -146,18 +164,14 @@ final class ShoreEdges {
     private void look(ClientLevel level, int x, int z, double ey) {
         int top = still(level, x, z);
         if (top == Integer.MIN_VALUE || Math.abs(top - ey) > 9) return;
-        int flow = RiverWater.isActive() ? RiverWater.flowAt(x, z) : -1;
-        if (flow > 1) return;   // (running water has its own sounds)
-        if (flow < 0) {
-            byte kind = ClientWeather.waterKindAt(x, z);
-            if (kind == 3 || kind == 4) return;
-        }
+        float current = RiverWater.flow(x, z, FLOW) ? FLOW.now() : 0;
+        if (current > CALM) return;
         for (int k = 0; k < 4; k++) {
             int nx = k == 0 ? 1 : k == 1 ? -1 : 0, nz = k == 2 ? 1 : k == 3 ? -1 : 0;
             if (!level.hasChunk(x + nx >> 4, z + nz >> 4)) continue;
             BlockState s = level.getBlockState(POS.set(x + nx, top, z + nz));
             if (!s.getFluidState().isEmpty() || s.isAir()) continue;
-            working.add(new Bit(x + 0.5 + 0.5 * nx, top + 0.95, z + 0.5 + 0.5 * nz, nx, nz, ground(s)));
+            working.add(new Bit(x + 0.5 + 0.5 * nx, top + 0.95, z + 0.5 + 0.5 * nz, nx, nz, ground(s), current));
         }
     }
 
