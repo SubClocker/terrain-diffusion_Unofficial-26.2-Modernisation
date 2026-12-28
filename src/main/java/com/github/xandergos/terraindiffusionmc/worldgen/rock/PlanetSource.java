@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen.rock;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.PlanetMap;
 import com.github.xandergos.terraindiffusionmc.pipeline.PlateHistory;
+import com.github.xandergos.terraindiffusionmc.pipeline.Volcanism;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 
 import java.util.concurrent.atomic.AtomicLongArray;
@@ -15,14 +16,21 @@ public final class PlanetSource implements RockSource {
     private final long seed;
     private final PlateHistory plates;
     private final Height own;
+    private final PlanetMap map;
     /** Heights of cells, whoever asks first works them out: 22 bits of the row, 13 of the column, 29 of the height. */
     private final AtomicLongArray heights = new AtomicLongArray(8192);
 
     public PlanetSource(long seed, PlateHistory plates, PlanetMap map) {
-        this(seed, plates, (x, z) -> PlateHistory.height(map, x / CELL, z / CELL));
+        this(seed, plates, (x, z) -> PlateHistory.height(map, x / CELL, z / CELL), map);
     }
 
+    /** One without young volcanoes. */
     public PlanetSource(long seed, PlateHistory plates, Height own) {
+        this(seed, plates, own, null);
+    }
+
+    private PlanetSource(long seed, PlateHistory plates, Height own, PlanetMap map) {
+        this.map = map;
         this.seed = seed;
         this.plates = plates;
         this.own = own;
@@ -36,6 +44,11 @@ public final class PlanetSource implements RockSource {
     @Override
     public double period() {
         return PERIOD;
+    }
+
+    @Override
+    public Volcanism.Field volcanoes() {
+        return map == null ? null : Volcanism.field(map);
     }
 
     private double cell(long c, long r) {

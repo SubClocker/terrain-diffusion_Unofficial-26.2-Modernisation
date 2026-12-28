@@ -110,11 +110,11 @@ final class RockBlocks {
             return a > 0.16 ? p.second : p.main;
         }
         double sets = Math.max(SETS, 2 * step);
-        // one bed in sixteen holds one seam that stands out
+        // one bed in sixteen holds one seam that stands out (no flow of a young volcano does)
         long h = mix(layer * 0x9E3779B97F4A7C15L);
         // (every band of gneiss has its own mixture)
         if (kind == RockKind.GNEISS) p = GNEISS[(int) (h >>> 20 & 3)];
-        if ((h & 15) == 0 && layer < 0x10000000) {
+        if ((h & 15) == 0 && layer < 0x08000000) {
             double at = 8 + (h >>> 8 & 63) * 0.5;
             if (above >= at && above < at + Math.max(3, step)) return SEAM[tone.ordinal()];
         }

@@ -6,6 +6,7 @@ belong to instead of in vanilla's uniform height bands. This page also covers th
 slopes.
 
 Contents:
+- [Rock with a history: new worlds](#rock-with-a-history-new-worlds)
 - [At a glance](#at-a-glance)
 - [What a column is made of](#what-a-column-is-made-of)
 - [Geological provinces](#geological-provinces)
@@ -25,7 +26,58 @@ Related pages: [[Terrain and Scales]] · [[Hills and Cliffs]] · [[Rivers and La
 
 ---
 
+## Rock with a history: new worlds
+
+Worlds made with preview 40 or later have rock that follows from a history instead of a stack of layers for each region. The
+sections after this one describe the **rock by region** that worlds made before keep, also in land they make later, and that a
+new world has when *Rock with a History* is off (Land & Rivers).
+
+The question is the same at every block, in real metres: what happened here, one thing after the other? The world works it out
+backwards, from today to the day the rock was made.
+
+| What happened | What you see |
+|---|---|
+| **Three piles of beds** were laid down in some 23 stages of three to seven beds, each with its own level of the sea. Clean shallow water leaves limestone, deeper water marl and shale, a shore sand, a swamp coal, dry land red beds. | A bed changes its kind from place to place, and shore and open sea interlock. |
+| Between the piles the land was **worn down**. | A younger pile lies flat across the cut edges of an older, tilted one. |
+| **Mountain belts** folded the rock and stacked it along thrusts. | Arches and troughs some kilometres wide, the same beds twice on top of each other, hard steep beds as long ridges. |
+| **Rifts** let it down along steep faults. | A bed ends at a fault and goes on some metres to a few kilometres further down, with crushed rock between. |
+| **Melt** rose: granite bodies, dykes, sheets between the beds, lava. | Granite with a baked rim, dark walls of dolerite across the beds, basalt between sandstones. |
+| High ground **wore off**. | Gneiss, schist and granite in the core of a mountain range, young beds in the lowlands. |
+
+- On **planets with moving plates** the belts, rifts, volcanoes and the age of the sea floor are those the plates made (see
+  [[Plate Tectonics]]). In endless worlds they are drawn from the seed and follow the height of the land.
+- **Soils, banks of rivers, falls, badlands, hoodoos and arches, boulders carried by ice and the stone of houses** go by the
+  rock that lies there. The **biomes** still go by the regions below.
+- **Young volcanoes** ([[Volcanism]]) laid their own rock over everything else, as the last thing that happened: basalt at rifts
+  and hotspots, andesite with ash above sinking plates, and one volcano in six is a pale one of rhyolite and ash. Its flows fall
+  away from the middle. It lies thick on the cone and gets thin further out: there only the heights still carry lava, and the
+  valleys show the old rock that goes on underneath. How thick and how steep it lies and how many volcanoes are pale we chose
+  ourselves, it is not taken from a source.
+- Above sinking plates the volcanoes stand in wide volcanic country. About half of it (50 % in six endless worlds) has lava
+  or ash at the ground; between and beside the volcanoes the older rock comes up.
+- **Old volcanic ground and floods of basalt** keep the biomes and soils of [[Volcanism]], but the rock under them is not theirs:
+  mostly it is sandstone, limestone or whatever else the history left there, and lava on about one part in sixteen.
+- Beds of one stage keep to one family of colours. Thin seams of another colour are rare on purpose. About one step in eight
+  from bed to bed is a strong one, light on dark: the game has no block between pale sandstone and grey mudstone.
+- Not in it yet: faults that slide sideways, small folds within a bed, and loose sediment.
+
+**Measured against the Earth.** The limits were written down first and never moved. Earlier rounds missed some of them; each time the
+model was mended and measured again on worlds that nobody had looked at. This is the last round, 20 endless worlds and five planets,
+each measured once: share of sediments, limestone, metamorphic, plutonic and volcanic rock at the surface, dip and length of faults,
+width and length of folds, dip of the beds in and outside mountain belts. The limits are of the order known from the Earth (general
+knowledge, no single source).
+
+- **All 17 means are within their limits**, for the endless worlds and for the planets.
+- **One planet in five misses one limit:** in the inner folds of its mountain belts the middle dip of the beds is 65.5 degrees, and our
+  own ceiling for a single planet was 55. With it the mean of the five is 27.0 degrees, without it 17.4. It is a low, flat planet
+  where no continents collided. Each of the 20 endless worlds is within every limit.
+- How much volcanic rock a world shows differs widely: from 0.4 to 12 % of the land, on average 5 % in the endless worlds and 4 % on
+  the planets. The planet with least is that same flat one, and none of its lava lies at its volcanic arcs, where it belongs. On the
+  other four planets lava is 10 to 87 times as common at arcs, rifts and lava floods as elsewhere.
+
 ## At a glance
+
+(From here on: worlds with rock by region.)
 
 - The world is divided into **geological provinces** about **22 km** across: volcanic, sandstone, limestone, granite
   shield, soft sediment (coal basins) and ordinary platform. Deep ocean floor has its own column. The volcanic
@@ -470,7 +522,7 @@ No tree grows on bare rock (see [[Terrain and Scales]] and [[Trees and Vegetatio
 
 ## Notes and limitations
 
-- **Not versioned.** Rock, strata and ores are not tied to a world's terrain version: an update that changes them
-  applies to new chunks of every world and can leave a visible edge between old and new chunks.
+- **Which rock a world has is fixed when it is made** (*Rock*, with a history or by region). Later changes to the blocks and ores of
+  either kind apply to new chunks of every world that has it and can leave a visible edge between old and new chunks.
 - **Thin formations** under one block thick (the volcanic flow top and tuff at low scales) show only in some places.
 - The geology depends on the world seed, the position and the terrain only, so it is the same in every session.

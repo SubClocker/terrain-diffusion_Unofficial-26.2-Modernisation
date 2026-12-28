@@ -136,8 +136,12 @@ like the real kinds rather than as round blobs:
 - **Hotspots**: one chance in three per 700 km cell: a giant (26-46 km radius) with two to five vents round it.
 - **Flood basalts**: one chance in five per 2,200 km cell, 250-480 km radius, lobed.
 
-Geothermal fields, travertine and the biomes then follow the same rules as on planets. The layout does not depend
-on the world seed (like the other rock provinces).
+Geothermal fields, travertine and the biomes then follow the same rules as on planets.
+
+**Where they lie follows the seed** in new worlds whose rock has a history (`worldgen.rock_history`, see [[Geology]]): the seed moves
+the whole layout, everything in it together. A world begins on a young volcano about as rarely as any other place lies on one
+(1.7 %). In worlds made before, and with that option off, the layout is the same for every seed, and the middle of the world
+lies on the flank of an arc volcano. The borders of the other rock provinces do not depend on the seed.
 
 ## Numbers
 

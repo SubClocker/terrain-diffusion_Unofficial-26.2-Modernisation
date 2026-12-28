@@ -42,6 +42,13 @@ public final class RockHistoryCheck {
         say("joints are where they are said to be, with their number", () -> joints(h));
         say("beds along a line are those of its points", () -> beds(h));
         say("no steps where countries and cells of the lattices meet", () -> seams(h, 0));
+        RockHistory bare = new RockHistory(new Without(h.source));
+        say("at young volcanoes nine parts in ten of the ground are lava or ash", () -> lava(h));
+        say("their rock gets less with the distance, ring by ring", () -> rings(h));
+        say("it thins out gently, its base rises by 8 degrees at most in the middle of all places and by 12 in 95 of 100", () -> rim(h, h));
+        say("in high mountains a kilometre of lava takes 6 km and more to run out, in the steepest tenth 3 (a guard, not a proof)", () -> runsOut(false));
+        say("under it, and beside it, the old rock lies as if there were no volcano", () -> beneath(h, bare));
+        say("a section at a volcano is its points, and one said to be one rock is one", () -> volcanoSections(h, 0));
 
         say("nothing is overlooked: looking 100 km further finds no event that changes anything", () -> overlooked(h, 0));
 
@@ -63,9 +70,217 @@ public final class RockHistoryCheck {
         say("joints a twentieth further off than they are are found", () -> !joints(new Further(h)));
         say("a step of half a metre at the borders is found", () -> !seams(h, 0.5));
         say("looking 45 km less far is found", () -> !overlooked(h, -45_000));
+        say("volcanoes of sandstone are found", () -> !lava(bare));
+        say("a volcano's rock that is the same at all distances is found", () -> !rings(bare));
+        say("lava that ends with a wall is found", () -> !rim(h, new Walled(h, bare)));
+        say("in high mountains too", () -> !runsOut(true));
+        say("an old rock a centimetre off is found under them", () -> !beneath(h, new Sunk(bare, 0.01)));
+        say("a section at a volcano a centimetre off is found", () -> !volcanoSections(h, 0.01));
         if (only.isEmpty()) cost(h);
         System.out.println(bad == 0 ? "RockHistoryCheck: all right" : "RockHistoryCheck: " + bad + " FAILED");
         System.exit(bad == 0 ? 0 : 1);
+    }
+
+    /** A source without its volcanoes. */
+    private record Without(RockSource of) implements RockSource {
+        @Override public long seed() { return of.seed(); }
+        @Override public double period() { return of.period(); }
+        @Override public double height(double x, double z) { return of.height(x, z); }
+        @Override public double pressed(double x, double z) { return of.pressed(x, z); }
+        @Override public double pressedOnce(double x, double z) { return of.pressedOnce(x, z); }
+        @Override public double stretched(double x, double z) { return of.stretched(x, z); }
+        @Override public double molten(double x, double z) { return of.molten(x, z); }
+        @Override public double strike(double x, double z) { return of.strike(x, z); }
+        @Override public double strikeOnce(double x, double z) { return of.strikeOnce(x, z); }
+        @Override public double strikeTorn(double x, double z) { return of.strikeTorn(x, z); }
+        @Override public boolean sided() { return of.sided(); }
+        @Override public double pressedSince(double x, double z) { return of.pressedSince(x, z); }
+        @Override public double pressedAgo(double x, double z) { return of.pressedAgo(x, z); }
+        @Override public double stretchedAgo(double x, double z) { return of.stretchedAgo(x, z); }
+        @Override public double quiet(double x, double z) { return of.quiet(x, z); }
+        @Override public double lava(double x, double z) { return of.lava(x, z); }
+        @Override public double arc(double x, double z) { return of.arc(x, z); }
+        @Override public double sea(double x, double z) { return of.sea(x, z); }
+        @Override public double seaAge(double x, double z) { return of.seaAge(x, z); }
+    }
+
+    /** How near (1 .. 0) a young volcano has to be for the ground to count as its cone's own: 0.83 of its reach. */
+    private static final double CONE = 0.5;
+
+    /** The volcanoes of the world a history is of; also of one from which they were taken away. */
+    private static com.github.xandergos.terraindiffusionmc.pipeline.Volcanism.Field volcanoes(RockHistory h) {
+        return h.source instanceof Without w ? w.of.volcanoes() : h.source.volcanoes();
+    }
+
+    /** A place on land where the nearness of a young volcano lies between two values. */
+    private static double[] volcano(RockHistory h, Random r, double from, double to) {
+        var field = volcanoes(h);
+        var s = new com.github.xandergos.terraindiffusionmc.pipeline.Volcanism.Sample();
+        for (int i = 0; i < 2_000_000; i++) {
+            double x = (r.nextDouble() - 0.5) * (h.period > 0 ? h.period : 6e6), z = (r.nextDouble() - 0.5) * (h.period > 0 ? 1.4e7 : 6e6);
+            field.sample(x, z, s);
+            if (s.young >= from && s.young < to && h.source.height(x, z) > 20) return new double[]{x, RockPicture.ground(h, x, z), z};
+        }
+        throw new IllegalStateException("no volcano on land");
+    }
+
+    /** Part of the ground that is volcanic rock, where a young volcano is so near. */
+    private static double lava(RockHistory h, double from, double to, int n) {
+        Random r = new Random(41);
+        Rock k = new Rock();
+        int on = 0;
+        for (int i = 0; i < n; i++) {
+            double[] p = volcano(h, r, from, to);
+            h.at(p[0], p[1] - 1, p[2], RockField.KIND, k);
+            if (k.kind.group == RockKind.Group.VOLCANIC) on++;
+        }
+        return on / (double) n;
+    }
+
+    private static boolean lava(RockHistory h) {
+        double part = lava(h, CONE, 2, 3000);
+        System.out.printf(Locale.ROOT, "      %.1f %% of 3000 places are volcanic rock (limit 90)%n", 100 * part);
+        return part >= 0.9;
+    }
+
+    private static boolean rings(RockHistory h) {
+        double a = lava(h, CONE, 2, 1500), b = lava(h, 0.3, CONE, 1500), c = lava(h, 0.15, 0.3, 1500), d = lava(h, 0.05, 0.15, 1500);
+        System.out.printf(Locale.ROOT, "      volcanic rock at the ground from the cone outwards: %.0f, %.0f, %.0f, %.0f %% (each less than the one before, the last under 25)%n", 100 * a, 100 * b, 100 * c, 100 * d);
+        return a > b && b > c && c > d && d < 0.25;
+    }
+
+    private static boolean young(Rock a) {
+        return a.layer >= RockVolcano.LAYER && a.layer < 0x10000000;
+    }
+
+    /** Lava that ends with a wall where a volcano is less near than 0.3. */
+    private record Walled(RockHistory of, RockHistory bare) implements RockField {
+        @Override
+        public void at(double x, double y, double z, int parts, Rock out) {
+            var s = new com.github.xandergos.terraindiffusionmc.pipeline.Volcanism.Sample();
+            volcanoes(of).sample(x, z, s);
+            bare.at(x, y, z, parts, out);
+            if (s.young > 0.3 && y > of.source.height(x, z) - 900) out.layer = RockVolcano.LAYER;
+        }
+
+        @Override
+        public List<RockFault> faults(double x0, double z0, double x1, double z1) {
+            return of.faults(x0, z0, x1, z1);
+        }
+    }
+
+    /** Thickness (m) of the volcanoes' rock under the mean height of the land. */
+    private static double thick(RockHistory h, RockField f, double x, double z, Rock k) {
+        double top = h.source.height(x, z);
+        for (int t = 10; t < 6000; t += 20) {
+            f.at(x, top - t, z, RockField.KIND, k);
+            if (!young(k)) return t - 10;
+        }
+        return 6000;
+    }
+
+    /** Slope of the base over 2 km where it lies up to 1,000 m deep, on lines out from volcanoes. */
+    private static boolean rim(RockHistory h, RockField f) {
+        Random r = new Random(53);
+        Rock k = new Rock();
+        double[] d = new double[60_000];
+        int n = 0;
+        for (int i = 0; i < 60; i++) {
+            double[] p = volcano(h, r, 0.9, 2);
+            for (int j = 0; j < 8; j++) {
+                double cx = Math.cos(j * Math.PI / 4), cz = Math.sin(j * Math.PI / 4), last = Double.NaN;
+                for (int s = 0; s <= 30; s++) {
+                    double x = p[0] + s * 2000 * cx, z = p[2] + s * 2000 * cz;
+                    if (h.source.height(x, z) < 20) break;
+                    double t = thick(h, f, x, z, k), base = h.source.height(x, z) - t;
+                    if (s > 0 && Math.min(t, last) < 1000 && Math.max(t, last) > 0) d[n++] = Math.toDegrees(Math.atan(Math.abs(base - (h.source.height(x - 2000 * cx, z - 2000 * cz) - last)) / 2000));
+                    last = t;
+                }
+            }
+        }
+        Arrays.sort(d, 0, n);
+        System.out.printf(Locale.ROOT, "      %d steps of 2 km in the rims of 60 volcanoes: the base rises by %.1f degrees in the middle (limit 8), 95 of 100 by less than %.1f (limit 12), most %.1f%n", n, d[n / 2], d[(int) (n * 0.95)], d[n - 1]);
+        return n > 300 && d[n / 2] <= 8 && d[(int) (n * 0.95)] <= 12;
+    }
+
+    /** Way (km) from where the volcanoes' rock is last 1,000 m thick to where it is nothing, on lines out from volcanoes, land over 1,500 m, three worlds. */
+    private static boolean runsOut(boolean walled) {
+        double[] d = new double[2000];
+        int n = 0;
+        Rock k = new Rock();
+        for (int w = 302; w < 305; w++) {
+            RockHistory h = world(w);
+            RockField f = walled ? new Walled(h, new RockHistory(new Without(h.source))) : h;
+            Random r = new Random(3);
+            for (int i = 0; i < 90; i++) {
+                double[] p = volcano(h, r, 0.9, 2);
+                for (int j = 0; j < 8; j++) {
+                    double cx = Math.cos(j * Math.PI / 4), cz = Math.sin(j * Math.PI / 4), deep = -1, land = 0;
+                    for (int s = 0; s < 60_000; s += 250) {
+                        double x = p[0] + s * cx, z = p[2] + s * cz, top = h.source.height(x, z);
+                        if (top < 20) break;
+                        f.at(x, top - 1, z, RockField.KIND, k);
+                        if (!young(k)) {
+                            if (deep >= 0 && land > 1500 && n < d.length) d[n++] = (s - deep) / 1000;
+                            break;
+                        }
+                        f.at(x, top - (walled ? 890 : 1000), z, RockField.KIND, k);   // (the planted lava is 900 m thick)
+                        if (young(k)) {
+                            deep = s;
+                            land = top;
+                        }
+                    }
+                }
+            }
+        }
+        Arrays.sort(d, 0, n);
+        System.out.printf(Locale.ROOT, "      %d lines over 1,500 m: from 1,000 m thick to nothing in %.1f km in the middle (limit 6), one in ten in under %.1f (limit 3), shortest %.1f%n", n, d[n / 2], d[n / 10], d[0]);
+        return n >= 80 && d[n / 2] >= 6 && d[n / 10] >= 3;
+    }
+
+    private static boolean beneath(RockHistory h, RockField without) {
+        Random r = new Random(43);
+        Rock a = new Rock(), b = new Rock();
+        int same = 0, other = 0, over = 0;
+        for (int i = 0; i < 6000; i++) {
+            double[] p = i % 3 == 0 ? new double[]{(r.nextDouble() - 0.5) * 3e6, 0, (r.nextDouble() - 0.5) * 3e6} : volcano(h, r, 0.03, 2);
+            double y = p[1] + 300 - 2500 * r.nextDouble();
+            h.at(p[0], y, p[2], RockField.KIND | RockField.PLANE, a);
+            if (a.layer >= RockVolcano.LAYER && a.layer < 0x10000000) {
+                over++;
+                continue;
+            }
+            without.at(p[0], y, p[2], RockField.KIND | RockField.PLANE, b);
+            if (a.kind == b.kind && a.layer == b.layer && a.nx == b.nx && a.ny == b.ny && (a.above == b.above || Float.isNaN(a.above) && Float.isNaN(b.above))) same++;
+            else other++;
+        }
+        System.out.printf(Locale.ROOT, "      %d points in the old rock, %d of them other than without volcanoes; %d in the volcanoes' own%n", same + other, other, over);
+        return other == 0 && over > 500 && same > 1000;
+    }
+
+    private static boolean volcanoSections(RockHistory h, double off) {
+        Random r = new Random(47);
+        RockSection s = new RockSection(), t = new RockSection();
+        Rock a = new Rock();
+        int wrong = 0, one = 0, lava = 0, n = 0;
+        for (int i = 0; i < 500; i++) {
+            double[] p = volcano(h, r, 0.05, 2);
+            double step = i % 2 == 0 ? 1 : 15, y0 = p[1] - 900 * r.nextDouble();
+            h.section(p[0], y0, p[2], step, RockField.KIND, s);
+            h.section(p[0], y0, p[2], step, RockField.BLOCKS, t);
+            boolean whole = h.whole(p[0], y0, p[2], step, a);
+            RockKind kind = whole ? a.kind : null;
+            int layer = a.layer;
+            if (whole) one++;
+            for (int q = 0; q < 4096; q += 7) {
+                n++;
+                h.at(p[0] + ((q & 15) + 0.5) * step + off, y0 + ((q >> 8) + 0.5) * step + off, p[2] + ((q >> 4 & 15) + 0.5) * step, RockField.KIND, a);
+                if (a.layer >= RockVolcano.LAYER && a.layer < 0x10000000) lava++;
+                if (s.kind[q] != a.kind.ordinal() || s.layer[q] != a.layer || t.kind[q] != s.kind[q] || t.layer[q] != s.layer[q] || whole && (kind != a.kind || layer != a.layer)) wrong++;
+            }
+        }
+        System.out.printf(Locale.ROOT, "      %d points of 500 sections, %d in the volcanoes' rock, %d wrong; %d sections were one rock%n", n, lava, wrong, one);
+        return wrong == 0 && lava > 20_000 && one > 20;
     }
 
     /** A made-up country: sea floor, plains and mountains of up to some 3 km mean height. */
@@ -180,7 +395,7 @@ public final class RockHistoryCheck {
 
     /** Whether a world without plates that comes round after {@code round} metres is the same there. */
     private static boolean round(double round) {
-        RockHistory h = new RockHistory(new RockSource.Seeded(5, round, (x, z) -> 700 + 1500 * RockDice.noise(77, x, z, 491_520, round)));
+        RockHistory h = new RockHistory(new RockSource.Seeded(5, round, (x, z) -> 700 + 1500 * RockDice.noise(77, x, z, 491_520, round), null));
         Random rnd = new Random(29);
         Rock a = new Rock(), b = new Rock();
         int wrong = 0, n = 4000;
@@ -788,6 +1003,19 @@ public final class RockHistoryCheck {
         @Override
         public void section(double x0, double y0, double z0, double step, int parts, RockSection out) {
             of.section(x0, y0 + by, z0, step, parts, out);
+        }
+
+        @Override
+        public List<RockFault> faults(double x0, double z0, double x1, double z1) {
+            return of.faults(x0, z0, x1, z1);
+        }
+    }
+
+    /** Points asked for a little too high ({@link Moved} does so with sections only). */
+    private record Sunk(RockField of, double by) implements RockField {
+        @Override
+        public void at(double x, double y, double z, int parts, Rock out) {
+            of.at(x, y + by, z, parts, out);
         }
 
         @Override
