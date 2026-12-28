@@ -6340,7 +6340,7 @@ const VIL_SIGHT = { lighthouse: 'Lighthouse', 'rock light': 'Lighthouse on a roc
 const vilSight = l => l.name ? `${l.ruin ? 'Ruins of ' : ''}${l.name} ${l.kind.replace(/\b\w/g, c => c.toUpperCase())}` : l.ruin ? `Ruins of ${l.kind === 'abbey' ? 'an' : 'a'} ${l.kind}` : (VIL_SIGHT[l.kind] || 'Place') + (l.pillagers ? ' held by pillagers' : '');   // monasteries and castles have the name their signposts say; lights have none
 const vilNear = l => l.near && l.near.name !== l.name ? vilName(l.near) : '';   // (a castle is mostly called after its town)
 const VIL_STANDS = { 'valley head': 'at the head of a valley', spur: 'on a hilltop with a wide view', slope: 'on a slope', ledge: 'on a ledge, a rock wall behind it and a drop before it', island: 'on an island', cape: 'at the end of a land tongue', gorge: 'in a gorge', clearing: 'on level ground in a wood', level: 'in open country',
-  hilltop: 'on a hilltop', ridge: 'on a ridge', crag: 'on a crag', water: 'by the water, a moat round it' };
+  'hill end': 'at the end of a hill', hilltop: 'on a hilltop', ridge: 'on a ridge', crag: 'on a crag', water: 'by the water, a moat round it' };
 const VIL_WATCH = { town: 'the town', road: 'a road', crossing: 'a river crossing', meeting: 'the meeting of two rivers', harbour: 'a harbour', pass: 'a pass' };
 const VIL_WORK = { vines: 'vines', grain: 'grain', olives: 'olives', pasture: 'pasture', wood: 'the wood', fish: 'fish', dates: 'dates', orchard: 'orchards', bees: 'bees' };
 const VIL_WHAT = { '': ['Find villages', 'settlement', 'settlements'], monastery: ['Find monasteries', 'monastery', 'monasteries'], castle: ['Find castles', 'castle or watch tower', 'castles and watch towers'], light: ['Find lights', 'light on a headland', 'lights on headlands'] };
@@ -6773,6 +6773,11 @@ function vilHouse(p, n) {
   vil.house = { id: p.id, n };
   if (p.what) vilLook(p); else if (vil.card && vil.card.id === p.id && $('feat-card').style.display !== 'none') { vilHouses(vil.card); draw(); } else vilOpen(p);
 }
+/** What kinds of building are for in one word: that of their symbol when they share one, else of their use. */
+function vilFor(types) {
+  const m = types[0].mark;
+  return VIL_MARK[m] && types.every(t => t.mark === m) ? VIL_MARK[m][0] : (VIL_USE[types[0].use] || VIL_USE.small)[0];
+}
 /** Fills in the card's list of what stands in the place, and the house clicked. */
 function vilHouses(d) {
   const el = $('vil-houses'), e = vil.plans.get(d.id);
@@ -6783,11 +6788,11 @@ function vilHouses(d) {
   for (const b of m.buildings) count[b[0]]++;
   const sum = k => m.types.reduce((a, t, n) => a + ((t.counts !== false) === k ? count[n] : 0), 0), all = sum(true), extra = sum(false);
   if ($('vil-count')) $('vil-count').textContent = all;
-  const rows = Object.entries(VIL_USE).map(([k, [name, c]]) => {
-    const l = m.types.map((t, n) => [t.name, count[n], t.use]).filter(t => t[2] === k).sort((a, b) => b[1] - a[1]);
+  const rows = Object.entries(VIL_USE).map(([k, [, c]]) => {
+    const all = m.types.filter(t => t.use === k), l = m.types.map((t, n) => [t.name, count[n], t.use]).filter(t => t[2] === k).sort((a, b) => b[1] - a[1]), name = all.length ? vilFor(all) : '';
     return l.length ? `<div class="vil-use">${vilSwatch(['', c], k === 'church' ? k : '')}<span><span class="vil-un">${name}${l.length > 1 || l[0][0] !== name ? '' : l[0][1] > 1 ? ' × ' + l[0][1] : ''}</span> ${l.length === 1 && l[0][0] === name ? '' : l.map(t => escapeHtml(t[0]) + (t[1] > 1 ? ' × ' + t[1] : '')).join(', ')}</span></div>` : '';
   }).join('');
-  el.innerHTML = (h ? `<div class="vil-house"><b>${escapeHtml(m.types[h[0]].name)}</b><br><span class="hint">${(u => u === m.types[h[0]].name ? '' : u + ', ')((VIL_USE[m.types[h[0]].use] || VIL_USE.small)[0])}${h[3]} × ${h[4]} blocks, its front to the ${['south', 'west', 'north', 'east'][h[5]] || 'street'}, at x ${h[1] + (h[3] >> 1)} · z ${h[2] + (h[4] >> 1)}</span></div>` : '') +
+  el.innerHTML = (h ? `<div class="vil-house"><b>${escapeHtml(m.types[h[0]].name)}</b><br><span class="hint">${(u => u === m.types[h[0]].name ? '' : u + ', ')(vilFor([m.types[h[0]]]))}${h[3]} × ${h[4]} blocks, its front to the ${['south', 'west', 'north', 'east'][h[5]] || 'street'}, at x ${h[1] + (h[3] >> 1)} · z ${h[2] + (h[4] >> 1)}</span></div>` : '') +
     `<details ${vil.unfold ? 'open' : ''}><summary>What stands here: ${all} building${all === 1 ? '' : 's'}${extra ? `, and ${extra} thing${extra === 1 ? '' : 's'} not counted (wells, stalls, sheds)` : ''}</summary>${rows}</details>`;
   el.querySelector('details').ontoggle = x => { vil.unfold = x.target.open; };
 }
@@ -6814,7 +6819,7 @@ function vilLook(l) {
   const el = $('feat-card'), kv = (a, b) => `<div class="fc-kv"><span>${a}</span><span>${b}</span></div>`, name = vilSight(l), near = l.near && vilName(l.near), lit = l.what === 'light', keep = l.what === 'castle';
   el.innerHTML = `<div class="fc-kind">${lit ? 'Light for ships' : l.ruin ? 'Given up long ago' : keep ? (l.pillagers ? 'Take care: pillagers' : 'Stronghold') : 'House of monks'}</div><div class="fc-name">${escapeHtml(name)}${vilNear(l) && ' near ' + escapeHtml(near)}</div>` +
     (l.colour ? kv('Shows', vilShows(l)) + kv('Range at night', `${l.miles} nautical miles`) + kv('Light stands', `${l.height} blocks above the ground`) : '') +
-    (keep ? (l.place ? kv('Stands', VIL_STANDS[l.place] || l.place) : '') + (l.watches && !l.ruin ? kv(l.pillagers ? 'Built to watch' : 'Watches', VIL_WATCH[l.watches] || l.watches) : '') : '') +
+    (keep ? (l.place ? kv('Stands', VIL_STANDS[l.place === 'spur' ? 'hill end' : l.place] || l.place) : '') + (l.watches && !l.ruin ? kv(l.pillagers ? 'Built to watch' : 'Watches', VIL_WATCH[l.watches] || l.watches) : '') : '') +
     (lit || keep ? '' : (l.place ? kv('Stands', VIL_STANDS[l.place] || l.place) : '') + (l.lives && l.lives.length && !l.ruin ? kv('Lives from', l.lives.map(w => VIL_WORK[w] || w).join(', ')) : '')) +
     kv(l.about ? 'Position, roughly' : 'Position', `x ${l.x} · z ${l.z}` + (l.about ? `<br>within ${l.about.toLocaleString('en-US')} blocks` : '')) +
     (l.about ? `<div class="hint">${lit || keep ? '' : 'A monastery may stand here. '}` + 'The land here is not made yet. It decides the exact spot, ' + (lit ? 'how the light shows, or that there is no room for one' : keep ? 'how large it is, or that there is no room for one' : 'its name and what belongs to it, or that there is no room for one') + '.</div>' : '') +

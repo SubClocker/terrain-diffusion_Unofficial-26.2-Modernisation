@@ -446,14 +446,14 @@ final class CastlePlan {
         public void sign(int x, int y, int z, BlockState state, String[] lines) { to.sign(x, y, z, state, lines); }
     }
 
-    /** Its map ({@link TownMap}): walls and towers, what stands in the yards, the ditch, the way down and the barns by it. One that has grown has a higher version. */
+    /** Its map ({@link TownMap}): walls and towers, what stands in the yards, the ditch and the deck over it, the way down and the barns by it. One that has grown has a higher version. */
     TownMap map() {
         byte[] g = new byte[t.w * t.h];
         for (int i = 0; i < g.length; i++) {
             if (!mine[i]) continue;
             int x = t.x0 + i % t.w, z = t.z0 + i / t.w;
             g[i] = (byte) (castle.stone(stage, x, z) ? TownMap.Ground.WALL : castle.yard(stage, x, z) || castle.walled(stage, x, z) ? TownMap.Ground.YARD
-                    : trod[i] ? TownMap.Ground.STREET : castle.ditch(stage, x, z) ? TownMap.Ground.DITCH : TownMap.Ground.NONE).ordinal();
+                    : trod[i] ? TownMap.Ground.STREET : castle.deck(stage, x, z) ? TownMap.Ground.BRIDGE : castle.ditch(stage, x, z) ? TownMap.Ground.DITCH : TownMap.Ground.NONE).ordinal();
         }
         List<TownMap.Building> l = castle.buildings(stage);
         l.addAll(TownMap.buildings(sites));

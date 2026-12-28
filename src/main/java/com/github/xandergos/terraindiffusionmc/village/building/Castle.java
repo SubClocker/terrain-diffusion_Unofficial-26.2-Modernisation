@@ -2289,6 +2289,13 @@ public final class Castle {
         return ditched(q) && d < -BERM && d > -MOAT;
     }
 
+    /** Whether a column of the world is on the deck that leads from the outer gate over the ditch of a stage. */
+    public boolean deck(int stage, int wx, int wz) {
+        Gate t = outer(stage).gate;
+        double o = t.o(wx - x0, wz - z0);
+        return ditched(outer(stage)) && Math.abs(t.a(wx - x0, wz - z0)) <= t.half && o > 0 && o <= MOAT + 1;
+    }
+
     /** What stands in its yards at a stage, and its oldest tower, for maps. */
     public List<TownMap.Building> buildings(int stage) {
         List<TownMap.Building> all = new ArrayList<>();
