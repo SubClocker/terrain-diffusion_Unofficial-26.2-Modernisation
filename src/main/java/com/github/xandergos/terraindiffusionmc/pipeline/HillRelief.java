@@ -1105,9 +1105,9 @@ final class HillRelief {
         final int room;
         private final RiverCuts.Window cuts;
         final float[] out;
-        /** The water in and around the window as its walls know it (so that both sides of a tile's edge agree): its level and {@link WaterContext#waterNear}; worked out when first asked for, most ground never does. */
+        /** The water in and around the window as its walls know it (so that both sides of a tile's edge agree): its level and {@link WaterContext#nodesNear}; worked out when first asked for, most ground never does. */
         private float[] level;
-        private float[][] river;
+        private WaterContext.Nodes river;
         private boolean levelKnown, riverKnown;
         /** Walls: the finished ground, how far a block takes the height of another, whether by the water, which one, and which way it rises there (blocks on in 'ground'); null while no steep ground was met. */
         private float[] ground, share, banks;
@@ -1188,11 +1188,11 @@ final class HillRelief {
         private float bank(int r, int c, boolean inside, float told) {
             float level = level(r, c, inside), bank = level < -1e6f ? 1f : smoothstep(20f, 56f, told - level);
             if (past == 0 || rivers == null) return bank;
-            if (!riverKnown) river = WaterContext.waterNear(H2 + 2 * past, all, z0 - past, x0 - past, scale, rivers);
+            if (!riverKnown) river = WaterContext.nodesNear(H2 + 2 * past, all, z0 - past, x0 - past, scale, rivers);
             riverKnown = true;
-            int o = (r + past) * all + c + past;
-            if (river != null && river[1][o] < VALLEY) {
-                bank = Math.min(bank, Math.max(smoothstep(20f, 56f, told - river[2][o]), smoothstep(0.6f * VALLEY, VALLEY, river[1][o])));
+            if (river != null && bank > 0f) {
+                river.at(r + past, c + past);
+                if (river.dist < VALLEY) bank = Math.min(bank, Math.max(smoothstep(20f, 56f, told - river.level), smoothstep(0.6f * VALLEY, VALLEY, river.dist)));
             }
             return bank;
         }
@@ -1471,33 +1471,179 @@ final class HillRelief {
         return h;
     }
 
+    // ------------------------------------------------------------------------------------------ the ground for the scree
+
+    /** Native pixels along a block of the ground that rock falls on. */
+    private static final int LB = 16;
+    /** Native pixels along the edge of a window of it where the smooth ground differs from what it is further in: the upsampling is held to the window. */
+    private static final int HELD = 2;
+
     /**
-     * Lays the hills, cliffs and benches on a grid of smooth ground, for the sources of rockfall
-     * ({@link Talus}): cell (r, c) is world cell (r0 + r, c0 + c), {@code per} cells to a native pixel. What the rivers
-     * cut is taken off it first.
-     *
-     * @return per cell what part (0..1) of the rock comes down in pieces: clay and shale crumble to fines that wash away
+     * Such a block: its ground (m) with hills, rivers' cuts, cliffs and benches, and what part of the rock comes down in
+     * pieces, or null: an older world does not ask.
      */
-    static float[] benches(WorldPipeline p, RiverRouter rivers, float[] z, float[] cut, boolean[] need, int H, int W, int r0, int c0, int per, int scale, long stamp) {
-        // as in change(): just before the line where a planet's x starts anew the ground turns into the one past it
-        int round = WorldPlanet.active() ? WorldPlanet.periodBlocks() / scale * per : 0;
-        double left = 0.5 * round - c0, fade = SEAM_FADE * (double) per / scale;
-        boolean seam = round > 0 && left > 0 && left - W < fade;
-        float[] past = seam ? z.clone() : null;
-        float[] coarse = benchesAt(p, rivers, z, cut, need, H, W, r0, c0, per, scale, stamp);
-        if (!seam) return coarse;
-        float[] pastCoarse = benchesAt(p, rivers, past, RiverCuts.cut(p, rivers, r0, c0 - round, H, W, per, stamp), need, H, W, r0, c0 - round, per, scale, stamp);
-        for (int c = 0; c < W; c++) {
-            float own = smoothstep(0f, (float) fade, (float) (left - c - 0.5));
-            for (int q = c; q < z.length; q += W) {
-                z[q] = own * z[q] + (1f - own) * past[q];
-                coarse[q] = own * coarse[q] + (1f - own) * pastCoarse[q];
-            }
+    private record Ledges(float[] z, float[] coarse) {
+        long bytes() {
+            return 4L * (z.length + (coarse == null ? 0 : coarse.length));
         }
-        return coarse;
     }
 
-    /** The rivers' cuts and {@link #benches} for the scree. */
+    // (every tile asks for 900 m around it, so tiles beside each other want nearly the same)
+    private static final Map<Key, Ledges> LEDGES = WorldCaches.kept(new ByteStore<>(12L << 20, Ledges::bytes));
+
+    /** Hills, cliffs and benches on the smooth ground that rock falls on, on cells of which {@code per} go to a native pixel. */
+    private record Scree(WorldPipeline p, RiverRouter rivers, boolean hills, int per, int scale, long stamp) {
+        /**
+         * Lays them on the ground z of H x W cells, the first world cell (r0, c0). What the rivers cut is taken off it first.
+         *
+         * @param coarse gets what part (0..1) of the rock comes down in pieces (clay and shale crumble to fines that wash
+         *               away), or null: an older world, which had no hills here
+         * @param need   the native pixels whose cells are asked for, or null: all; the others may lack hills and benches
+         */
+        void lay(float[] z, float[] coarse, float[] cut, boolean[] need, int H, int W, int r0, int c0) {
+            // thirds of a pixel are no exact numbers: with them each window rounds its own way
+            if (Integer.bitCount(per) != 1 || Math.min(H, W) < 4 * AROUND * per) {
+                shape(z, coarse, cut, need, H, W, r0, c0, 0, H, 0, W, null, null, false);
+                return;
+            }
+            // First the cells along the edge that see the edge, from the smooth ground, in four strips: they are what they always were.
+            int in = AROUND * per, held = HELD * per;
+            int[][] strips = {{0, in, 0, W}, {H - in, H, 0, W}, {in, H - in, 0, in}, {in, H - in, W - in, W}};
+            Runnable[] rims = new Runnable[strips.length];
+            for (int s = 0; s < strips.length; s++) {
+                int a0 = strips[s][0], a1 = strips[s][1], b0 = strips[s][2], b1 = strips[s][3];
+                int top = Math.max(0, a0 - in), left = Math.max(0, b0 - in), h = Math.min(H, a1 + in) - top, w = Math.min(W, b1 + in) - left;
+                boolean[] ask = need == null ? null : new boolean[(h / per) * (w / per)], sure = new boolean[h * w], done = new boolean[h * w];
+                boolean any = need == null;
+                if (need != null) {
+                    for (int r = 0; r < h / per; r++) for (int c = 0; c < w / per; c++) any |= ask[r * (w / per) + c] = need[(top / per + r) * (W / per) + left / per + c];
+                }
+                if (!any) continue;
+                for (int r = 0; r < h; r++) {
+                    for (int c = 0; c < w; c++) {
+                        int y = top + r, x = left + c;
+                        sure[r * w + c] = Math.min(Math.min(y, H - 1 - y), Math.min(x, W - 1 - x)) < held;
+                    }
+                }
+                float[] ground = piece(z, W, top, left, h, w), part = coarse == null ? null : new float[h * w];
+                shape(ground, part, cut == null ? null : piece(cut, W, top, left, h, w), ask, h, w, r0 + top, c0 + left,
+                        a0 - top, a1 - top, b0 - left, b1 - left, sure, done, false);
+                rims[s] = () -> {
+                    for (int q = 0; q < done.length; q++) {
+                        if (!done[q]) continue;
+                        int to = (top + q / w) * W + left + q % w;
+                        z[to] = ground[q];
+                        if (part != null) coarse[to] = part[q];
+                    }
+                };
+            }
+            if (cut != null) for (int q = 0; q < z.length; q++) if (z[q] > 0f) z[q] = Math.max(0.1f, z[q] + cut[q]);
+            // then what this window shares with those of other tiles
+            int k = LB * per;
+            for (int bi = Math.floorDiv(r0 + held, k); bi <= Math.floorDiv(r0 + H - held - 1, k); bi++) {
+                for (int bj = Math.floorDiv(c0 + held, k); bj <= Math.floorDiv(c0 + W - held - 1, k); bj++) {
+                    int a0 = Math.max(held, bi * k - r0), a1 = Math.min(H - held, bi * k + k - r0), b0 = Math.max(held, bj * k - c0), b1 = Math.min(W - held, bj * k + k - c0);
+                    if (need != null && !any(need, W / per, a0 / per, a1 / per, b0 / per, b1 / per)) continue;
+                    Ledges b = block(bi, bj);
+                    for (int r = a0; r < a1; r++) {
+                        for (int c = b0, q = r * W + b0, from = (r0 + r - bi * k) * k + c0 + b0 - bj * k; c < b1; c++, q++, from++) {
+                            // (ground hardly over the sea has always been lifted to 0.1 m in a window with a river in it)
+                            if (coarse == null) {
+                                if (z[q] != 0.1f) z[q] = b.z[from];
+                            } else {
+                                z[q] = cut != null && b.z[from] > 0f ? Math.max(0.1f, b.z[from]) : b.z[from];
+                                coarse[q] = b.coarse[from];
+                            }
+                        }
+                    }
+                }
+            }
+            for (Runnable rim : rims) if (rim != null) rim.run();
+        }
+
+        private static boolean any(boolean[] need, int w, int a0, int a1, int b0, int b1) {
+            for (int r = a0; r < a1; r++) for (int c = b0; c < b1; c++) if (need[r * w + c]) return true;
+            return false;
+        }
+
+        private static float[] piece(float[] a, int W, int top, int left, int h, int w) {
+            float[] out = new float[h * w];
+            for (int r = 0; r < h; r++) System.arraycopy(a, (top + r) * W + left, out, r * w, w);
+            return out;
+        }
+
+        private Ledges block(int bi, int bj) {
+            Key key = new Key(stamp, bi, bj);
+            synchronized (LEDGES) {
+                Ledges b = LEDGES.get(key);
+                if (b != null) return b;
+            }
+            int world = WorldCaches.number(), in = AROUND * per, held = HELD * per, k = LB * per, n = LB + 2 * (AROUND + HELD), side = k + 2 * in;
+            int i0 = bi * LB - AROUND - HELD, j0 = bj * LB - AROUND - HELD;
+            float[] e = p.get(i0, j0, i0 + n, j0 + n, false)[0], z = new float[side * side];
+            float[][] nat = new float[n][];
+            for (int r = 0; r < n; r++) nat[r] = java.util.Arrays.copyOfRange(e, r * n, r * n + n);
+            if (per > 1) nat = LaplacianUtils.bicubicResize(nat, n * per, n * per);
+            for (int r = 0; r < side; r++) System.arraycopy(nat[r + held], held, z, r * side, side);
+            float[] coarse = hills ? new float[side * side] : null;
+            int r0 = bi * k - in, c0 = bj * k - in;
+            shape(z, coarse, RiverCuts.cut(p, rivers, r0, c0, side, side, per, stamp), null, side, side, r0, c0, in, in + k, in, in + k, null, null, true);
+            Ledges out = new Ledges(piece(z, side, in, in, k, k), hills ? piece(coarse, side, in, in, k, k) : null);
+            WorldCaches.put(LEDGES, key, out, world);
+            return out;
+        }
+
+        /**
+         * Shapes the cells of rows a0 to a1, columns b0 to b1 of a piece of ground; of the rest only hills and cuts are laid on.
+         *
+         * @param sure the cells to shape whatever they are, the others only where a river has cut near them, or null: all
+         * @param done gets which were shaped, or null
+         * @param shared whether the piece is no tile's window, but a block of many
+         */
+        private void shape(float[] z, float[] coarse, float[] cut, boolean[] need, int H, int W, int r0, int c0, int a0, int a1, int b0, int b1,
+                           boolean[] sure, boolean[] done, boolean shared) {
+            Rocks rocks = new Rocks(p, r0 / (double) per, c0 / (double) per, (r0 + H) / (double) per, (c0 + W) / (double) per, scale, stamp);
+            float cs = RES / per;
+            if (hills) {
+                float[] known = new float[z.length], hill = hillWindow(p, rivers, known, need, r0, c0, H, W, per, scale, stamp);
+                for (int q = 0; q < z.length; q++) if (z[q] > 0f) z[q] += smoothstep(0.5f, 8f, z[q]) * (hill[q] - known[q] * z[q]);
+            }
+            float[] cutGround = null;
+            if (cut != null) {
+                cutGround = new float[z.length];
+                for (int q = 0; q < z.length; q++) {
+                    cutGround[q] = z[q] > 0f ? Math.max(0.1f, z[q] + cut[q]) : z[q];
+                    if (!shared || cut[q] != 0f) z[q] = cutGround[q];
+                }
+            }
+            for (int r = a0; r < a1; r++) {
+                for (int c = b0; c < b1; c++) {
+                    int q = r * W + c;
+                    if (need != null && !need[r / per * (W / per) + c / per]) continue;
+                    float most = 0f;
+                    if (cut != null && r >= per && c >= per && r < H - per && c < W - per) {
+                        most = Math.max(Math.abs(cut[q]), Math.max(Math.max(Math.abs(cut[q - per]), Math.abs(cut[q + per])),
+                                Math.max(Math.abs(cut[q - per * W]), Math.abs(cut[q + per * W]))));
+                    }
+                    if (sure != null && !sure[q] && most <= 1f) continue;
+                    if (done != null) done[q] = true;
+                    float land = smoothstep(4f, 22f, z[q]);
+                    if (land <= 0f) continue;
+                    rocks.at((r0 + r + 0.5) / per, (c0 + c + 0.5) / per);
+                    if (most > 1f) {
+                        float nx = cutGround[q + per] - cutGround[q - per], nz = cutGround[q + per * W] - cutGround[q - per * W];
+                        rocks.steepen((float) Math.sqrt(nx * nx + nz * nz) / (2 * RES), smoothstep(1f, 9f, most), lowest(cutGround, H, W, r, c, per));
+                    }
+                    if (coarse != null) coarse[q] = 1f - rocks.crumbles(z[q]);
+                    if (rocks.show <= 0f) continue;
+                    float k = land * share(rocks, lateral((c0 + c + 0.5) * cs, (r0 + r + 0.5) * cs));
+                    if (k > 0f) z[q] = Math.max(0f, z[q] + k * rocks.bench(z[q], 1f, 0f));
+                }
+            }
+        }
+    }
+
+    /** The ground that rock falls on ({@link Talus}). */
     static Talus.Shape forScree(WorldPipeline p, RiverRouter rivers, int scale, long stamp) {
         return new Talus.Shape() {
             @Override
@@ -1507,71 +1653,33 @@ final class HillRelief {
 
             @Override
             public float[] apply(float[] z, float[] cut, boolean[] need, int r0, int c0, int gh, int gw, int per) {
-                return benches(p, rivers, z, cut, need, gh, gw, r0, c0, per, scale, stamp);
+                Scree scree = new Scree(p, rivers, true, per, scale, stamp);
+                float[] coarse = new float[z.length];
+                // as in change(): just before the line where a planet's x starts anew the ground turns into the one past it
+                int round = WorldPlanet.active() ? WorldPlanet.periodBlocks() / scale * per : 0;
+                double left = 0.5 * round - c0, fade = SEAM_FADE * (double) per / scale;
+                if (round <= 0 || left <= 0 || left - gw >= fade) {
+                    scree.lay(z, coarse, cut, need, gh, gw, r0, c0);
+                    return coarse;
+                }
+                float[] past = z.clone(), pastCoarse = new float[z.length];
+                scree.lay(z, coarse, cut, need, gh, gw, r0, c0);
+                scree.lay(past, pastCoarse, cut(r0, c0 - round, gh, gw, per), need, gh, gw, r0, c0 - round);
+                for (int c = 0; c < gw; c++) {
+                    float own = smoothstep(0f, (float) fade, (float) (left - c - 0.5));
+                    for (int q = c; q < z.length; q += gw) {
+                        z[q] = own * z[q] + (1f - own) * past[q];
+                        coarse[q] = own * coarse[q] + (1f - own) * pastCoarse[q];
+                    }
+                }
+                return coarse;
             }
         };
     }
 
-    /** The same as it was up to preview 38, for {@link TalusBefore}: cliffs and benches without the hills. Not to be changed. */
+    /** The same as it was up to preview 38, for {@link TalusBefore}: cliffs and benches without the hills. Its result is not to be changed. */
     static void benchesBefore(WorldPipeline p, RiverRouter rivers, float[] z, int H, int W, int r0, int c0, int per, int scale, long stamp) {
-        Rocks rocks = new Rocks(p, r0 / (double) per, c0 / (double) per, (r0 + H) / (double) per, (c0 + W) / (double) per, scale, stamp);
-        float cs = RES / per;
-        float[] cut = RiverCuts.cut(p, rivers, r0, c0, H, W, per, stamp), cutGround = null;
-        if (cut != null) {
-            for (int q = 0; q < z.length; q++) if (z[q] > 0f) z[q] = Math.max(0.1f, z[q] + cut[q]);
-            cutGround = z.clone();
-        }
-        for (int r = 0; r < H; r++) {
-            for (int c = 0; c < W; c++) {
-                int q = r * W + c;
-                float land = smoothstep(4f, 22f, z[q]);
-                if (land <= 0f) continue;
-                rocks.at((r0 + r + 0.5) / per, (c0 + c + 0.5) / per);
-                if (cut != null && r >= per && c >= per && r < H - per && c < W - per) {
-                    float most = Math.max(Math.abs(cut[q]), Math.max(Math.max(Math.abs(cut[q - per]), Math.abs(cut[q + per])),
-                            Math.max(Math.abs(cut[q - per * W]), Math.abs(cut[q + per * W]))));
-                    if (most > 1f) {
-                        float nx = cutGround[q + per] - cutGround[q - per], nz = cutGround[q + per * W] - cutGround[q - per * W];
-                        rocks.steepen((float) Math.sqrt(nx * nx + nz * nz) / (2 * RES), smoothstep(1f, 9f, most), lowest(cutGround, H, W, r, c, per));
-                    }
-                }
-                float k = land * share(rocks, lateral((c0 + c + 0.5) * cs, (r0 + r + 0.5) * cs));
-                if (k > 0f) z[q] = Math.max(0f, z[q] + k * rocks.bench(z[q], 1f, 0f));
-            }
-        }
-    }
-
-    private static float[] benchesAt(WorldPipeline p, RiverRouter rivers, float[] z, float[] cut, boolean[] need, int H, int W, int r0, int c0, int per, int scale, long stamp) {
-        Rocks rocks = new Rocks(p, r0 / (double) per, c0 / (double) per, (r0 + H) / (double) per, (c0 + W) / (double) per, scale, stamp);
-        float cs = RES / per;
-        float[] coarse = new float[z.length];
-        float[] cutGround = null;
-        float[] known = new float[z.length], hill = hillWindow(p, rivers, known, need, r0, c0, H, W, per, scale, stamp);
-        for (int q = 0; q < z.length; q++) if (z[q] > 0f) z[q] += smoothstep(0.5f, 8f, z[q]) * (hill[q] - known[q] * z[q]);
-        if (cut != null) {
-            for (int q = 0; q < z.length; q++) if (z[q] > 0f) z[q] = Math.max(0.1f, z[q] + cut[q]);
-            cutGround = z.clone();
-        }
-        for (int r = 0; r < H; r++) {
-            for (int c = 0; c < W; c++) {
-                int q = r * W + c;
-                float land = smoothstep(4f, 22f, z[q]);
-                if (land <= 0f) continue;
-                rocks.at((r0 + r + 0.5) / per, (c0 + c + 0.5) / per);
-                if (cut != null && r >= per && c >= per && r < H - per && c < W - per) {
-                    float most = Math.max(Math.abs(cut[q]), Math.max(Math.max(Math.abs(cut[q - per]), Math.abs(cut[q + per])),
-                            Math.max(Math.abs(cut[q - per * W]), Math.abs(cut[q + per * W]))));
-                    if (most > 1f) {
-                        float nx = cutGround[q + per] - cutGround[q - per], nz = cutGround[q + per * W] - cutGround[q - per * W];
-                        rocks.steepen((float) Math.sqrt(nx * nx + nz * nz) / (2 * RES), smoothstep(1f, 9f, most), lowest(cutGround, H, W, r, c, per));
-                    }
-                }
-                coarse[q] = 1f - rocks.crumbles(z[q]);
-                float k = land * share(rocks, lateral((c0 + c + 0.5) * cs, (r0 + r + 0.5) * cs));
-                if (k > 0f) z[q] = Math.max(0f, z[q] + k * rocks.bench(z[q], 1f, 0f));
-            }
-        }
-        return coarse;
+        new Scree(p, rivers, false, per, scale, stamp).lay(z, null, RiverCuts.cut(p, rivers, r0, c0, H, W, per, stamp), null, H, W, r0, c0);
     }
 
     /** Lowest ground (m) some 30, 60, 90 and 120 m off in eight directions. */

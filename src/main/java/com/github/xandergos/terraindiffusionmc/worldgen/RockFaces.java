@@ -499,6 +499,8 @@ public final class RockFaces {
         return u >= joint(i, set) ? i : i - 1;
     }
 
+    private static final double LN5 = Math.log(5.0);
+
     /**
      * How much more easily water cuts here than in the rock between fracture zones (1 .. about 5): zones of close
      * joints, some 70 and 110 m apart in two sets, are where chutes and couloirs open.
@@ -514,7 +516,7 @@ public final class RockFaces {
             double at = (0.25 + 0.5 * Geology.u01(Geology.hash(0x3C1F, i, k, 0, 813))) * sp;
             double open = 0.5 + 0.5 * Geology.value2(0x3C1F, (float) (w / 220.0) + 7.7f * i, 3.1f * i, 814 + k);
             double d = (u - i * sp - at) / 7.0;
-            v *= Math.exp(Math.log(5.0) * open * Math.exp(-d * d));
+            v *= Math.exp(LN5 * open * Math.exp(-d * d));
         }
         return (float) Math.min(6.0, v);
     }

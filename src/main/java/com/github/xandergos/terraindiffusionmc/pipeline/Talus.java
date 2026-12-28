@@ -630,13 +630,14 @@ public final class Talus {
         Arrays.sort(order);
         float[] dist = new float[8], drop = new float[8];
         for (int i = 0; i < 8; i++) dist[i] = (DR[i] != 0 && DC[i] != 0 ? (float) Math.sqrt(2) : 1f) * cs;
+        byte[] way = new byte[n];
         for (long o : order) {
             int q = (int) (o & 0xFFFFFF);
             float zq = z[q];
             if (zq <= 0f) continue;   // into the sea: lost
             if (top[q] > 0f && !src[q]) {
                 // what has come down lies between its surface and the ground it fell on
-                float room = Math.max(LEAST, LIE - below(z, q, GW, GH, cs));
+                float room = Math.max(LEAST, LIE - below(z, way, q, GW, GH, cs));
                 float rise = Math.min(MOST, Math.min(PART * top[q], (float) Math.sqrt(2f * RETREAT * fed[q] * room)));
                 rise *= Math.min(0.75f, 1f - LIE / face(z, src, q, GW, cs));
                 repose[q] = Math.max(repose[q], zq + rise);
@@ -748,18 +749,51 @@ public final class Talus {
         for (int q = 0; q < m.length; q++) if (!src[q] && z[q] > 0f) m[q] = Math.max(m[q], all[q]);
     }
 
-    /** The largest (sign 1) or smallest (sign -1) value within R cells along a row (step 1) or a column (step GW). */
+    /**
+     * The largest (sign 1) or smallest (sign -1) value within R cells along a row (step 1) or a column (step GW). Of runs of 1,
+     * 2, 4 .. cells first, each the larger of two of the runs before; two of the longest that fit cover the whole reach.
+     */
     private static float[] extreme(float[] v, int GH, int GW, int R, int step, float sign) {
         float[] o = new float[v.length];
-        for (int r = 0; r < GH; r++) {
-            for (int c = 0; c < GW; c++) {
-                int at = step == 1 ? c : r, n = step == 1 ? GW : GH, q = r * GW + c;
-                float b = sign * v[q];
-                for (int k = -Math.min(R, at), e = Math.min(R, n - 1 - at); k <= e; k++) b = Math.max(b, sign * v[q + k * step]);
-                o[q] = sign * b;
+        int all = 2 * R + 1, run = Integer.highestOneBit(all);
+        if (step == 1) {
+            float[] a = new float[GW + 2 * R], b = new float[a.length];
+            for (int r = 0; r < GH; r++) {
+                Arrays.fill(a, 0, R, Float.NEGATIVE_INFINITY);
+                Arrays.fill(a, R + GW, a.length, Float.NEGATIVE_INFINITY);
+                for (int c = 0; c < GW; c++) a[R + c] = sign * v[r * GW + c];
+                for (int n = 1; n < run; n *= 2) {
+                    System.arraycopy(a, n, b, 0, a.length - n);
+                    Arrays.fill(b, a.length - n, b.length, Float.NEGATIVE_INFINITY);
+                    larger(a, b, a);
+                }
+                System.arraycopy(a, all - run, b, 0, GW);
+                for (int c = 0; c < GW; c++) o[r * GW + c] = sign * Math.max(a[c], b[c]);
             }
+            return o;
+        }
+        float[][] rows = new float[GH + 2 * R][];
+        float[] none = new float[GW], line = new float[GW];
+        Arrays.fill(none, Float.NEGATIVE_INFINITY);
+        for (int r = 0; r < rows.length; r++) {
+            if (r < R || r >= R + GH) {
+                rows[r] = none.clone();
+                continue;
+            }
+            rows[r] = Arrays.copyOfRange(v, (r - R) * GW, (r - R + 1) * GW);
+            for (int c = 0; c < GW; c++) rows[r][c] *= sign;
+        }
+        for (int n = 1; n < run; n *= 2) for (int r = 0; r < rows.length; r++) larger(rows[r], r + n < rows.length ? rows[r + n] : none, rows[r]);
+        for (int r = 0; r < GH; r++) {
+            larger(rows[r], rows[r + all - run], line);
+            for (int c = 0; c < GW; c++) line[c] *= sign;
+            System.arraycopy(line, 0, o, r * GW, GW);
         }
         return o;
+    }
+
+    private static void larger(float[] a, float[] b, float[] out) {
+        for (int c = 0; c < out.length; c++) out[c] = Math.max(a[c], b[c]);
     }
 
     /** Slope (rise over run) of the ground at a cell off the grid's edge. */
@@ -793,26 +827,33 @@ public final class Talus {
         return best;
     }
 
-    /** Slope (rise over run) of the ground along the steepest way down from cell q, over some 60 m. */
-    private static float below(float[] z, int q, int GW, int GH, float cs) {
+    /**
+     * Slope (rise over run) of the ground along the steepest way down from cell q, over some 60 m.
+     *
+     * @param way of each cell passed before, which of its neighbours is the steepest way down: 1 to 8, 9: none, 0: not known
+     */
+    private static float below(float[] z, byte[] way, int q, int GW, int GH, float cs) {
         int at = q;
         float run = 0f;
         while (run < 60f) {
-            int r = at / GW, c = at - r * GW, to = -1;
-            if (r == 0 || c == 0 || r == GH - 1 || c == GW - 1) break;
-            float best = 0f, far = 0f;
-            for (int i = 0; i < 8; i++) {
-                int p = at + DR[i] * GW + DC[i];
-                float d = DR[i] != 0 && DC[i] != 0 ? 1.41421f * cs : cs, s = (z[at] - z[p]) / d;
-                if (s > best) {
-                    best = s;
-                    to = p;
-                    far = d;
+            int k = way[at];
+            if (k == 0) {
+                int r = at / GW, c = at - r * GW;
+                if (r == 0 || c == 0 || r == GH - 1 || c == GW - 1) break;
+                float best = 0f;
+                k = 9;
+                for (int i = 0; i < 8; i++) {
+                    float s = (z[at] - z[at + DR[i] * GW + DC[i]]) / (DR[i] != 0 && DC[i] != 0 ? 1.41421f * cs : cs);
+                    if (s > best) {
+                        best = s;
+                        k = i + 1;
+                    }
                 }
+                way[at] = (byte) k;
             }
-            if (to < 0) return (z[q] - z[at]) / 60f;
-            at = to;
-            run += far;
+            if (k == 9) return (z[q] - z[at]) / 60f;
+            at += DR[k - 1] * GW + DC[k - 1];
+            run += DR[k - 1] != 0 && DC[k - 1] != 0 ? 1.41421f * cs : cs;
         }
         return run == 0f ? 0f : (z[q] - z[at]) / run;
     }
@@ -828,19 +869,21 @@ public final class Talus {
         for (int q = 0; q < from.length; q++) from[q] = s[q] > z[q] - DEEP ? q : -1;
         for (int sweep = 0; sweep < 4; sweep++) {
             int sign = (sweep & 1) == 0 ? 1 : -1;
-            for (int k = 0, n = (GH - 2) * GW; k < n; k++) {
-                int p = sign > 0 ? GW + k : (GH - 1) * GW - 1 - k, c = p % GW;
-                if (c == 0 || c == GW - 1 || src[p]) continue;
-                for (int i = 0; i < 4; i++) {
-                    int q = p + sign * step[i], a = from[q];
-                    if (a < 0 || a == from[p] || src[q] || s[q] <= z[q] - DEEP) continue;
-                    int dr = p / GW - a / GW, dc = c - a % GW;
-                    float d = cs * (float) Math.sqrt(dr * dr + dc * dc);
-                    // on ground nearly as steep it thins out all the same: there is no more of it than came down
-                    float h = Math.min(top[a] - LIE * d, z[p] + top[a] - z[a] - LEAST * d);
-                    if (h > s[p]) {
-                        s[p] = h;
-                        from[p] = a;
+            for (int r = sign > 0 ? 1 : GH - 2; r > 0 && r < GH - 1; r += sign) {
+                for (int c = sign > 0 ? 1 : GW - 2; c > 0 && c < GW - 1; c += sign) {
+                    int p = r * GW + c;
+                    if (src[p]) continue;
+                    for (int i = 0; i < 4; i++) {
+                        int q = p + sign * step[i], a = from[q];
+                        if (a < 0 || a == from[p] || src[q] || s[q] <= z[q] - DEEP) continue;
+                        int ar = a / GW, dr = r - ar, dc = c - (a - ar * GW);
+                        float d = cs * (float) Math.sqrt(dr * dr + dc * dc);
+                        // on ground nearly as steep it thins out all the same: there is no more of it than came down
+                        float h = Math.min(top[a] - LIE * d, z[p] + top[a] - z[a] - LEAST * d);
+                        if (h > s[p]) {
+                            s[p] = h;
+                            from[p] = a;
+                        }
                     }
                 }
             }

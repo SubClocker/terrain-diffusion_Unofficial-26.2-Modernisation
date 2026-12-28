@@ -124,14 +124,14 @@ final class ReliefDetail {
                 }
                 float down = 0.5f - 0.5f * pos;   // 0 at the crest, 1 at the foot
                 float fxr = (float) (mx / 2200.0), fzr = (float) (mz / 2200.0);
-                float region = REGION.GetNoise(fxr, fzr);
-                float region2 = REGION.GetNoise(fxr + 41.7f, fzr - 13.1f);
-                BiomeClassifier.Province prov = BiomeClassifier.province(mx, mz);
+                // (what follows is worked out where it is asked for only: not on steep ground without gullies)
+                float level = (1f - smoothstep(0.45f, 1.1f, slope)) * smoothstep(0.5f, 3f, e);
+                float region = level > 0f || gullies ? REGION.GetNoise(fxr, fzr) : 0f;
                 // effective rainfall: the same rain does more in a cool climate than a hot one
                 float pEff = p * Math.max(0.45f, Math.min(1.5f, 1f - 0.035f * (t - 10f)));
 
                 // 1. micro-relief on gentle ground
-                float gentle = (1f - smoothstep(0.45f, 1.1f, slope)) * smoothstep(0.5f, 3f, e)
+                float gentle = level
                         // flat valley floors and floodplains stay smooth
                         * (1f - 0.75f * smoothstep(-2f, -14f, tpi) * (1f - smoothstep(0.04f, 0.15f, slope)))
                         // some country is nearly flat, some rolling
@@ -139,6 +139,7 @@ final class ReliefDetail {
                         // desert lowlands are planed into smooth gravel plains and pediments
                         * (1f - 0.4f * smoothstep(250f, 100f, pEff));
                 float d = 0f;
+                BiomeClassifier.Province prov = gentle > 0f || gullies ? BiomeClassifier.province(mx, mz) : null;
                 if (gentle > 0f) {
                     // broad swells (~110 m and ~50 m): a block or so of rise and fall, no fine pimpling
                     float wx = (float) (mx / 420.0), wz = (float) (mz / 420.0);
@@ -203,7 +204,7 @@ final class ReliefDetail {
 
                 // 2. gullies and spurs on slopes
                 // ragged start, not blob-shaped patches at one slope
-                float onSlope = gullies ? smoothstep(0.06f, 0.25f, slope * (1f + 0.45f * region2)) : 0f;
+                float onSlope = gullies ? smoothstep(0.06f, 0.25f, slope * (1f + 0.45f * REGION.GetNoise(fxr + 41.7f, fzr - 13.1f))) : 0f;
                 if (onSlope > 0f) {
                     float ux = gx / slope, uz = gz / slope;   // uphill unit vector
                     // ground: soft sediment and volcanic ash gully most, sandstone sharply; on limestone

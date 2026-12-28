@@ -1173,7 +1173,8 @@ public final class LocalTerrainProvider {
 
     /** Nearness to open water of the columns of a tile and a ring of one block (see {@link WaterContext#waterNear()}), or null without rivers. */
     private float[] waterNear(int i1, int j1, int H, int W, int scale) {
-        return rivers() == null ? null : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();
+        float[][] near = rivers() == null ? null : WaterContext.waterNear(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers());
+        return near == null ? null : near[0];
     }
 
     /** The lakes of the cells within four pixels of native pixels (i1, j1) to (i2, j2). */

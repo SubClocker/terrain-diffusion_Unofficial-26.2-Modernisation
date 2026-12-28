@@ -20,6 +20,8 @@ final class RiverCuts {
     static final int PER = 4;
     /** Native pixels along a block, and cells. */
     private static final int B = 64, K = B * PER;
+    /** Cells along a patch of a block. */
+    private static final int Q = 16;
 
     /** Change of the ground (m, cuts below 0) and which cells are under a river's or a lake's water. */
     record Window(float[] cut, boolean[] wet) {
@@ -28,15 +30,18 @@ final class RiverCuts {
     private record Key(long stamp, int bi, int bj) {
     }
 
-    /** A block as it is kept: the change of the ground, and which cells are under water, a bit each. */
-    private record Block(float[] cut, long[] wet) {
+    /** A block as it is kept: the change of the ground in patches, null where there is none, and which cells are under water, a bit each. */
+    private record Block(float[][] cut, long[] wet) {
         long bytes() {
-            return cut == null ? 0 : 4L * cut.length + 8L * wet.length;
+            if (cut == null) return 0;
+            long patches = 0;
+            for (float[] c : cut) if (c != null) patches++;
+            return patches * (4 * Q * Q + 16) + 4L * cut.length + 8L * wet.length;
         }
     }
 
     private static final Block NONE = new Block(null, null);
-    // (96 blocks with a river, for a view of 16 x 16 tiles, and as many without as there are)
+    // (the 96 blocks of a view of 16 x 16 tiles, a third of each cut by rivers)
     private static final Map<Key, Block> BLOCKS = WorldCaches.kept(new ByteStore<>(26L << 20, Block::bytes));
     /** Nanoseconds spent and blocks carved, for the probes. */
     static final long[] TIMES = new long[2];
@@ -53,9 +58,14 @@ final class RiverCuts {
                 int r0 = Math.max(a0, bi * K), r1 = Math.min(a0 + h, bi * K + K);
                 int c0 = Math.max(b0, bj * K), n = Math.min(b0 + w, bj * K + K) - c0;
                 for (int r = r0; r < r1; r++) {
-                    int from = (r - bi * K) * K + c0 - bj * K, to = (r - a0) * w + c0 - b0;
-                    System.arraycopy(b.cut, from, out.cut, to, n);
-                    for (int c = 0; c < n; c++) out.wet[to + c] = (b.wet[from + c >> 6] >>> (from + c & 63) & 1L) != 0;
+                    int y = r - bi * K, x = c0 - bj * K, to = (r - a0) * w + c0 - b0;
+                    for (int c = 0; c < n; c++) out.wet[to + c] = (b.wet[y * K + x + c >> 6] >>> (y * K + x + c & 63) & 1L) != 0;
+                    for (int c = 0; c < n; ) {
+                        int run = Math.min(n - c, Q - (x + c) % Q);
+                        float[] patch = b.cut[y / Q * (K / Q) + (x + c) / Q];
+                        if (patch != null) System.arraycopy(patch, y % Q * Q + (x + c) % Q, out.cut, to + c, run);
+                        c += run;
+                    }
                 }
             }
         }
@@ -118,11 +128,23 @@ final class RiverCuts {
             cut[q] -= z[q];
             any |= under || Math.abs(cut[q]) > 0.05f;
         }
-        Block out = any ? new Block(cut, wet) : NONE;
+        Block out = any ? new Block(patches(cut), wet) : NONE;
         TIMES[0] += System.nanoTime() - t0;
         TIMES[1]++;
         synchronized (BLOCKS) {
             BLOCKS.put(key, out);
+        }
+        return out;
+    }
+
+    /** The change of a block's ground in patches of Q x Q cells, null where it is none: most of a block no river cuts. */
+    private static float[][] patches(float[] cut) {
+        float[][] out = new float[K / Q * (K / Q)][];
+        for (int q = 0; q < cut.length; q++) {
+            if (Float.floatToRawIntBits(cut[q]) == 0) continue;
+            int y = q / K, x = q % K, k = y / Q * (K / Q) + x / Q;
+            if (out[k] == null) out[k] = new float[Q * Q];
+            out[k][y % Q * Q + x % Q] = cut[q];
         }
         return out;
     }
