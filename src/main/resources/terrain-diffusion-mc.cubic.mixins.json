@@ -31,6 +31,7 @@
     "AirNotesColumnsMixin",
     "AirNotesGraphMixin",
     "ClientLightTallMixin",
+    "CloudHeightMixin",
     "MinecraftWideMixin",
     "RotatingSectionStorageWideMixin",
     "ViewAreaWideMixin"
