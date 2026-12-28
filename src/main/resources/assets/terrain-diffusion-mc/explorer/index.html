@@ -6376,7 +6376,7 @@ const VIL_MARK = {
 };
 /** The ground; a second colour comes as rows, columns or dots, since so many shades are not told apart by themselves. */
 const VIL_GROUND = { street: ['Street', '#f0e5cc'], square: ['Square', '#fbf5e4'], quay: ['Quay', '#a9a9ad'], bridge: ['Bridge', '#c09a66'], jetty: ['Jetty', '#8f6d44'], yard: ['Yard', '#d8c9a4e8'], garden: ['Garden', '#6fa04ff0', '#93804cf0', 'cols'], wall: ['Wall, fence', '#5e574f'], ditch: ['Ditch', '#6b6a4cc8'] };
-const VIL_LAND = { arable: ['Ploughed', '#e6c566e0', '#cfa749e0', 'rows'], fallow: ['Fallow', '#b8966fd8'], pasture: ['Pasture', '#a2cb76d8'], meadow: ['Meadow', '#dfe6a4d8'], orchard: ['Orchard', '#a2cb76d8', '#2f6430f0', 'dots'] };
+const VIL_LAND = { arable: ['Ploughed', '#e6c566e0', '#cfa749e0', 'rows'], fallow: ['Fallow', '#b8966fd8'], pasture: ['Pasture', '#a2cb76d8'], meadow: ['Meadow', '#dfe6a4d8'], orchard: ['Orchard', '#a2cb76d8', '#2f6430f0', 'dots'], garden: VIL_GROUND.garden, vines: ['Vines', '#cdbf86e0', '#8a5270f0', 'cols'], wood: ['Wood', '#5f8a4ce0', '#2f6430f0', 'dots'], other: ['Other land', '#b7b49ad8'] };   // other: a kind this page has no name for
 const VIL_PLAN = 0.25;                                      // screen px per block from which a place's own map is drawn
 const VIL_LINES = 4, VIL_MOST = 7;                          // km per pixel: up to here the main roads, any place at all
 const vil = {
@@ -6530,7 +6530,7 @@ function vilPlan(p) {
 function vilRaster(r, look) {
   if (!r.w || !r.h) return null;
   const c = document.createElement('canvas'), q = c.getContext('2d'), im = q.createImageData(c.width = r.w, c.height = r.h), px = new Uint32Array(im.data.buffer), s = atob(r.runs);
-  const rgba = h => h ? [1, 3, 5, 7].reduce((n, k, i) => n | (k < h.length ? parseInt(h.substr(k, 2), 16) : 255) << 8 * i, 0) >>> 0 : 0, col = r.values.map(v => rgba(look[v] && look[v][1])), two = r.values.map(v => look[v] && look[v][3] ? [rgba(look[v][2]), look[v][3]] : null);
+  const rgba = h => h ? [1, 3, 5, 7].reduce((n, k, i) => n | (k < h.length ? parseInt(h.substr(k, 2), 16) : 255) << 8 * i, 0) >>> 0 : 0, kind = r.values.map((v, i) => look[v] || (i ? VIL_LAND.other : [])), col = kind.map(k => rgba(k[1])), two = kind.map(k => k[3] ? [rgba(k[2]), k[3]] : null);
   for (let i = 0, at = 0; i < s.length;) {
     const v = s.charCodeAt(i++);
     let n = 0;
@@ -6585,10 +6585,10 @@ function vilLegendHtml() {
   const row = (l, mark) => `<div class="bl-row">${vilSwatch(l, mark)}<span>${mark ? VIL_MARK[mark][0] : l[0]}</span></div>`, set = new Set(), marks = new Map(), ground = new Set(), land = new Set();
   for (const { m } of vil.drawn) {
     for (const t of m.types) if (VIL_MARK[t.mark]) marks.set(t.mark, t.use); else set.add(t.use);
-    for (const [r, s] of [[m.ground, ground], [m.land, land]]) if (r.w) r.values.forEach((v, k) => { if (r.seen ? r.seen.has(k) : (r.seen = vilSeen(r)).has(k)) s.add(v); });
+    for (const [r, s, look] of [[m.ground, ground, VIL_GROUND], [m.land, land, VIL_LAND]]) if (r.w) r.values.forEach((v, k) => { if (k && (r.seen = r.seen || vilSeen(r)).has(k)) if (look[v]) s.add(v); else land.add('other'); });
   }
   const part = (look, s) => Object.keys(look).filter(k => s.has(k)).map(k => row(look[k])).join('');
-  return `<div class="legend"><div class="lt">Houses and land of a place</div><div style="display:grid;grid-template-columns:1fr 1fr;column-gap:8px">${part(VIL_USE, set)}${Object.keys(VIL_MARK).filter(k => marks.has(k)).map(k => row(VIL_USE[marks.get(k)], k)).join('')}${part(VIL_GROUND, ground)}${part(VIL_LAND, land)}</div>` +
+  return `<div class="legend"><div class="lt">Houses and land of a place</div><div style="display:grid;grid-template-columns:1fr 1fr;column-gap:8px">${part(VIL_USE, set)}${Object.keys(VIL_MARK).filter(k => marks.has(k)).map(k => row(VIL_USE[marks.get(k)], k)).join('')}${part(VIL_GROUND, ground)}${part(VIL_LAND, new Set([...land].filter(k => !ground.has(k))))}</div>` +
     '<div class="hint">The dark mark on a house is its front. Click a house for what it is.</div></div>';
 }
 /** The patch of colour of a legend, with its pattern or symbol. */
