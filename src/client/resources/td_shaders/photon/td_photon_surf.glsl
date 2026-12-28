@@ -571,7 +571,9 @@ float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float li
         }
     }
     // (the lower edge of the white that comes down a front frays into threads and tongues that run ahead of it)
-    float edge = td_surf0.x, runs = smoothstep(0.26, 0.32, td_surf0.w);
+    // (what falls over a river's step has no clods, SurfMesh.falls: known by its air and its thickness, which are the same all over)
+    bool falls = abs(td_surf0.y - 0.6) < 0.004 && abs(td_surf0.z - 1.4) < 0.01 && dot(td_surf_drift, td_surf_drift) < 1e-6;
+    float edge = td_surf0.x, runs = falls ? 0.0 : smoothstep(0.26, 0.32, td_surf0.w);
     if (edge > 0.05 && edge < 0.98 && td_surf0.w > 0.25) {
         vec2 q = td_surf1.xy;
         float bend = td_surf_vnoise(q * vec2(0.9, 0.7), 112u);
@@ -599,7 +601,7 @@ float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float li
         float xx = dot(px, px), xy = dot(px, py), yy = dot(py, py), ex = dot(to_eye, px), ey = dot(to_eye, py), full = max(xx * yy - xy * xy, 1e-12);
         vec2 on = vec2(ex * yy - ey * xy, ey * xx - ex * xy) / full, look = (bx * on.x + by * on.y) / sqrt(max(1.0 - on.x * ex - on.y * ey, 0.01));
         // (a clod that covers less than two pixels is not worth its price: there the froth is as light as its clods make it, and flat)
-        float clods = 1.0 - smoothstep(0.17, 0.27, footprint), tall = 0.0;
+        float clods = falls ? 0.0 : 1.0 - smoothstep(0.17, 0.27, footprint), tall = 0.0;
         look *= clods * min(1.0, 4.0 / max(length(look), 1e-3));
         // (two patterns by turns while it moves, one that lies still when it does not)
         float c = TD_SURF_CLOCK * (1.0 / 0.6), w = 1.0 - abs(2.0 * fract(c) - 1.0);
@@ -618,7 +620,7 @@ float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float li
             }
             f += share * td_surf_froth(p, footprint, 100u + n);
             // (what tumbles is heaped up smaller than what lies)
-            float small = rolling ? 1.0 + 0.9 * smoothstep(0.5, 3.0, speed) : 1.0;
+            float small = rolling && !falls ? 1.0 + 0.9 * smoothstep(0.5, 3.0, speed) : 1.0;
             heap += share * td_surf_heaped(p * small, sun * small, up * small, 140u + n);
             // (0.25: how dark the hollows make it on the whole)
             if (rolling) clod += smoothstep(0.2, 0.8, share) * (clods > 0.0 ? mix(vec4(0.25, 0.0, 0.0, 0.0), td_surf_clods(p, footprint, 3000u + n), clods) : vec4(0.25, 0.0, 0.0, 0.0));
@@ -632,14 +634,14 @@ float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float li
         // (a heap of lumps: their tops stand in the light, little of it gets down between them)
         float top = f.x - 0.74;
         // (deeper while it tumbles than when it lies)
-        float rolls = smoothstep(0.5, 3.0, speed);
+        float rolls = falls ? 0.0 : smoothstep(0.5, 3.0, speed);
         light = mix(light, clamp(mix(0.94, 0.90, rolls) + (top > 0.0 ? 0.70 : mix(1.55, 2.6, rolls)) * top + mix(0.58, 0.80, rolls) * (f.y - 0.5), 0.30, 1.12) * pow(heap.x, 1.0 + 0.8 * rolls) * (1.0 - 0.66 * rolls * clod.x) * (0.98 + 0.36 * clamp(tall, -0.5, 0.5)), roll);
         relief = mix(relief, -mix(2.4, 3.2, rolls) * f.zw - mix(5.0, 6.5, rolls) * heap.yz - 0.9 * rolls * clod.zw, roll);
         float thin = 1.0 - smoothstep(0.78, 1.0, td_surf0.x);
         foam = mix(foam, (1.0 - 0.8 * smoothstep(0.02, -0.12, f.y + 0.35 * (f.x - 0.74) - mix(0.30, 0.46, thin))) * (1.0 - 0.7 * rolls * clod.y), roll);
         // (within arm's reach lying froth is bubbles, from a thumb down to a few millimetres: large ones here, small ones there.
         // What tumbles goes by too fast for its bubbles to be seen)
-        float bubbles = (1.0 - smoothstep(0.0025, 0.009, footprint)) * roll * (1.0 - rolls);
+        float bubbles = falls ? 0.0 : (1.0 - smoothstep(0.0025, 0.009, footprint)) * roll * (1.0 - rolls);
         if (bubbles > 0.0) {
             vec2 r = q * 46.0 + 5.0 * vec2(td_surf_vnoise(q * 7.0, 93u), td_surf_vnoise(q * 7.0 + 5.0, 93u)) + f.zw;
             float big = smoothstep(0.50, 0.85, td_surf_vnoise(q * 11.0, 94u));
@@ -649,7 +651,7 @@ float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float li
             foam *= 1.0 - bubbles * big * 0.6 * smoothstep(0.74, 0.60, b1.x + 0.35 * (f.y - 0.5));
         }
         // (before the very eye the froth is no wall: it opens to the water in it)
-        float near = isEyeInWater == 1 ? 0.0 : 1.0 - smoothstep(1.0, 5.0, td_surf_eye);
+        float near = isEyeInWater == 1 || falls ? 0.0 : 1.0 - smoothstep(1.0, 5.0, td_surf_eye);
         if (near > 0.0) foam *= 1.0 - 0.9 * near * roll * smoothstep(0.02, -0.10, td_surf_vnoise(q * 2.7, 90u) + 0.7 * (f.y - 0.5) + 0.3 * (f.x - 0.74) - 0.20 - 0.22 * near);
     }
     return foam;

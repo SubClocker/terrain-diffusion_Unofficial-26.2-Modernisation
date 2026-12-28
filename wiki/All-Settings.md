@@ -62,7 +62,7 @@ The wind, leaves, sand, water, surf and thunder around you, and how loud each is
 | Grass & crops | 0% to 200% | 100% | at once | Grass and crops swishing in the wind (from a moderate breeze). | `ambient_grass` |
 | Drifting sand | 0% to 200% | 100% | at once | Hiss of sand, dust or dry snow drifting off exposed ground in strong wind; none when the ground is wet. | `ambient_sand` |
 | Rivers & lakes | 0% to 200% | 100% | at once | Streams babbling and rivers rushing at their banks (louder where wider, faster and over rapids, and after rain); lakes lapping on their shores. | `ambient_water` |
-| Surf | 0% to 200% | 100% | at once | Waves breaking on the shore, in the rhythm of the waves and bigger in sets, with the wash between them; heard from further away when the surf is big. | `ambient_surf` |
+| Surf | 0% to 200% | 100% | at once | Waves breaking on the shore, in the rhythm of the waves and bigger in sets, with the wash between them; heard from further away when the surf is big. Drawn waves are heard where their lip comes down, and from inside their tubes. Close to the water's edge, on lakes too: the thin sheet running up and trickling back, over sand, pebbles or rock. | `ambient_surf` |
 | Wind direction | 0% to 200% | 100% | at once | Part of the wind heard from where it blows, more on open ground and ridges; indoors it comes through the largest opening. The total loudness of the wind stays the same. | `ambient_area_wind` |
 | Gale whistle | On, Off | On | at once | In a gale, the wind whistles round walls and corners near you. | `ambient_whistle` |
 | Most at once | 4 to 16 | 10 | at once | How many of these sounds may play at once (4 to 16). Fewer leaves more sound channels for other mods. | `ambient_max_sources` |
