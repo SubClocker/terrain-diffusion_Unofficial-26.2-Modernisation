@@ -2127,7 +2127,7 @@ public final class LocalTerrainProvider {
                         elevBig, bH, bW, i1n - P, j1n - P, climateRelief, climate, H, W, i1, j1, scale,
                         pipeline.deltas().sheltered(BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null,
                                 i1n - P, j1n - P, bH, bW),
-                        scale < 2 ? null : CoastStep.dips(pipeline, elevBig, i1n - P, j1n - P, bH, bW)) : null;
+                        scale < 2 ? null : CoastStep.dips(pipeline, elevBig, i1n - P, j1n - P, bH, bW), rivers()) : null;
         float[] elevOut = cropInner(elevOutBig, H, W);
         if (coast != null && mud != null) RiverDeltas.muddy(coast.zones(), elevOut, noBeach, mud);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;

@@ -50,6 +50,8 @@ public final class CoastStep {
     public static final int NONE = 0, NEARSHORE = 1, FORESHORE = 2, WRACK = 3, BACKSHORE = 4, DUNE_TOE = 5,
             DUNE_SEA = 6, DUNE_CREST = 7, DUNE_LEE = 8, GREY_DUNE = 9, SHRUB = 10,
             SHINGLE_FACE = 11, SHINGLE_RIDGE = 12, SHINGLE_BACK = 13;
+    /** Metre worlds: gravel and frost-shattered stone before frozen coasts, in the biome of the land behind ({@link #strand}). */
+    public static final int FROST_STRAND = 16;
     /** Climate of the shore (2 bits from bit 5). */
     public static final int CL_TEMPERATE = 0, CL_TROPICAL = 1, CL_COLD = 2, CL_ARID = 3;
     public static final int BIT_SHINGLE = 1 << 7, BIT_VOLCANIC = 1 << 8;
@@ -76,7 +78,7 @@ public final class CoastStep {
 
     /** Whether a zone is dry shore (beach, dunes, shingle) rather than sea or inland. */
     public static boolean isBeach(int zone) {
-        return zone >= FORESHORE && zone <= DUNE_LEE || zone >= SHINGLE_FACE && zone <= SHINGLE_BACK;
+        return zone >= FORESHORE && zone <= DUNE_LEE || zone >= SHINGLE_FACE && zone <= SHINGLE_BACK || zone == FROST_STRAND;
     }
 
     // ---- reach budget (native pixels) ----
@@ -153,7 +155,7 @@ public final class CoastStep {
             for (int i = 0; i < zones.length; i++) {
                 int w = zones[i];
                 int z = zone(w);
-                if (z == NONE) continue;
+                if (z == NONE || z == FROST_STRAND) continue;
                 com.github.xandergos.terraindiffusionmc.worldgen.TDBiome b =
                         com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.byId(biomes[i]);
                 if (b == com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.MANGROVE_FOREST
@@ -195,7 +197,7 @@ public final class CoastStep {
     public static Result apply(float[] elev, short[] water, float[][] up, int upR0, int upC0,
                                float[] nat, int nH, int nW, int ni0, int nj0,
                                float[] climate, int H, int W, int i1, int j1, int scale) {
-        return apply(elev, water, up, upR0, upC0, nat, nH, nW, ni0, nj0, climate, climate, H, W, i1, j1, scale, null, null);
+        return apply(elev, water, up, upR0, upC0, nat, nH, nW, ni0, nj0, climate, climate, H, W, i1, j1, scale, null, null, null);
     }
 
     /**
@@ -330,14 +332,16 @@ public final class CoastStep {
      * that is not joined to the sea ({@link #dips}): it has no shore. {@code climate} shapes the ground; {@code living}
      * is the climate the biomes read, and gives the climate class of the zones ({@link #climate(int)}: palms, berries,
      * coarse sand), so the plants of the beach match the land behind it. The two differ on planets only.
+     * {@code router} (may be null) knows the brooks whose mouths a metre world keeps open.
      */
     public static Result apply(float[] elev, short[] water, float[][] up, int upR0, int upC0,
                                float[] nat, int nH, int nW, int ni0, int nj0,
                                float[] climate, float[] living, int H, int W, int i1, int j1, int scale, byte[] lagoon,
-                               boolean[] dips) {
+                               boolean[] dips, com.github.xandergos.terraindiffusionmc.hydro.RiverRouter router) {
         long t0 = System.nanoTime();
         if (scale < 2) return null;
         float blockM = 30f / scale;
+        boolean metre = scale == com.github.xandergos.terraindiffusionmc.world.WorldScaleManager.METRE;
         // native pixels of the tile
         int ti0 = Math.floorDiv(i1, scale) - ni0, tj0 = Math.floorDiv(j1, scale) - nj0;
         int ti1 = Math.floorDiv(i1 + H - 1, scale) - ni0 + 1, tj1 = Math.floorDiv(j1 + W - 1, scale) - nj0 + 1;
@@ -508,6 +512,8 @@ public final class CoastStep {
         float[] riverD = waterDistance(water, BH, BW);
 
         long tC = System.nanoTime(); TIMES[4] += tC - tB;
+        float[] brooks = metre ? PlanetCliffs.riverDistance(router, nat, nH, nW, ni0, nj0, ni0 + ri0, nj0 + rj0, RH, RW, 0, 0, RH, RW) : null;
+
         // ---- the profile, per block of the tile plus ring ----
         float[] out = elev.clone();
         short[] zw = new short[H * W];
@@ -554,7 +560,19 @@ public final class CoastStep {
                 boolean wet = water != null && water[idx] != RiverCarver.NO_WATER;
                 float K = wet ? 0f : kc * kf * kr;
                 kks[idx] = K;
-                if (K <= 0f) continue;
+                // (a metre a block: what is left where the rule keeps out, in front of cliffs and on frozen coasts, is no plate)
+                float keep = metre && !wet && g >= 0f && x > 0f ? kr * (1f - kc * kf) : 0f;
+                float left = keep > 0f ? keep * Math.max(0f, strand(x, E, lw.of(pSed), N_DUNE.at(bx * (double) blockM, bz * (double) blockM)) - g) : 0f;
+                // (a brook's mouth stays open, also one so narrow that its water is not drawn yet)
+                if (left > 0f && brooks != null) left *= smoothstep(4f, 10f + 15f * left, lw.of(brooks));
+                // (as cold as this the biomes' classifier has no beach either; not on a slope that stands over the strand)
+                boolean frost = keep > 0f && K < 0.35f && t < -6f && x < ridge(E, lw.of(pSed)) + 10f + 10f * E && g < strand(x, E, lw.of(pSed), 0f) + 1.5f;
+                if (frost && r >= 1 && r <= H && c >= 1 && c <= W) zw[(r - 1) * W + (c - 1)] = (short) (FROST_STRAND | CL_COLD << 5 | BIT_SHINGLE
+                        | (lw.of(pVolc) > 0.5f ? BIT_VOLCANIC : 0) | Math.max(0, Math.min(127, Math.round(x / blockM))) << DIST_SHIFT);
+                if (K <= 0f) {
+                    if (left > 0f) out[idx] = g + left;
+                    continue;
+                }
                 // sediment: shingle on cold coasts and on exposed rocky ones
                 float sh = smoothstep(9f, 4f, t) + 0.3f * smoothstep(25f, 60f, back) * E
                         + 0.18f * lw.of(pSed);
@@ -583,7 +601,7 @@ public final class CoastStep {
                     xr = hr / tanS;
                     zSh = composeShingle(g, x, tanS, hr, xr);
                 }
-                float z = g + K * ((1f - s) * zSand + s * zSh - g);
+                float z = g + K * ((1f - s) * zSand + s * zSh - g) + left;
                 // never land below the sea where the ground was land, never land out of the sea
                 if (g >= 0f) z = Math.max(z, Math.min(g, 0.3f));
                 else z = Math.min(z, g >= -1f ? g : -1f);
@@ -626,7 +644,7 @@ public final class CoastStep {
                     int word = zn | clim << 5 | (s >= 0.5f ? BIT_SHINGLE : 0)
                             | (lw.of(pVolc) > 0.5f ? BIT_VOLCANIC : 0)
                             | Math.max(0, Math.min(127, Math.round(x / blockM))) << DIST_SHIFT;
-                    zw[(r - 1) * W + (c - 1)] = (short) word;
+                    if (!frost) zw[(r - 1) * W + (c - 1)] = (short) word;
                 }
             }
         }
@@ -702,6 +720,27 @@ public final class CoastStep {
         if (xp <= xc) return pbW + (Hd - pbW) * smoothstep(0f, xc, xp);
         float slack = hb + 0.6f;
         return slack + (Hd - slack) * (1f - smoothstep(xc, Wd, xp));
+    }
+
+    /**
+     * The strand of a metre world where the rule for beaches keeps out, in front of cliffs and on frozen coasts: gravel and stones split
+     * by the frost. With larger blocks it is one level with the water; at a metre a block the model's ground would lie there as a
+     * plate, some decimetres over the sea for tens of metres. From the water it rises by the same law as the sand of {@link #apply},
+     * for stuff that sinks five times as fast: 1 in 8 where hardly a wave comes, 1 in 12 in the open. As high as waves run up it ends in the
+     * low ridge that storms pile up, and falls 1 in 40 to the land behind. (Law and numbers are chosen, no source was opened.)
+     *
+     * @param sed  how coarse the beach is, -1 to 1
+     * @param wave slow noise, -1 to 1, so that the steps of a block do not run as straight as the shore
+     */
+    static float strand(float x, float E, float sed, float wave) {
+        float top = 0.6f * (0.3f + 2.2f * E) + 0.8f, foot = ridge(E, sed);
+        return (x < foot ? x * top / foot : top - Math.max(0f, x - foot - 10f - 10f * E) / 40f) + 0.3f * wave * Math.min(1f, x / 20f);
+    }
+
+    /** Metres from the water to the ridge of the {@link #strand}. */
+    private static float ridge(float E, float sed) {
+        float Hb = 0.3f + 2.2f * E, Tp = 5f + 7f * E, sinks = 0.15f * (1f + 0.35f * Math.max(-1f, Math.min(1f, sed)));
+        return (0.6f * Hb + 0.8f) / (0.02f + 0.15f / (1f + Hb / (sinks * Tp)));
     }
 
     /** Shingle profile height (m) at shore distance x. */

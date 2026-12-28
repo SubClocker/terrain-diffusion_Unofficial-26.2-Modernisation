@@ -235,6 +235,17 @@ At scale 1 (one block per model pixel) there is no staircase to smooth.
 Beaches lie only on water that is joined to the sea. A dip in the land that reaches below sea level but is shut off from
 the sea (up to about 1 km long) gets no beach of its own: its ground and its biome stay as they are.
 
+### The shore of a metre world
+
+In a metre world (1 block = 1 metre, not released yet) the ground just behind the water is not one level step any more, and the terrain
+model has little to say there: on low coasts its land lies a few decimetres over the sea for the first 30 m.
+
+Where the beach pass keeps out, in front of cliffs and on coasts with a mean temperature below about -6 °C, the mod therefore
+builds a **strand**: from the water it rises 1 in 8 in sheltered places and 1 in 12 on open ones, up to a low ridge as high as waves run up (1 to
+2.3 m), and falls 1 in 40 to the land behind. Higher ground is left as it is, and so are the mouths of rivers and brooks. In front of
+cliffs the strip between the water and the cliff's foot rises 1 in 50. On frozen coasts the strand is gravel, with patches of angular
+stones that the frost has split off; there is no sand on it. All these slopes and heights are **chosen, no source** was opened for them.
+
 ## Wave-shaped coasts
 
 With `worldgen.coastline_evolution=true`, waves rework the sandy shores: bays between headlands round off, sand travels
