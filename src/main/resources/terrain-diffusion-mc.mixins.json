@@ -22,6 +22,7 @@
     "GenerationChunkHolderAccessor",
     "GenerationChunkHolderUndoneMixin",
     "ServerChunkCacheUndoneMixin",
+    "UnfinishedChunkHeightsMixin",
     "MinecraftServerMixin",
     "SleepInBedMixin",
     "NoiseBasedChunkGeneratorMixin",
