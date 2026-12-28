@@ -291,6 +291,7 @@
   .scalebar .sb i:nth-child(2n) { background: #15222c; }
   .scalebar .sbl { display: flex; justify-content: space-between; margin-top: 3px; color: var(--muted); }
   .scalebar .sbl b { color: var(--text); font-weight: 600; }
+  .scalebar .sbk { text-align: right; color: var(--muted); }
   .inset { position: relative; padding: 4px; cursor: crosshair; }
   .inset canvas { width: 200px; height: 100px; display: block; border-radius: 6px; }
   .inset .x { position: absolute; top: 7px; right: 7px; width: 18px; height: 18px; padding: 0; font-size: 12px; line-height: 1; display: grid; place-items: center; background: rgba(0,0,0,0.5); border: none; border-radius: 4px; opacity: 0; }
@@ -617,8 +618,8 @@
   </div>
   <div class="legends glass empty" id="legend-dock"><div class="lg-head" id="lg-head" title="Show or hide the legend">Legend</div><div class="lg-body" id="legends"></div></div>
   <div class="margin">
-    <div class="north glass" id="north" title="North"><svg viewBox="0 0 40 40" aria-label="North arrow"><path d="M20 4l6 17h-12z" fill="#eef2f3"/><path d="M20 36l6-15h-12z" fill="#3c5262"/><path d="M20 4l6 17h-6z" fill="#b8c6cf"/><text x="20" y="31.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0f1a22" font-family="Bahnschrift, DIN Alternate, Barlow, sans-serif">N</text></svg></div>
-    <div class="scalebar glass" id="scalebar"><div class="sb" id="sb-bar"><i></i><i></i><i></i><i></i></div><div class="sbl" id="sb-label"></div></div>
+    <div class="north glass" id="north" title="North"><svg viewBox="0 0 40 40" role="img" aria-label="North arrow"><path d="M20 13l5.5 13h-11z" fill="#eef2f3"/><path d="M20 39l5.5-13h-11z" fill="#3c5262"/><path d="M20 13l5.5 13H20z" fill="#b8c6cf"/><text x="20" y="10.6" text-anchor="middle" font-size="12.5" font-weight="700" fill="#eef2f3" font-family="Bahnschrift, DIN Alternate, Barlow, sans-serif">N</text></svg></div>
+    <div class="scalebar glass" id="scalebar"><div class="sb" id="sb-bar"><i></i><i></i><i></i><i></i></div><div class="sbl" id="sb-label"></div><div class="sbk" id="sb-blocks" style="display:none"></div></div>
     <div class="inset glass" id="inset" title="Overview: click to go there"><canvas id="inset-cv" width="400" height="200"></canvas><button class="x" id="inset-x" title="Hide the overview (O)" aria-label="Hide the overview">×</button></div>
     <div class="vil-chip glass" id="vil-chip" style="display:none"></div>
   </div>
@@ -5123,6 +5124,11 @@ function flushLabels(g) {
       if (!best || best[2] > c.of.buildings && c.prio < 900) continue;   // (a name is not worth the sign of a larger place)
       x0 = best[0]; y = best[1];
     }
+    if (c.spots) {   // the name of a house: where it covers no sign of another house, else it is left out
+      const s = c.spots.find(v => { const b = room(x0, v); return !boxesHit(b, placed) && !boxesHit([b[0] + 3, b[1] + 2, b[2] - 3, b[3] - 2], c.off); });
+      if (s === undefined && !c.must) continue;
+      if (s !== undefined) y = s;
+    }
     // keep names inside the window: a centred name slides in (its place stays under it), others give way
     if (c.anchor === 'c' && tw < W - 12) x0 = clamp(x0, 6, W - tw - 6);
     if (x0 < 2 || x0 + tw > W - 2 || y < 8 || y > H - 8) { if (c.symAlways) c.sym(g); continue; }
@@ -6340,7 +6346,7 @@ const VIL_SIGHT = { lighthouse: 'Lighthouse', 'rock light': 'Lighthouse on a roc
 const vilSight = l => l.name ? `${l.ruin ? 'Ruins of ' : ''}${l.name} ${l.kind.replace(/\b\w/g, c => c.toUpperCase())}` : l.ruin ? `Ruins of ${l.kind === 'abbey' ? 'an' : 'a'} ${l.kind}` : (VIL_SIGHT[l.kind] || 'Place') + (l.pillagers ? ' held by pillagers' : '');   // monasteries and castles have the name their signposts say; lights have none
 const vilNear = l => l.near && l.near.name !== l.name ? vilName(l.near) : '';   // (a castle is mostly called after its town)
 const VIL_STANDS = { 'valley head': 'at the head of a valley', spur: 'on a hilltop with a wide view', slope: 'on a slope', ledge: 'on a ledge, a rock wall behind it and a drop before it', island: 'on an island', cape: 'at the end of a land tongue', gorge: 'in a gorge', clearing: 'on level ground in a wood', level: 'in open country',
-  hilltop: 'on a hilltop', ridge: 'on a ridge', crag: 'on a crag', water: 'by the water, a moat round it' };
+  'hill end': 'at the end of a hill', hilltop: 'on a hilltop', ridge: 'on a ridge', crag: 'on a crag', water: 'by the water, a moat round it' };
 const VIL_WATCH = { town: 'the town', road: 'a road', crossing: 'a river crossing', meeting: 'the meeting of two rivers', harbour: 'a harbour', pass: 'a pass' };
 const VIL_WORK = { vines: 'vines', grain: 'grain', olives: 'olives', pasture: 'pasture', wood: 'the wood', fish: 'fish', dates: 'dates', orchard: 'orchards', bees: 'bees' };
 const VIL_WHAT = { '': ['Find villages', 'settlement', 'settlements'], monastery: ['Find monasteries', 'monastery', 'monasteries'], castle: ['Find castles', 'castle or watch tower', 'castles and watch towers'], light: ['Find lights', 'light on a headland', 'lights on headlands'] };
@@ -6364,7 +6370,7 @@ const VIL_LIVES = { harbour: 'the harbour, fishing and fields' };
 const VIL_SITE = { 'mountain foot': 'where the plain meets the mountains', 'river bank': 'on a river', confluence: 'where two rivers meet', 'lake outlet': 'where a river leaves a lake', 'head of navigation': 'where a river becomes fit for boats',
   'river mouth': 'at the mouth of a river', harbour: 'in a sheltered bay' };
 /** What a house is for and what the ground is, on the map of a place: each colour with its name. */
-const VIL_USE = { home: ['Home', '#8a7260'], workshop: ['Craft or shop', '#c2352f'], farm: ['Farm building', '#d99a00'], church: ['Church', '#2f86e0'], public: ['Hall, inn, market', '#0b8a6a'], guard: ['Watch, light', '#5a34a6'], small: ['Shed, stall, well', '#d3c9b8'] };
+const VIL_USE = { home: ['Home', '#8a7260'], workshop: ['Craft or shop', '#c2352f'], farm: ['Farm building', '#d99a00'], church: ['Church, graveyard', '#2f86e0'], public: ['Hall, inn, market', '#0b8a6a'], guard: ['Watch, light', '#5a34a6'], small: ['Shed, stall, well', '#d3c9b8'] };
 /** Symbols on the houses people look for, so that they are told apart without their colour: a name, and a path on 16 x 16. */
 const VIL_MARK = {
   church: ['Church', 'M4.2.3 7.2 5v3.4L11 5l4.5 3.8v6.9H1.3V5zM9.8 11.2h2.6v4.5H9.8z'],   // a house with a tower: it stands for all regions
@@ -6375,8 +6381,8 @@ const VIL_MARK = {
   light: ['Light for ships', 'M8 4.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zM7.1 0h1.8v3.2H7.1zM7.1 12.8h1.8V16H7.1zM0 7.1h3.2v1.8H0zM12.8 7.1H16v1.8h-3.2z'],
 };
 /** The ground; a second colour comes as rows, columns or dots, since so many shades are not told apart by themselves. */
-const VIL_GROUND = { street: ['Street', '#f0e5cc'], square: ['Square', '#fbf5e4'], quay: ['Quay', '#a9a9ad'], bridge: ['Bridge', '#c09a66'], jetty: ['Jetty', '#8f6d44'], yard: ['Yard', '#d8c9a4e8'], garden: ['Garden', '#6fa04ff0', '#93804cf0', 'cols'], wall: ['Wall, fence', '#5e574f'] };
-const VIL_LAND = { arable: ['Ploughed', '#e6c566e0', '#cfa749e0', 'rows'], fallow: ['Fallow', '#b8966fd8'], pasture: ['Pasture', '#a2cb76d8'], meadow: ['Meadow', '#dfe6a4d8'], orchard: ['Orchard', '#a2cb76d8', '#2f6430f0', 'dots'] };
+const VIL_GROUND = { street: ['Street', '#f0e5cc'], square: ['Square', '#fbf5e4'], quay: ['Quay', '#a9a9ad'], bridge: ['Bridge', '#c09a66'], jetty: ['Jetty', '#8f6d44'], yard: ['Yard', '#d8c9a4e8'], garden: ['Garden', '#6fa04ff0', '#93804cf0', 'cols'], wall: ['Wall, fence', '#5e574f'], ditch: ['Ditch', '#6b6a4cc8'] };
+const VIL_LAND = { arable: ['Ploughed', '#e6c566e0', '#cfa749e0', 'rows'], fallow: ['Fallow', '#b8966fd8'], pasture: ['Pasture', '#a2cb76d8'], meadow: ['Meadow', '#dfe6a4d8'], orchard: ['Orchard', '#a2cb76d8', '#2f6430f0', 'dots'], garden: VIL_GROUND.garden, vines: ['Vines', '#cdbf86e0', '#8a5270f0', 'cols'], wood: ['Wood', '#5f8a4ce0', '#2f6430f0', 'dots'], other: ['Other land', '#b7b49ad8'] };   // other: a kind this page has no name for
 const VIL_PLAN = 0.25;                                      // screen px per block from which a place's own map is drawn
 const VIL_LINES = 4, VIL_MOST = 7;                          // km per pixel: up to here the main roads, any place at all
 const vil = {
@@ -6469,7 +6475,7 @@ async function vilWanted() {
         }
         n.st.set(k, { a, b, t: performance.now(), places: q.places, roads: q.roads, sights: q.sights || (old && old.sights) || [], open: !!q.open, ropen: lines ? !!q.roads_open : null, lopen: !!q.sights_open });   // null: not asked for
         const l = vil.sight && (q.sights || []).find(o => o.id === vil.sight.id);
-        if (l && (l.state !== vil.sight.state || l.name !== vil.sight.name) && vil.sel === l.id && $('feat-card').style.display !== 'none') vilLook(l);
+        if (l && (l.state !== vil.sight.state || l.version !== vil.sight.version || l.name !== vil.sight.name) && vil.sel === l.id && $('feat-card').style.display !== 'none') vilLook(l);
       }
       for (const st of Object.values(vil.stores)) while (st.size > 1500) st.delete(st.keys().next().value);
       const m = vilNeeds(), first = !!m && m.keys.some(k => !m.st.has(k));
@@ -6512,15 +6518,15 @@ function vilCut(r, x0, z0, x1, z1) {
   return path;
 }
 // The map of a place: its ground, land and houses as the game planned them. It is read when the view comes near, and
-// read again when the place has a newer one.
+// read again when the place has a newer one. Monasteries and castles have maps like that too.
 function vilPlan(p) {
-  if (p.state !== 'built' || p.version == null) return null;
+  if (p.state !== 'built' && !p.what || p.version == null) return null;
   let e = vil.plans.get(p.id);
   if (!e) { vil.plans.set(p.id, e = { map: null, version: 0, t: -1e9, asking: false }); if (vil.plans.size > 60) vil.plans.delete(vil.plans.keys().next().value); }
   const t = performance.now();
   if (!e.asking && e.version !== p.version && t - e.t > 5000 && [...vil.plans.values()].filter(q => q.asking).length < 4) {
     e.asking = true; e.t = t;
-    e.wait = vilFetch(`/api/settlements/plan?x=${p.at[0]}&z=${p.at[1]}`).then(r => r.ok ? r.json() : null).then(d => {
+    e.wait = vilFetch('/api/settlements/plan?' + (p.what ? `sight=${p.id}` : `x=${p.at[0]}&z=${p.at[1]}`)).then(r => r.ok ? r.json() : null).then(d => {
       if (d && d.version != null) { e.version = d.version; e.map = d; d.pics = [vilRaster(d.land, VIL_LAND), vilRaster(d.ground, VIL_GROUND)]; }
     }).catch(() => {}).then(() => { e.asking = false; draw(); });
   }
@@ -6530,7 +6536,7 @@ function vilPlan(p) {
 function vilRaster(r, look) {
   if (!r.w || !r.h) return null;
   const c = document.createElement('canvas'), q = c.getContext('2d'), im = q.createImageData(c.width = r.w, c.height = r.h), px = new Uint32Array(im.data.buffer), s = atob(r.runs);
-  const rgba = h => h ? [1, 3, 5, 7].reduce((n, k, i) => n | (k < h.length ? parseInt(h.substr(k, 2), 16) : 255) << 8 * i, 0) >>> 0 : 0, col = r.values.map(v => rgba(look[v] && look[v][1])), two = r.values.map(v => look[v] && look[v][3] ? [rgba(look[v][2]), look[v][3]] : null);
+  const rgba = h => h ? [1, 3, 5, 7].reduce((n, k, i) => n | (k < h.length ? parseInt(h.substr(k, 2), 16) : 255) << 8 * i, 0) >>> 0 : 0, kind = r.values.map((v, i) => look[v] || (i ? VIL_LAND.other : [])), col = kind.map(k => rgba(k[1])), two = kind.map(k => k[3] ? [rgba(k[2]), k[3]] : null);
   for (let i = 0, at = 0; i < s.length;) {
     const v = s.charCodeAt(i++);
     let n = 0;
@@ -6569,7 +6575,7 @@ function drawPlan(g, p, m, X0, Y0, px) {
   }
   const sel = vil.house && vil.house.id === p.id && m.buildings[vil.house.n];
   if (sel) { g.lineWidth = 2.5; g.strokeStyle = '#ffffff'; g.strokeRect(X0 + sel[1] * px - 2, Y0 + sel[2] * px - 2, sel[3] * px + 4, sel[4] * px + 4); }
-  const said = [];
+  const said = [], signs = m.buildings.filter(b => VIL_MARK[m.types[b[0]].mark]).map(b => [X0 + b[1] * px, Y0 + b[2] * px, X0 + (b[1] + b[3]) * px, Y0 + (b[2] + b[4]) * px]);
   if (px >= 1) for (const n of m.buildings.map((b, n) => n).sort((a, b) => m.buildings[b][3] * m.buildings[b][4] - m.buildings[a][3] * m.buildings[a][4])) {   // names of all that is no plain home or shed, one for a row of the same
     const b = m.buildings[n], t = m.types[b[0]];
     if (b !== sel && (t.use === 'home' || t.use === 'small' || t.use === 'workshop' && px < 1.4 || t.use === 'farm' && px < 2)) continue;
@@ -6577,7 +6583,7 @@ function drawPlan(g, p, m, X0, Y0, px) {
     if (b !== sel && said.some(q => q[0] === b[0] && Math.hypot(q[1] - x, q[2] - y) < 130)) continue;
     said.push([b[0], x, y]);
     addLabel({ o: { group: 'settlement-house', p, n }, text: t.name, x, y, anchor: 'c', size: 10, bold: false, spacing: 0, prio: b === sel ? 940 : 900 + b[3] * b[4] / 100,
-      fill: '#fff6e4', halo: 'rgba(30,18,6,0.82)' });
+      fill: '#fff6e4', halo: 'rgba(30,18,6,0.82)', spots: [y, Y0 + b[2] * px - 8], off: signs, must: b === sel });
   }
   vil.drawn.push({ p, m, X0, Y0, px });
 }
@@ -6585,10 +6591,10 @@ function vilLegendHtml() {
   const row = (l, mark) => `<div class="bl-row">${vilSwatch(l, mark)}<span>${mark ? VIL_MARK[mark][0] : l[0]}</span></div>`, set = new Set(), marks = new Map(), ground = new Set(), land = new Set();
   for (const { m } of vil.drawn) {
     for (const t of m.types) if (VIL_MARK[t.mark]) marks.set(t.mark, t.use); else set.add(t.use);
-    for (const [r, s] of [[m.ground, ground], [m.land, land]]) if (r.w) r.values.forEach((v, k) => { if (r.seen ? r.seen.has(k) : (r.seen = vilSeen(r)).has(k)) s.add(v); });
+    for (const [r, s, look] of [[m.ground, ground, VIL_GROUND], [m.land, land, VIL_LAND]]) if (r.w) r.values.forEach((v, k) => { if (k && (r.seen = r.seen || vilSeen(r)).has(k)) if (look[v]) s.add(v); else land.add('other'); });
   }
   const part = (look, s) => Object.keys(look).filter(k => s.has(k)).map(k => row(look[k])).join('');
-  return `<div class="legend"><div class="lt">Houses and land of a place</div><div style="display:grid;grid-template-columns:1fr 1fr;column-gap:8px">${part(VIL_USE, set)}${Object.keys(VIL_MARK).filter(k => marks.has(k)).map(k => row(VIL_USE[marks.get(k)], k)).join('')}${part(VIL_GROUND, ground)}${part(VIL_LAND, land)}</div>` +
+  return `<div class="legend"><div class="lt">Houses and land of a place</div><div style="display:grid;grid-template-columns:1fr 1fr;column-gap:8px">${part(VIL_USE, set)}${Object.keys(VIL_MARK).filter(k => marks.has(k)).map(k => row(VIL_USE[marks.get(k)], k)).join('')}${part(VIL_GROUND, ground)}${part(VIL_LAND, new Set([...land].filter(k => !ground.has(k))))}</div>` +
     '<div class="hint">The dark mark on a house is its front. Click a house for what it is.</div></div>';
 }
 /** The patch of colour of a legend, with its pattern or symbol. */
@@ -6708,6 +6714,13 @@ function drawPlaces(g) {
     if (!vil[vilSwitch(l)]) continue;
     const X = sx(l.x / state.scale + off), Y = sy(l.z / state.scale), R = (l.about || 0) * px, sel = vil.sel === l.id, k = clamp(zoomK, 0.62, 1.1) * (sel ? 1.25 : 1);
     if (X < -30 - R || Y < -30 - R || X > W + 30 + R || Y > H + 30 + R) continue;
+    const m = px >= VIL_PLAN ? vilPlan(l) : null;
+    if (m) {   // its own map; no sign on top of its houses
+      drawPlan(g, l, m, X - l.x * px, Y - l.z * px, px); vil.hits.push([l, X, Y, 0]);
+      const top = m.buildings.reduce((n, b) => Math.min(n, b[2]), l.z);
+      addLabel({ o: Object.assign({ group: 'sight' }, l), text: vilSight(l), x: X, y: clamp(Y + (top - l.z - 12) * px - 10, Math.min(18, Y), Y), anchor: 'c', size: 13, bold: true, spacing: 0, prio: sel ? 960 : 955, fill: keep ? '#fff0df' : '#e6f0ff', halo: keep ? 'rgba(38,22,10,0.88)' : 'rgba(10,22,44,0.85)' });
+      continue;
+    }
     if (R > 80) {   // only the circle is known in which it stands
       g.beginPath(); g.arc(X, Y, R, 0, 2 * Math.PI); g.setLineDash([2, 6]); g.lineWidth = 5; g.strokeStyle = 'rgba(255,240,250,0.5)'; g.stroke();
       g.lineWidth = sel ? 3 : 2; g.strokeStyle = sel ? '#ffffff' : lit ? '#8d1f70' : keep ? VIL_CASTLE.held : '#264880'; g.stroke(); g.setLineDash([]);
@@ -6755,7 +6768,7 @@ function vilClick(X, Y) {
   }
   let best = null;
   for (const h of vil.hits) { const d = Math.hypot(h[1] - X, h[2] - Y); if (d <= h[3] && (!best || d < best[1])) best = [h[0], d]; }
-  if (!best) for (const { p, X0, Y0, px } of vil.drawn) if (Math.hypot(X0 + p.x * px - X, Y0 + p.z * px - Y) <= p.core * px) best = [p];
+  if (!best) for (const { p, X0, Y0, px } of vil.drawn) if (Math.hypot(X0 + p.x * px - X, Y0 + p.z * px - Y) <= (p.core || p.radius * 0.6) * px) best = [p];
   if (!best) return false;
   vil.house = null;
   if (best[0].what) vilLook(best[0]); else vilOpen(best[0]);
@@ -6764,23 +6777,28 @@ function vilClick(X, Y) {
 /** A house of a place: marked on the map, and named in the card of the place. */
 function vilHouse(p, n) {
   vil.house = { id: p.id, n };
-  if (vil.card && vil.card.id === p.id && $('feat-card').style.display !== 'none') { vilHouses(vil.card); draw(); } else vilOpen(p);
+  if (p.what) vilLook(p); else if (vil.card && vil.card.id === p.id && $('feat-card').style.display !== 'none') { vilHouses(vil.card); draw(); } else vilOpen(p);
+}
+/** What kinds of building are for in one word: that of their symbol when they share one, else of their use. */
+function vilFor(types) {
+  const m = types[0].mark;
+  return VIL_MARK[m] && types.every(t => t.mark === m) ? VIL_MARK[m][0] : (VIL_USE[types[0].use] || VIL_USE.small)[0];
 }
 /** Fills in the card's list of what stands in the place, and the house clicked. */
 function vilHouses(d) {
   const el = $('vil-houses'), e = vil.plans.get(d.id);
-  if (!el || d.state !== 'built' || d.version == null) return;
+  if (!el || d.state !== 'built' && !d.what || d.version == null) return;
   const m = vilPlan(d);
-  if (!m) { const q = vil.plans.get(d.id); if (q && q.asking) q.wait.then(() => { if (vil.card === d) vilHouses(d); }); return; }
+  if (!m) { const q = vil.plans.get(d.id); if (q && q.asking) q.wait.then(() => { if (vil.card === d || d.what && vil.sight === d) vilHouses(d); }); return; }
   const count = m.types.map(() => 0), h = vil.house && vil.house.id === d.id ? m.buildings[vil.house.n] : null;
   for (const b of m.buildings) count[b[0]]++;
   const sum = k => m.types.reduce((a, t, n) => a + ((t.counts !== false) === k ? count[n] : 0), 0), all = sum(true), extra = sum(false);
   if ($('vil-count')) $('vil-count').textContent = all;
-  const rows = Object.entries(VIL_USE).map(([k, [name, c]]) => {
-    const l = m.types.map((t, n) => [t.name, count[n], t.use]).filter(t => t[2] === k).sort((a, b) => b[1] - a[1]);
+  const rows = Object.entries(VIL_USE).map(([k, [, c]]) => {
+    const all = m.types.filter(t => t.use === k), l = m.types.map((t, n) => [t.name, count[n], t.use]).filter(t => t[2] === k).sort((a, b) => b[1] - a[1]), name = all.length ? vilFor(all) : '';
     return l.length ? `<div class="vil-use">${vilSwatch(['', c], k === 'church' ? k : '')}<span><span class="vil-un">${name}${l.length > 1 || l[0][0] !== name ? '' : l[0][1] > 1 ? ' × ' + l[0][1] : ''}</span> ${l.length === 1 && l[0][0] === name ? '' : l.map(t => escapeHtml(t[0]) + (t[1] > 1 ? ' × ' + t[1] : '')).join(', ')}</span></div>` : '';
   }).join('');
-  el.innerHTML = (h ? `<div class="vil-house"><b>${escapeHtml(m.types[h[0]].name)}</b><br><span class="hint">${(u => u === m.types[h[0]].name ? '' : u + ', ')((VIL_USE[m.types[h[0]].use] || VIL_USE.small)[0])}${h[3]} × ${h[4]} blocks, its front to the ${['south', 'west', 'north', 'east'][h[5]] || 'street'}, at x ${h[1] + (h[3] >> 1)} · z ${h[2] + (h[4] >> 1)}</span></div>` : '') +
+  el.innerHTML = (h ? `<div class="vil-house"><b>${escapeHtml(m.types[h[0]].name)}</b><br><span class="hint">${(u => u === m.types[h[0]].name ? '' : u + ', ')(vilFor([m.types[h[0]]]))}${h[3]} × ${h[4]} blocks, its front to the ${['south', 'west', 'north', 'east'][h[5]] || 'street'}, at x ${h[1] + (h[3] >> 1)} · z ${h[2] + (h[4] >> 1)}</span></div>` : '') +
     `<details ${vil.unfold ? 'open' : ''}><summary>What stands here: ${all} building${all === 1 ? '' : 's'}${extra ? `, and ${extra} thing${extra === 1 ? '' : 's'} not counted (wells, stalls, sheds)` : ''}</summary>${rows}</details>`;
   el.querySelector('details').ontoggle = x => { vil.unfold = x.target.open; };
 }
@@ -6803,21 +6821,22 @@ function vilLayerSub() {
 // ── The card of a light, a monastery or a castle ──
 function vilLook(l) {
   const shift = state.planet ? Math.round((state.cx * state.scale - l.x) / state.planet.period) * state.planet.period : 0;
-  vil.sel = l.id; vil.sight = l; vil.card = null; feat.card = null; vil.house = null;
+  vil.sel = l.id; vil.sight = l; vil.card = null; feat.card = null; if (vil.house && vil.house.id !== l.id) vil.house = null;
   const el = $('feat-card'), kv = (a, b) => `<div class="fc-kv"><span>${a}</span><span>${b}</span></div>`, name = vilSight(l), near = l.near && vilName(l.near), lit = l.what === 'light', keep = l.what === 'castle';
   el.innerHTML = `<div class="fc-kind">${lit ? 'Light for ships' : l.ruin ? 'Given up long ago' : keep ? (l.pillagers ? 'Take care: pillagers' : 'Stronghold') : 'House of monks'}</div><div class="fc-name">${escapeHtml(name)}${vilNear(l) && ' near ' + escapeHtml(near)}</div>` +
     (l.colour ? kv('Shows', vilShows(l)) + kv('Range at night', `${l.miles} nautical miles`) + kv('Light stands', `${l.height} blocks above the ground`) : '') +
-    (keep ? (l.place ? kv('Stands', VIL_STANDS[l.place] || l.place) : '') + (l.watches && !l.ruin ? kv(l.pillagers ? 'Built to watch' : 'Watches', VIL_WATCH[l.watches] || l.watches) : '') : '') +
-    (lit || keep ? '' : kv('Buildings', l.about ? `about ${l.buildings}` : l.buildings) + (l.place ? kv('Stands', VIL_STANDS[l.place] || l.place) : '') + (l.lives && l.lives.length && !l.ruin ? kv('Lives from', l.lives.map(w => VIL_WORK[w] || w).join(', ')) : '')) +
+    (keep ? (l.place ? kv('Stands', VIL_STANDS[l.place === 'spur' ? 'hill end' : l.place] || l.place) : '') + (l.watches && !l.ruin ? kv(l.pillagers ? 'Built to watch' : 'Watches', VIL_WATCH[l.watches] || l.watches) : '') : '') +
+    (lit || keep ? '' : (l.place ? kv('Stands', VIL_STANDS[l.place] || l.place) : '') + (l.lives && l.lives.length && !l.ruin ? kv('Lives from', l.lives.map(w => VIL_WORK[w] || w).join(', ')) : '')) +
     kv(l.about ? 'Position, roughly' : 'Position', `x ${l.x} · z ${l.z}` + (l.about ? `<br>within ${l.about.toLocaleString('en-US')} blocks` : '')) +
-    (l.about ? `<div class="hint">${lit || keep ? '' : 'A monastery may stand here. '}` + 'The land here is not made yet. It decides the exact spot, ' + (lit ? 'how the light shows, or that there is no room for one' : keep ? 'how large it is, or that there is no room for one' : 'its name and how many buildings there are, or that there is no room for one') + '.</div>' : '') +
+    (l.about ? `<div class="hint">${lit || keep ? '' : 'A monastery may stand here. '}` + 'The land here is not made yet. It decides the exact spot, ' + (lit ? 'how the light shows, or that there is no room for one' : keep ? 'how large it is, or that there is no room for one' : 'its name and what belongs to it, or that there is no room for one') + '.</div>' : '') +
+    (lit ? '' : '<div id="vil-houses" role="status"></div>') +
     `<div class="row rc-btns"><button data-v="go">Go there</button>${near ? `<button data-v="near">Show ${escapeHtml(near)}</button>` : ''}<button data-v="wp" ${state.wpAvailable ? '' : 'disabled title="Waypoints need an open world"'}>Make waypoint</button>` +
     `<button data-v="tp" ${state.canTeleport ? '' : `disabled title="${escapeHtml(state.tpReason || '')}"`}>Teleport</button><button data-v="close">Close</button></div>`;
   el.style.display = 'block';
   const act = { go: () => vilGo({ x: l.x, z: l.z, about: l.about, radius: l.radius || 300 }, true), near: () => { vilGo({ x: l.near.at[0], z: l.near.at[1] }, false); vilOpen(l.near); }, tp: () => teleport(l.x, l.z), close: () => { closeFeatCard(); vil.sel = null; vil.sight = null; draw(); vilRender(); },
     wp: () => { openWaypointDialog(null, l.x + shift, l.z); $('wp-name').value = name + (near ? ' near ' + near : ''); } };
   el.querySelectorAll('[data-v]').forEach(b => b.onclick = act[b.dataset.v]);
-  draw(); vilRender();
+  vilHouses(l); draw(); vilRender();
 }
 
 // ── The card of a place ──
@@ -7495,6 +7514,8 @@ function updateMarginalia() {
     const best = niceLen(mpp * 130), px = best / mpp;
     $('sb-bar').style.width = px + 'px';
     $('sb-label').innerHTML = `<span>0</span><span>${fmtNice(best / 2).replace(/ (k?m)$/, '')}</span><b>${fmtNice(best)}</b>`;
+    const near = state.view === 'map' && rulerMpb() !== 1 && rulerMpb() / mpp >= 0.5;   // from where houses can be told apart, in blocks as well, for the way on foot
+    $('sb-blocks').textContent = near ? `${Math.round(best / rulerMpb())} blocks` : ''; $('sb-blocks').style.display = near ? '' : 'none';
     $('scalebar').style.display = '';
   } else $('scalebar').style.display = 'none';
   // north: up on the block map and the flat maps; on the globe the way to the pole from the centre
@@ -7505,6 +7526,7 @@ function updateMarginalia() {
   } else if (state.view === 'north' || state.view === 'south') show = false;
   $('north').style.display = show ? '' : 'none';
   $('north').querySelector('svg').style.transform = `rotate(${ang}deg)`;
+  $('north').querySelector('text').setAttribute('transform', `rotate(${-ang} 20 6.3)`);   // the letter stays upright at the needle's northern end
   drawInset();
 }
 const inset = { key: '', img: null };

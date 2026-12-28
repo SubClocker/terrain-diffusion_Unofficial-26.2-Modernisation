@@ -116,7 +116,7 @@ All but the first also stand under the option's name, and when the screen is clo
 
 **Who may change what.** Your own options (display, sounds, shader packs, grass, map colours) are yours everywhere. The rules of the worlds (weather, land, villages, survival...) are kept in the file of the computer the world runs on: in single-player and in the main menu that is yours, on a server its operators change them in this screen (permission level 3; the options of *This World* need level 2) and everybody else sees them in grey. Every change is saved at once.
 
-**Volumes.** *Wind*, *Leaves & grass*, *Blowing sand*, *Trees*, *Grass & crops* and *Drifting sand* sit on top of the vanilla **Weather** slider in Music & Sounds, *Rivers & lakes* and *Surf* on top of **Ambient/Environment**: nothing plays when that or Master is at 0. With **Sounds around you** on, *Leaves & grass* and *Blowing sand* set the soft all-around bed between the placed sounds. How the sounds work: [Wind sounds](Weather-and-Climate#wind-sounds), [Sounds around you](Weather-and-Climate#sounds-around-you-positional).
+**Volumes.** *Nature sounds: loudness* sets wind and running water together, on top of the volumes of each kind. *Wind*, *Leaves & grass*, *Blowing sand*, *Trees*, *Grass & crops* and *Drifting sand* sit on top of the vanilla **Weather** slider in Music & Sounds, *Rivers & lakes* and *Surf* on top of **Ambient/Environment**: nothing plays when that or Master is at 0. With **Sounds around you** off, wind, leaves, grass and sand play from no direction, and water does not play. How the sounds work: [Wind sounds](Weather-and-Climate#wind-sounds), [Sounds around you](Weather-and-Climate#sounds-around-you-positional).
 
 ## Key binds
 
@@ -370,6 +370,8 @@ The legend shows the depth scale and the ground-cover key (or the height scale).
 
 **Teleport.** The right-click menu, the search results and the waypoint list can teleport you. It works like `/tp`: you need operator rights (permission level 2), or cheats enabled in single player. The explorer only teleports the player whose `/td-explore` link is open, on the server thread, to the ground (or water surface) at the chosen x/z. Without the right, the buttons are greyed out and the right-click menu still offers **Copy /tp command**.
 
+Land that nobody has seen has to be made first, after a `/tp` as well. Until it is there you hang in the air where you were sent, unharmed, and the world goes on for everybody else, however long it takes. The first trip through a portal into such land always holds the game up, because the game itself looks there for a place for the exit.
+
 **Frontiers (MapFrontiers).** With [MapFrontiers](https://modrinth.com/mod/mapfrontiers) installed, the overworld's frontiers are drawn like countries on a political wall map, on the main map, the world maps and the globe alike:
 
 - **Tint, not paint.** A frontier's colour tints the land while the relief keeps its light and shade, so mountains, valleys and rivers stay visible through it. The sea is left sea-coloured. The layer's opacity slider (also *Frontiers tint* in the *Globe & world maps* section) sets how strong the tint is.
@@ -451,5 +453,5 @@ The explorer runs inside the game (or server) and only while it is running.
 | `/td-weather` | Reports the weather where it is run: temperature and how far from the usual, humidity, rain, thunder and cloud levels, the local wind (speed, the direction it comes from, gustiness, "(under cover)" or "(enclosed)") and the regional wind. Only in a Terrain Diffusion overworld with `weather.regional=true`. Details on [Weather and Climate](Weather-and-Climate#the-weather-and-td-weather-commands). |
 | `/td-body` | Your body temperature in full: core and skin, trend, what it feels like and why (air or room, sun or shade, heat sources, wind at you), clothing, wetness, the heat balance, the effects of your stage and what would help. `/td-body <player>`, `reset` and `set <core>` are for operators. See [[Body Temperature]]. |
 | `/td-farming` | The world's farming mode and the soil and crop verdict of the block you look at; `/td-farming off\|gentle\|realistic` changes the mode (operators). See [[Farming and Soil]]. |
-| `/td-ambient` | Client: the positional ambient sounds. `status` what plays (kind, distance, volume, occlusion) and the scanner's cost per tick; `cells` the best clusters near you and the distant shore; `probe` wind, gusts, waves and shelter here. See [Weather and Climate](Weather-and-Climate#sounds-around-you-positional). |
+| `/td-ambient` | Client: the positional ambient sounds. `status` what plays (kind, files, distance, wind, level, occlusion) and the cost per tick; `cells` the places near you and the distant shore; `probe` wind, gusts, waves and shelter here. See [Weather and Climate](Weather-and-Climate#sounds-around-you-positional). |
 | `/weather clear\|rain\|thunder` | Vanilla; overrides the regional weather everywhere for its duration |

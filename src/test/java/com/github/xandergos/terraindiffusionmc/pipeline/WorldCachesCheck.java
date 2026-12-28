@@ -52,14 +52,14 @@ public final class WorldCachesCheck {
                 "village.Laid.HERE");
         not("room to work in, or a flag for the time of one call: written before it is read",
                 "pipeline.BarrierIslands.LAST_ZONE", "pipeline.BiomeClassifier.COARSE", "pipeline.Volcanism.TL",
-                "pipeline.LocalTerrainProvider.WISH", "pipeline.LocalTerrainProvider.RUNNING", "worldgen.CoastDecorator.OWN",
+                "pipeline.LocalTerrainProvider.WISH", "pipeline.LocalTerrainProvider.RUNNING", "pipeline.LocalTerrainProvider.REFUSED", "worldgen.CoastDecorator.OWN",
                 "worldgen.disturbance.DisturbanceHooks.LOG", "worldgen.disturbance.DisturbanceHooks.EXEMPT",
                 "worldgen.flora.FloraFeature.GROWING", "world.RiverIce.FLOW", "world.RiverWater.FLOW", "world.RiverWater.LIP",
                 "village.KeptTrees.PLAN", "village.KeptTrees.OTHERS", "explorer.ExplorerWeather$Today.SCRATCH",
                 "trees.LivingTreePlacer.SCRATCH", "trees.TreeFelling.QUIET", "trees.TreeFelling.CUT", "trees.TreeSeeds.TREE",
                 "weather.ClientWeather.DEW_OUT", "weather.ClientWeather.POINT", "weather.ClientWeather.DIAG", "weather.ClientWeather.UVI",
                 "weather.LegacyRegionalView.DRIVER_SCRATCH", "weather.WeatherNet.SCRATCH", "weather.WindHazards.SCRATCH",
-                "weather.WorldHooks.jobAir", "weather.core.AirModel.SCRATCH", "weather.core.LocalWindKernel.SCRATCH",
+                "weather.WorldHooks.jobAir", "world.KnownSearch.RUNNING", "weather.core.AirModel.SCRATCH", "weather.core.LocalWindKernel.SCRATCH",
                 "weather.sun.LocalSun.CONTEXT");
         not("the last answer for one block in one tick, and compares both",
                 "farming.FarmGrowth.last", "weather.sun.LocalSun.TICK_CACHE");
@@ -96,12 +96,18 @@ public final class WorldCachesCheck {
                 "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.LoneBridges.NONE", "village.Monasteries.NO_SITE",
                 "village.Overlay$Baked.NONE", "village.RoadTile.EMPTY", "village.Trades$Marks.NONE", "body.HeatSources$Result.NONE",
                 "explorer.ExplorerSettlements$Eyes.ALL");
+        not("holds nothing: weak on both sides, an entry goes with the last chunk section that is of it",
+                "world.SharedContents.BY_VALUE");
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
         not("of the world that is open: set when it is opened, and taken away when it is closed",
                 "explorer.ExplorerCourses.world", "explorer.ExplorerCourses.folder", "explorer.ExplorerCourses.EARLY",
                 "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED",
-                "pipeline.KeptPlanet.place");
+                "pipeline.KeptPlanet.place", "world.KeptMouths.open", "pipeline.LocalTerrainProvider.world");
+        not("a method, handed over when the mod starts",
+                "world.KeptMouths.things");
+        not("compares the server, and does not keep it; the wish is there only during the search",
+                "world.Opening.stopped", "world.Opening.gaveUp", "world.Opening.wish");
         not("writes files, each into the folder of the world it was made for",
                 "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver", "pipeline.KeptPlanet.writer");
         not("a thread that ends when a world is closed, or another opened; what it still has to do names the world it is for",
@@ -125,7 +131,8 @@ public final class WorldCachesCheck {
                 "infinitetensor.InfiniteTensor.beforeWindow");
         not("what is being made at this moment: each takes itself out when it is done",
                 "pipeline.LocalTerrainProvider.CLIMATE_REQUESTS", "pipeline.LocalTerrainProvider.TILE_REQUESTS",
-                "pipeline.LocalTerrainProvider.running", "pipeline.LocalTerrainProvider$Behind.current");
+                "pipeline.LocalTerrainProvider.running", "pipeline.LocalTerrainProvider$Behind.current",
+                "pipeline.LocalTerrainProvider.aheadRuns");
         not("about players and creatures, put away as they leave or as the server stops",
                 "world.PlanetWrap.LAST_WRAP", "world.RiverFlowSync.SENT", "world.RiverFlowSync.LAST",
                 "world.RiverFlowSync.REMOTE", "village.Travellers.TRIPS", "village.Travellers.TO_REMOVE",
@@ -206,7 +213,8 @@ public final class WorldCachesCheck {
         List<String> bad = new ArrayList<>();
         TreeSet<String> used = new TreeSet<>();
         int seen = 0, emptied = 0;
-        List<String> closed = new ArrayList<>(), full = new ArrayList<>();
+        List<String> closed = new ArrayList<>(), full = new ArrayList<>(), stores = new ArrayList<>();
+        long most = 0;
         List<String> names = names();
         for (String n : names) {
             Class<?> c = Class.forName(n, false, WorldCachesCheck.class.getClassLoader());
@@ -226,8 +234,13 @@ public final class WorldCachesCheck {
                     bad.add(name + ": not to be looked at without the game (" + e + ")");
                     continue;
                 }
-                if (WorldCaches.knows(c, f.getName(), v)) emptied++;
-                else if (v == null || !fixed(v)) bad.add(name + ": " + f.getType().getSimpleName());
+                if (WorldCaches.knows(c, f.getName(), v)) {
+                    emptied++;
+                    if (v instanceof ByteStore<?, ?> b) {
+                        stores.add(name + " " + (b.most() >> 20));
+                        most += b.most();
+                    }
+                } else if (v == null || !fixed(v)) bad.add(name + ": " + f.getType().getSimpleName());
                 else (v instanceof Object[] ? full : closed).add(name);
             }
         }
@@ -236,6 +249,7 @@ public final class WorldCachesCheck {
         village(bad);
         out.println(names.size() + " classes, " + seen + " static fields that can hold something: " + emptied + " emptied at a change of world, "
                 + used.size() + " that need not be, " + closed.size() + " that nothing can be added to, " + full.size() + " full tables");
+        out.println("  of the emptied, those of a fixed size in MB: " + stores + ", " + (most >> 20) + " in all");
         if (Boolean.getBoolean("worldcaches.all")) {
             out.println("  nothing can be added to: " + closed);
             out.println("  full tables: " + full);

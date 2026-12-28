@@ -4,6 +4,9 @@ import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province
 import com.github.xandergos.terraindiffusionmc.village.building.Castle;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
+import com.github.xandergos.terraindiffusionmc.world.FeatureVersions;
+import com.github.xandergos.terraindiffusionmc.world.WorldCastles;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleSettingsState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -294,6 +297,12 @@ public final class CastleCheck {
             return true;
         }
 
+        /** No yard runs out into a point between two walls. */
+        void ends() {
+            int[] e = point(p, x0, z0, nx, nz);
+            if (e != null) bad.add("a yard runs out into a point: " + e[0] + " blocks, at " + (e[1] - l.cx) + " " + (e[2] - l.cz));
+        }
+
         void loose() {
             boolean[] held = new boolean[b.length];
             int[] q = new int[b.length];
@@ -360,12 +369,47 @@ public final class CastleCheck {
         }
     }
 
+    /** Farther than this from ground where a yard is 8 blocks wide nothing of it may lie: in a corner of 50 degrees between walls it is five to six blocks. */
+    private static final int TIP = 7;
+
+    /**
+     * The end of a yard that runs out into a point: {how far it is from where the yard is 8 blocks wide, x, z}; null where none does. Looks at the
+     * ground between the walls as it is built, not at the outline it was planned with: a round place 8 blocks wide is moved about in the yards, and what it
+     * cannot come near is a point.
+     */
+    static int[] point(CastlePlan p, int x0, int z0, int nx, int nz) {
+        boolean[] yard = new boolean[nx * nz], wide = new boolean[nx * nz];
+        for (int i = 0; i < yard.length; i++) yard[i] = p.yard(x0 + i % nx, z0 + i / nx);
+        for (int z = 4; z <= nz - 4; z++) for (int x = 4; x <= nx - 4; x++) for (int go = 0; go < 2; go++) {
+            boolean fits = true;
+            for (int b = -4; b < 4 && fits; b++) for (int a = -4; a < 4 && fits; a++) {
+                if ((a + 0.5) * (a + 0.5) + (b + 0.5) * (b + 0.5) > 13) continue;
+                int i = (z + b) * nx + x + a;
+                if (go == 0) fits = yard[i]; else wide[i] = true;
+            }
+            if (!fits) break;
+        }
+        int[] worst = null;
+        for (int i = 0; i < yard.length; i++) {
+            if (!yard[i] || wide[i]) continue;
+            int x = i % nx, z = i / nx;
+            double near = 99;
+            for (int r = 1; r <= near && r < 99; r++) for (int b = -r; b <= r; b++) for (int a = -r; a <= r; a += Math.abs(b) == r ? 1 : 2 * r) {
+                int u = x + a, v = z + b;
+                if (u >= 0 && v >= 0 && u < nx && v < nz && wide[v * nx + u]) near = Math.min(near, Math.hypot(a, b));
+            }
+            if (near > TIP && (worst == null || near > worst[0])) worst = new int[]{(int) Math.ceil(near), x0 + x, z0 + z};
+        }
+        return worst;
+    }
+
     /** Everything the check finds wrong with a castle as it stands on a land. */
     private static Case look(CastleGrounds.Land l, Castles.Site s, CastlePlan p) {
         Case c = new Case(l, s, p);
         c.walk();
         c.steps(CastleStand.window(s));
         c.barns();
+        c.ends();
         c.loose();
         c.dark();
         return c;
@@ -444,6 +488,71 @@ public final class CastleCheck {
             if (!bad.isEmpty()) wrong++;
         }
         return wrong > 0 ? 1 : 0;
+    }
+
+    /** A narrow crest that grows narrower still to both ends, with steep sides: there a yard runs out into a point if nothing stops it. */
+    private static CastleGrounds.Land crest(int no) {
+        int cx = 5_000_000 + 1000 * no, cz = -7_000_000;
+        return new CastleGrounds.Land(Castles.Place.SPUR, 1000 + no, 1, cx, cz, (x, z) -> {
+            int a = Math.abs(no % 2 == 0 ? x - cx : z - cz), b = Math.abs(no % 2 == 0 ? z - cz : x - cx);
+            double out = b - Math.max(0.5, 8 - (no % 4 < 2 ? 0.125 : 0.25) * a);
+            return (int) Math.round(120 - 0.01 * a - (out > 0 ? Math.min(50, out) : 0));
+        });
+    }
+
+    /**
+     * Castles on such crests and on broader ones, in a world made before and in a new one: the first have points, the new ones have none and are as whole as
+     * the old ones, and a castle that had none is the same in both.
+     */
+    private static int ends(java.io.PrintStream out, int n) {
+        int pointed = 0, wrong = 0;
+        for (int i = 0; i < n; i++) {
+            CastleGrounds.Land l = i % 4 == 3 ? new CastleGrounds.Land(Castles.Place.RIDGE, 1000 + i, 1, 5_000_000 + 1000 * i, -7_000_000) : crest(i);
+            Castles.Site s = CastleGrounds.site(l, 1, 1, 0.6, Castles.Holder.TOWN);
+            String[] told = {"none", "none"};
+            List<Map<Long, BlockState>> drawn = new ArrayList<>();
+            int[] faults = new int[2], most = {-1, -1};
+            boolean pointed0 = false;
+            boolean[] tip = new boolean[2];
+            for (int v = WorldCastles.POINTED; v <= WorldCastles.ENDED; v++) {
+                WorldCastles.set(v);
+                CastlePlan p = CastleGrounds.plan(l, s, palette(REGIONS[i % REGIONS.length], i));
+                if (p == null) { drawn.add(Map.of()); continue; }
+                l.m.clear();
+                l.beings.clear();
+                CastleGrounds.chunks(l, s, p, false);
+                drawn.add(new HashMap<>(l.m));
+                int r = s.radius() + 56;
+                String tips = "";
+                for (int k = 0; k <= p.most(); k++) {   // (at every size it may have)
+                    int[] e = point(k == p.stage ? p : p.stage(k), l.cx - r, l.cz - r, 2 * r, 2 * r);
+                    if (e != null) tips += ", a point of " + e[0] + " blocks at size " + k;
+                }
+                tip[v] = !tips.isEmpty();
+                if (v == WorldCastles.POINTED) pointed0 = p.pointed(); else tip[v] |= p.pointed();
+                most[v] = p.most();
+                List<String> bad = pointed0 ? look(l, s, p).bad : List.of();
+                faults[v] = bad.size();
+                told[v] = "size " + p.stage + " of " + p.most() + (p.pointed() ? ", pointed by its plan" : "") + tips + (bad.isEmpty() ? "" : " " + bad);
+            }
+            boolean ok = !tip[1] && (pointed0 ? most[1] >= most[0] && faults[1] <= faults[0] - (tip[0] ? 1 : 0) : drawn.get(0).equals(drawn.get(1)));
+            if (tip[0]) pointed++;
+            if (!ok) wrong++;
+            out.println(l.place + ":" + l.seed + " before: " + told[0] + "; now: " + told[1] + (pointed0 ? "" : drawn.get(0).equals(drawn.get(1)) ? ", the same" : ", ANOTHER") + (ok ? "" : " WRONG"));
+        }
+        // the number is kept with the world: one made before has none and keeps its walls
+        WorldScaleSettingsState saved = WorldScaleSettingsState.createDefault();
+        FeatureVersions.applySaved(saved);
+        boolean before = !WorldCastles.ended();
+        FeatureVersions.storeNew(saved);
+        FeatureVersions.applySaved(saved);
+        boolean kept = before && WorldCastles.ended();
+        out.println("a world without the number has the walls it had, a new one keeps the new ones: " + (kept ? "yes" : "NO"));
+        if (!kept) wrong++;
+        WorldCastles.set(WorldCastles.CURRENT);
+        boolean seen = pointed >= 1;
+        out.println(n + " castles, " + pointed + " with a point in a world made before" + (seen ? "" : ": NOTHING PLANTED") + ", " + wrong + " wrong in a new one");
+        return wrong > 0 || !seen ? 1 : 0;
     }
 
     /** Whether the check notices what it is there for. */
@@ -546,10 +655,12 @@ public final class CastleCheck {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         SiteClimate.setSource((i, j) -> null);
+        WorldCastles.set(WorldCastles.CURRENT);
         java.io.PrintStream out = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true);
         if (a.length > 0 && a[0].equals("stages")) System.exit(stages(out, a.length > 1 ? Integer.parseInt(a[1]) : 5));
         if (a.length > 0 && a[0].equals("broken")) System.exit(broken(out));
         if (a.length > 0 && a[0].equals("again")) System.exit(again(out));
+        if (a.length > 0 && a[0].equals("ends")) System.exit(ends(out, a.length > 1 ? Integer.parseInt(a[1]) : 12));
         int part = a.length > 0 ? Integer.parseInt(a[0]) : 0, of = a.length > 1 ? Integer.parseInt(a[1]) : 10;
         boolean all = a.length > 2 && a[2].equals("-v");
         int n = 0, broken = 0, none = 0, wrong = 0, small = 0, no = 0, deep = 0, tops = 0, lost = 0;
@@ -589,6 +700,7 @@ public final class CastleCheck {
             c.path();
             c.steps(CastleStand.window(s));
             c.barns();
+            c.ends();
             ways.merge(p.kind(), 1, Integer::sum);
             lost += p.report.lost();
             for (int i = 0; i < 3; i++) most[i] = Math.max(most[i], c.count[i]);

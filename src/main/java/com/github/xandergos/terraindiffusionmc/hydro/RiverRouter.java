@@ -358,6 +358,8 @@ public final class RiverRouter {
     static final float PLAN_MEANDER = 3f;
     /** Diagnostics kind of an oxbow: a loop a meandering river cut off ({@link Reach#kind}). */
     public static final int OXBOW = 5;
+    /** An outlet from a lagoon to the sea ({@link Reach#kind}, {@link LagoonOutlet}). */
+    public static final int OUTLET = 7;
     /** Relief version 7 with meanders: half width of the meander belt about the valley's course (channel widths). */
     static final float MEANDER_BELT = 6f;
     /** Relief version 7 with meanders: most migration steps of a reach's meander belt. */
@@ -489,7 +491,8 @@ public final class RiverRouter {
          * ground (relief version 7), 2 as before where relief version 7 could not (a ridge), 3 a
          * stream of relief version 7, 4 down the finished ground through a gorge it cut deeper
          * than it could by itself (relief version 7), {@link #OXBOW} (5) a loop a meandering river
-         * cut off (still water).
+         * cut off (still water), 6 an arm of a delta ({@link RiverDelta#ARM}), 7 an outlet from a
+         * lagoon to the sea ({@link LagoonOutlet}).
          */
         public int kind;
         /** Relief version 7 with meanders: for an oxbow ({@link #OXBOW}), how old it is, 0 (just cut off) to 1. */
@@ -555,6 +558,13 @@ public final class RiverRouter {
         /** The same reach with its water at other levels. */
         Reach at(float[] level) {
             return rest(new Reach(i, j, level, halfWidth, depth, bank, reachLimit, mouth, along, curvature, braid, detail));
+        }
+
+        /** The same reach with a channel of other widths and depths, and other banks. */
+        Reach with(float[] halfWidth, float[] depth, float[] bank, float[] plain) {
+            Reach o = rest(new Reach(i, j, level, halfWidth, depth, bank, reachLimit, mouth, along, curvature, braid, detail));
+            o.plain = plain;
+            return o;
         }
 
         /** Gives a copy of this reach what the constructor does not take. */
@@ -826,28 +836,24 @@ public final class RiverRouter {
             return true;
         }
     };
+    /** Worlds with deltas: each cell's rivers before its deltas grew; where none grew they are the ones in {@link #cache}. A quarter of its vertices at most. */
+    private final Map<Long, CellRivers> beforeMemo = new LinkedHashMap<>(128, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, CellRivers> e) {
+            if (size() <= 128) return false;
+            keptBefore -= vertices(e.getValue());
+            return true;
+        }
+    };
+    private int keptBefore;
+    private int beforeFor = madeFor();
     /** Where each cell's rivers leave it, as decided by the cell. */
-    private final Map<Long, ExitInfo> exitMemo = new LinkedHashMap<>(512, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, ExitInfo> e) {
-            return size() > 1024;
-        }
-    };
+    private final Map<Long, ExitInfo> exitMemo;
     /** Elevation of a cell plus its one-sample ring. */
-    private final Map<Long, float[]> rings = new LinkedHashMap<>(128, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, float[]> e) {
-            return size() > 192;
-        }
-    };
+    private final Map<Long, float[]> rings;
     private final Fine fineSource;
     /** Finished elevation of cells whose rivers were laid on it. */
-    private final Map<Long, FineGround> fines = new LinkedHashMap<>(96, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, FineGround> e) {
-            return size() > 64;
-        }
-    };
+    private final Map<Long, FineGround> fines;
     /** Relief version 7: each cell's rivers of the drainage network, without its streams. */
     private final Map<Long, CellRivers> networkMemo = new LinkedHashMap<>(256, 0.75f, true) {
         @Override
@@ -863,12 +869,17 @@ public final class RiverRouter {
         }
     };
     /** Relief version 7: each cell's {@link DrainBase}. */
-    private final Map<Long, DrainBase> baseMemo = new LinkedHashMap<>(32, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, DrainBase> e) {
-            return size() > 24;
-        }
-    };
+    private final Map<Long, DrainBase> baseMemo;
+    /** A map that holds on to the entries asked for last, at most {@code most} of them. */
+    private static <V> Map<Long, V> lately(int most) {
+        return new LinkedHashMap<>(Math.min(512, 2 * most), 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Long, V> e) {
+                return size() > most;
+            }
+        };
+    }
+
     /** The terrain version the cached rivers were made for. */
     private int madeFor = madeFor();
 
@@ -883,6 +894,15 @@ public final class RiverRouter {
 
     /** @param fine the finished elevation, or null to lay rivers on the low-frequency elevation alone */
     public RiverRouter(HydroNetwork hydro, Lowfreq lowfreq, Fine fine, long seed) {
+        this(hydro, lowfreq, fine, seed, null);
+    }
+
+    /** @param of another router of the same land, whose ground and whose rivers' ways from cell to cell this one shares; or null */
+    private RiverRouter(HydroNetwork hydro, Lowfreq lowfreq, Fine fine, long seed, RiverRouter of) {
+        this.exitMemo = of != null ? of.exitMemo : lately(1024);
+        this.rings = of != null ? of.rings : lately(192);
+        this.fines = of != null ? of.fines : lately(64);
+        this.baseMemo = of != null ? of.baseMemo : lately(24);
         this.hydro = hydro;
         this.lowfreq = lowfreq;
         this.fineSource = fine;
@@ -898,12 +918,13 @@ public final class RiverRouter {
     /**
      * About the rivers of a coarse cell, from the finished ground of this cell alone: those of the drainage network as
      * {@link #cell} has them, and the streams that rise in the cell itself. Streams that enter from the cells beside are
-     * missing, and the others are not joined up with them. {@link #cell} reads the ground of the four cells beside as
+     * missing, and the others are not joined up with them; a delta near by is there with all its arms. {@link #cell} reads the ground of the four cells beside as
      * well; for choosing where a settlement stands this is enough. Call on the inference thread.
      */
     public CellRivers sketch(int ci, int cj) {
         forget();
-        return fineDrainage() && fineSource != null ? withStreams(ci, cj, false) : compute(ci, cj, true);
+        CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj, false) : compute(ci, cj, true);
+        return deltas != null ? deltas.finish(r) : r;
     }
 
     /** Rivers of coarse cell (ci = row/Z, cj = column/X). Call on the inference thread. */
@@ -914,7 +935,8 @@ public final class RiverRouter {
             CellRivers r = cache.get(key);
             if (r != null) return r;
         }
-        CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj, true) : compute(ci, cj, true);
+        CellRivers r = before(ci, cj);
+        if (deltas != null) r = deltas.finish(r);
         keep(key, r);
         // for the maps: what the cell has, and what of the network it has not
         FinishedRivers f = FinishedRivers.of(r, hydro);
@@ -928,12 +950,19 @@ public final class RiverRouter {
     /** Puts a cell's rivers away, and lets go of those not asked for the longest while there are too many. */
     private void keep(long key, CellRivers r) {
         synchronized (cache) {
-            for (Reach a : r.reaches) r.kept += a.n;
+            // (reckoned afresh: a cell without a delta is the one kept in beforeMemo, and may come here again)
+            r.kept = vertices(r);
             kept += r.kept;
             CellRivers had = cache.put(key, r);   // (two threads may have worked out the same cell)
             if (had != null) kept -= had.kept;
             for (var it = cache.values().iterator(); kept > MOST_KEPT && cache.size() > 1; it.remove()) kept -= it.next().kept;
         }
+    }
+
+    private static int vertices(CellRivers r) {
+        int n = 0;
+        for (Reach a : r.reaches) n += a.n;
+        return n;
     }
 
     /** Most records kept for the maps ({@link #finished(int, int)}): a kilobyte or two each. */
@@ -983,6 +1012,79 @@ public final class RiverRouter {
                 madeFor = madeFor();
             }
         }
+    }
+
+    /** What changes a cell's rivers where a delta has grown (see {@link RiverDelta}). */
+    public interface Deltas {
+        CellRivers finish(CellRivers before);
+
+        /** Whether the river that ends in a cell's sea keeps the older delta ({@code world.WorldDeltas}). */
+        default boolean old(int ci, int cj) {
+            return false;
+        }
+    }
+
+    /** The rivers of a cell's drainage network, without its streams, as they would run if no river had a delta, old or new: where they end. */
+    public CellRivers bare(int ci, int cj) {
+        RiverRouter r = new RiverRouter(hydro, lowfreq, fineSource, seed, this);
+        r.deltas = before -> before;
+        return r.network(ci, cj);
+    }
+
+    /** Furthest (m) from the mouth of a river of {@code q} m^3/s that its older delta lays an arm; 0 where it has none. */
+    public static float oldReach(float q) {
+        float w = HydroNetwork.width(q);
+        if (TerrainDiffusionConfig.riverDeltasRcm()) return q < DELTA_RCM_Q ? 0f : 3.2f * Math.max(900f, Math.min(2500f, 8f * w));
+        return q < DELTA_MIN_Q ? 0f : 4f * Math.max(1200f, Math.min(5000f, 18f * w));
+    }
+
+    private Deltas deltas;
+
+    /** Sets what grows the deltas of this world; its rivers then end at the coast as it was before the deltas grew. */
+    public void setDeltas(Deltas d) {
+        deltas = d;
+        synchronized (cache) {
+            cache.clear();
+            kept = 0;
+        }
+        synchronized (beforeMemo) {
+            beforeMemo.clear();
+            keptBefore = 0;
+        }
+        // (whether a river ends in an older delta is in these too)
+        synchronized (networkMemo) {
+            networkMemo.clear();
+        }
+        synchronized (ownTableMemo) {
+            ownTableMemo.clear();
+        }
+        // (and what the streams start from: the arms of an older delta take their water in)
+        synchronized (baseMemo) {
+            baseMemo.clear();
+        }
+    }
+
+    /** The rivers of a cell on the ground as it was before its deltas grew. Call on the inference thread. */
+    public CellRivers before(int ci, int cj) {
+        long key = ((long) ci << 32) ^ (cj & 0xffffffffL);
+        synchronized (beforeMemo) {
+            if (beforeFor != madeFor()) {
+                beforeMemo.clear();
+                keptBefore = 0;
+                beforeFor = madeFor();
+            }
+            CellRivers r = beforeMemo.get(key);
+            if (r != null) return r;
+        }
+        CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj, true) : compute(ci, cj, true);
+        if (deltas != null) {
+            synchronized (beforeMemo) {
+                CellRivers had = beforeMemo.put(key, r);
+                keptBefore += vertices(r) - (had == null ? 0 : vertices(had));
+                for (var it = beforeMemo.values().iterator(); keptBefore > MOST_KEPT / 4 && beforeMemo.size() > 1; it.remove()) keptBefore -= vertices(it.next());
+            }
+        }
+        return r;
     }
 
     private float[] ring(int ci, int cj) {
@@ -1292,6 +1394,12 @@ public final class RiverRouter {
 
     static float halfWidthM(float q) {
         return 0.5f * HydroNetwork.width(q);
+    }
+
+    /** How many times as wide a river of discharge q runs {@code left} metres before its mouth in the sea: an estuary funnels out over its last kilometres. */
+    static float opening(float q, float left) {
+        float u = Math.max(0f, 1f - left / Math.max(1000f, 8f * 2f * halfWidthM(q)));
+        return 1f + 2f * u * u;
     }
 
     static float bankM(float hw) {
@@ -1893,6 +2001,8 @@ public final class RiverRouter {
             if (raised > 0f) notes.append(String.format(" [graded, raised %.1f]", raised));
             int shores = EndLake.shape(reaches, grid.fine, ci, cj);
             if (shores > 0) notes.append(" [end lakes ").append(shores).append("]");
+            int outlets = lagoonOutlets(grid, reaches);
+            if (outlets > 0) notes.append(" [lagoon outlets ").append(outlets).append("]");
         }
         if (!fin) for (int k = 0; k < 4; k++) info.out[k] = out[k];
         if (grid.hills.length() > 0) notes.append(" [hills:").append(grid.hills).append("]");
@@ -1903,6 +2013,62 @@ public final class RiverRouter {
         res.notes.append(String.format("self river=%b sea=%b dir=%d q=%.0f lvl=%.0f p5=%.0f", self.isRiver(),
                 self.is(HydroNetwork.SEA), self.dir(), self.discharge(), self.level(), self.p5())).append(notes);
         return res;
+    }
+
+    /**
+     * Relief version 7: large rivers ({@link #DELTA_MIN_Q}) that end in a lagoon the land shuts off from the sea on all
+     * sides hold an outlet open from it to the sea ({@link LagoonOutlet}): a reach of its own at sea level, as wide as a
+     * river with all their water is, that brings it out to the sea. A mouth that keeps its older form ({@link Deltas#old})
+     * gets none.
+     *
+     * @return how many outlets were added to {@code reaches}
+     */
+    int lagoonOutlets(Grid grid, List<Reach> reaches) {
+        if (deltas == null || !grid.coast) return 0;
+        FineGround fg = grid.fine;
+        List<Reach> ends = new ArrayList<>();
+        for (Reach r : reaches) {
+            if (!r.mouth || r.kind == OXBOW || r.discharge == null || r.discharge[r.n - 1] < DELTA_MIN_Q) continue;
+            boolean goesOn = false;
+            for (Reach o : reaches) goesOn |= o != r && o.mouth && Math.hypot(o.i[0] - r.i[r.n - 1], o.j[0] - r.j[r.n - 1]) < 0.01;
+            if (!goesOn) ends.add(r);
+        }
+        if (ends.isEmpty()) return 0;
+        // (looked at first on the cell's own ground: hardly ever is there another water beyond a low strip)
+        LagoonOutlet.Waters near = new LagoonOutlet.Waters(fg.g, fg.n), all = null;
+        int cells = HydroNetwork.CELL, wide = LagoonOutlet.WIDE, made = 0;
+        boolean[] served = null;
+        for (Reach r : ends) {
+            float hw = halfWidthM(r.discharge[r.n - 1]), i = r.i[r.n - 1], j = r.j[r.n - 1];
+            // the channel and its banks stay inside the cell (as {@link Tree.Poly#room})
+            int pad = (int) Math.ceil((hw + bankM(hw)) / RES) + 2, from = near.at((int) Math.floor(i) - fg.fi, (int) Math.floor(j) - fg.fj);
+            if (from < 0 || near.way(from, 0, FineGround.PAD + pad, FineGround.PAD + cells - 1 - pad) == null) continue;
+            if (all == null) {
+                int i0 = grid.ci * cells - wide, j0 = grid.cj * cells - wide, n = cells + 2 * wide;
+                all = new LagoonOutlet.Waters(fineSource.get(i0, j0, i0 + n, j0 + n), n);
+                served = new boolean[all.size.length];
+            }
+            int shift = wide - FineGround.PAD, f = (from / fg.n + shift) * all.n + from % fg.n + shift, lagoon = all.of[f];
+            if (lagoon == 0 || all.open[lagoon] || served[lagoon]) continue;
+            served[lagoon] = true;
+            float q = 0f;
+            for (Reach o : ends) {
+                int p = near.at((int) Math.floor(o.i[o.n - 1]) - fg.fi, (int) Math.floor(o.j[o.n - 1]) - fg.fj);
+                if (p >= 0 && all.of[(p / fg.n + shift) * all.n + p % fg.n + shift] == lagoon) q += o.discharge[o.n - 1];
+            }
+            hw = halfWidthM(q);
+            pad = (int) Math.ceil((hw + bankM(hw)) / RES) + 2;
+            int lo = wide + pad, hi = wide + cells - 1 - pad;
+            int[] way = all.way(f, 0, lo, hi), clear = way == null ? null : all.way(f, Math.round(hw / RES), lo, hi);
+            if (clear != null) way = clear;
+            int[] at = way == null ? null : LagoonOutlet.channel(all, way, (int) Math.ceil(8f * hw / RES), lo, hi);
+            if (at == null || deltas.old(grid.ci, grid.cj)) continue;
+            Reach o = new Tree(grid, List.of(), null, Tree.SEA, q, q).new Poly().outlet(at, all.n, q);
+            if (o == null) continue;
+            reaches.add(o);
+            made++;
+        }
+        return made;
     }
 
     /**
@@ -8136,7 +8302,8 @@ public final class RiverRouter {
                     return;
                 }
                 if (q[end] >= DELTA_MIN_Q && joins < 0
-                        && hash01(Math.round(grid.ci * CL + r[end]), wc(Math.round(grid.cj * CL + c[end]), CL), 11) < 0.7f) {
+                        && hash01(Math.round(grid.ci * CL + r[end]), wc(Math.round(grid.cj * CL + c[end]), CL), 11) < 0.7f
+                        && (deltas == null || deltas.old(grid.ci, grid.cj))) {
                     delta(end, out);
                     return;
                 }
@@ -8494,6 +8661,41 @@ public final class RiverRouter {
                 return on.reachOf(m + 1, true, false, -1);
             }
 
+            /** An outlet from a lagoon ({@link LagoonOutlet}) with {@code qq} m^3/s along pixels {@code at} of the cell's square of n x n. */
+            Reach outlet(int[] at, int n, float qq) {
+                int m = at.length;
+                float[] a = new float[m], b = new float[m];
+                for (int t = 0; t < m; t++) {
+                    a[t] = (at[t] / n - LagoonOutlet.WIDE + 0.5f) / LC;
+                    b[t] = (at[t] % n - LagoonOutlet.WIDE + 0.5f) / LC;
+                }
+                rounded(a, b, 4);
+                for (int t = 0; t < m; t++) {
+                    if (t > 0) add(0.5f * (a[t - 1] + a[t]), 0.5f * (b[t - 1] + b[t]), 0f, qq, false);
+                    add(a[t], b[t], 0f, qq, false);
+                }
+                Reach o = reachOf(this.n, true, false, -1);
+                if (o == null) return null;
+                Arrays.fill(o.depth, LagoonOutlet.depth(qq));
+                Arrays.fill(o.curvature, 0f);   // (the tide runs both ways: no deep side and shallow side at its bends)
+                o.kind = OUTLET;
+                return o;
+            }
+
+            /** Rounds the corners of a way, its ends kept. */
+            private static void rounded(float[] a, float[] b, int times) {
+                for (int o = 0; o < times; o++) {
+                    float pa = a[0], pb = b[0];
+                    for (int t = 1; t < a.length - 1; t++) {
+                        float na = 0.25f * pa + 0.5f * a[t] + 0.25f * a[t + 1], nb = 0.25f * pb + 0.5f * b[t] + 0.25f * b[t + 1];
+                        pa = a[t];
+                        pb = b[t];
+                        a[t] = na;
+                        b[t] = nb;
+                    }
+                }
+            }
+
             /** The lowest way from vertex k into the sea as the blocks are drawn, into {@code on}; false if there is none. */
             private boolean lowWay(int k, Poly on) {
                 FineGround fg = grid.fine, shore = grid.shore();
@@ -8540,17 +8742,7 @@ public final class RiverRouter {
                 }
                 a[0] = r[k];
                 b[0] = c[k];
-                // (rounded corners, its ends kept)
-                for (int o = 0; o < 2; o++) {
-                    float pa = a[0], pb = b[0];
-                    for (int t = 1; t < m - 1; t++) {
-                        float na = 0.25f * pa + 0.5f * a[t] + 0.25f * a[t + 1], nb = 0.25f * pb + 0.5f * b[t] + 0.25f * b[t + 1];
-                        pa = a[t];
-                        pb = b[t];
-                        a[t] = na;
-                        b[t] = nb;
-                    }
-                }
+                rounded(a, b, 2);
                 on.add(a[0], b[0], 0f, q[k], false);
                 for (int t = 1; t < m; t++) {
                     on.add(0.5f * (a[t - 1] + a[t]), 0.5f * (b[t - 1] + b[t]), 0f, q[k], false);
@@ -9074,11 +9266,7 @@ public final class RiverRouter {
                         baseH[k] = h;
                         baseD[k] = d;
                     }
-                    if (estuary) {
-                        float e = Math.max(1000f, 8f * 2f * h);
-                        float u = Math.max(0f, 1f - (along[m - 1] - along[k]) / e);
-                        h *= 1f + 2f * u * u;
-                    }
+                    if (estuary) h *= opening(q[k], along[m - 1] - along[k]);
                     // braided where the river is steep for its size (Leopold and Wolman), in stretches
                     int k0 = k, k1 = k;
                     while (k0 > 0 && along[k] - along[k0] < 250f) k0--;

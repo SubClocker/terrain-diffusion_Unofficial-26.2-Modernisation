@@ -351,6 +351,16 @@ def riverStoreCheck = tasks.register('riverStoreCheck', JavaExec) {
 }
 check.dependsOn riverStoreCheck
 
+// The river mouths of older worlds must be told what is saved in them (a moment; see the class).
+def keptMouthsSetCheck = tasks.register('keptMouthsSetCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the mod does not say at its start how the saved settlements are read that keep a river mouth as it was.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.KeptMouthsSetCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn keptMouthsSetCheck
+
 // What a finished cell tells the maps of its rivers (a second; see the class).
 def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
     group = 'verification'
@@ -360,6 +370,16 @@ def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
     maxHeapSize = '256m'
 }
 check.dependsOn finishedRiversCheck
+
+// The maps of settlements: every kind of building has a use and a name, and no damaged file is taken for a map (a few seconds; see the class).
+def townMapCheck = tasks.register('townMapCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a building has no use, name or symbol on the map of a settlement, or a kept map comes back wrong.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.TownMapCheck'
+    maxHeapSize = '330m'
+}
+check.dependsOn townMapCheck
 
 // Nothing worked out for one world may be there in the next one of the same game (a few seconds; see the class).
 def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
@@ -432,6 +452,36 @@ def keptPlanetCheck = tasks.register('keptPlanetCheck', JavaExec) {
 }
 check.dependsOn keptPlanetCheck
 
+// The short way of numbering a section's blocks for the file against the game's own (a second or two; see the class).
+def sectionIdsCheck = tasks.register('sectionIdsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a chunk section is not saved as the game saves it.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.SectionIdsCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn sectionIdsCheck
+
+// The upper edge of the falls, on the faces the game's own renderer makes of a river's water (ten seconds; see the class).
+def fallCornersCheck = tasks.register('fallCornersCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a corner of the water at a fall\'s lip stays below it, or the shaders move one that is none.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.surf.FallCornersCheck'
+    maxHeapSize = '400m'
+}
+check.dependsOn fallCornersCheck
+
+// A player waits for his land as long as somebody makes it, and only then does the game wait instead (a second or two; see the class).
+def playerWaitsCheck = tasks.register('playerWaitsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a player gives up waiting for land that is being made, or waits for land that nobody makes.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.PlayerWaitsCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn playerWaitsCheck
+
 // The rapids of a river may not depend on who asked for them first (a few seconds; see the class).
 def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
     group = 'verification'
@@ -442,6 +492,21 @@ def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
 }
 check.dependsOn rapidsCheck
 
+// Every option has its place on a page of the settings screen and its texts, and wiki/All-Settings.md, which is written from them (--args=wiki), says
+// the same (some 4 s of one core, and only when a source, a text or that page has changed).
+def configOptionsCheck = tasks.register('configOptionsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when an option is missing on the pages of the settings screen, has no text, or the wiki\'s page of all settings is out of date.'
+    def done = layout.buildDirectory.file('configOptionsCheck.txt')
+    inputs.files(files('src/main/java', 'src/client/java', 'src/main/resources', 'wiki/All-Settings.md'))
+    outputs.file(done)
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.ConfigOptionsCheck'
+    maxHeapSize = '256m'
+    doLast { done.get().asFile.text = 'passed\n' }
+}
+check.dependsOn configOptionsCheck
+
 // A small village with its fields, drawn chunk by chunk on made-up ground: no drawing may look beyond its chunk or break off, no herd get out, every door have a way to it.
 // At the end no seedling may come up by itself on a country road or right beside it (ClearAirCheck, a part of it).
 def villageCheck = tasks.register('villageCheck', JavaExec) {
@@ -450,7 +515,7 @@ def villageCheck = tasks.register('villageCheck', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.github.xandergos.terraindiffusionmc.village.GrowthCheck'
     def folder = layout.buildDirectory.dir('village-check').get().asFile
-    args folder.path, '220', '8'
+    args folder.path, '220', '8', '17'   // (two of the 220 places: one of 13 people, and one of 41 houses with paved streets and trees)
     systemProperty 'fields', 'true'
     maxHeapSize = '450m'
     doFirst { folder.deleteDir(); folder.mkdirs() }   // (the check puts empty files where the game would fetch the terrain models)
@@ -466,6 +531,64 @@ def serverWaitsCheck = tasks.register('serverWaitsCheck', JavaExec) {
     maxHeapSize = '384m'
 }
 check.dependsOn serverWaitsCheck
+
+// The search for beds, places of work and bells asks fewer heights than the game's own and must find the same in the same order (half a minute; see the class).
+def poiSearchCheck = tasks.register('poiSearchCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when villagers find other beds, places of work or bells than with the game\'s own search, or in another order.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.PoiSearchCheck'
+    maxHeapSize = '400m'
+}
+check.dependsOn poiSearchCheck
+
+// Castles on narrow made-up crests, in a world made before and in a new one: only the first may have a yard that runs out into a point (a minute; see the class).
+def castleEndsCheck = tasks.register('castleEndsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a castle\'s yard runs out into a point, or a castle that has none is laid out otherwise than before.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.CastleCheck'
+    args 'ends', '6'
+    maxHeapSize = '500m'
+}
+check.dependsOn castleEndsCheck
+
+// Who goes first where the terrain is made: tiles, then settlements made ahead of time, last deltas grown ahead of time (a few seconds; see the class).
+def behindCheck = tasks.register('behindCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when what is made ahead of time holds up what somebody waits for, or does not end with its world.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.BehindCheck'
+    def folder = layout.buildDirectory.dir('behind-check').get().asFile
+    args folder.path
+    maxHeapSize = '256m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (the check puts empty files where the game would fetch the terrain models)
+}
+check.dependsOn behindCheck
+
+// The explorer keeps its tiles on disk by a key made of the seed and the settings: two worlds with other ground may not share one (half a minute; see the class).
+// Without the worlds on a planet, whose map alone takes as long again: "keys all" in place of "keys endless" has one of them.
+def worldKeysCheck = tasks.register('worldKeysCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a setting that changes the ground is missing in the key of the terrain\'s tiles.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.WorldSwitchCheck'
+    def folder = layout.buildDirectory.dir('world-keys-check').get().asFile
+    args folder.path, new File(folder, 'sums').path, 'keys', 'endless'
+    maxHeapSize = '560m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (as above)
+}
+check.dependsOn worldKeysCheck
+
+// A world that is closed holds only a few chunks in their stored form at once, and all of them get into the files (see the class).
+def closingBrakeCheck = tasks.register('closingBrakeCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the brake on the saving of a world that is closed loses a chunk or holds somebody up for good.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.ClosingBrakeCheck'
+    maxHeapSize = '500m'
+}
+check.dependsOn closingBrakeCheck
 
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)

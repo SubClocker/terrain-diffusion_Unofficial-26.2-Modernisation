@@ -458,6 +458,12 @@ public final class BiomeClassifier {
         float seaDist, exposure;
         /** Level (m) of the spring high water where it comes to the place, {@link Shore#DRY} elsewhere. */
         float highWater;
+        /** Ground a river has built (0..1), its age (0 youngest .. 1), its salt (0..1) and its wave-built sand (0..1). */
+        float delta, deltaAge, deltaSalt, deltaBeach;
+        /** Level (m) the water of a delta's arms and basins stands at (NaN unknown). */
+        float deltaWater;
+        /** Crest of an old beach on the plain of a delta: a ridge of sand that stands dry above the swales beside it. */
+        boolean ridge;
 
         void water(WaterContext w, int idx) {
             riverDist = w != null && w.riverDist() != null ? w.riverDist()[idx] : WaterContext.NEAR_MAX;
@@ -467,11 +473,25 @@ public final class BiomeClassifier {
             seaDist = w != null && w.seaDist() != null ? w.seaDist()[idx] : Float.NaN;
             exposure = w != null && w.exposure() != null ? w.exposure()[idx] : 0.5f;
             highWater = w != null && w.highWater() != null ? w.highWater()[idx] : Shore.DRY;
+            delta = w != null && w.delta() != null ? w.delta()[idx] : 0f;
+            deltaAge = delta > 0f && w.deltaAge() != null ? w.deltaAge()[idx] : 1f;
+            deltaSalt = delta > 0f && w.deltaSalt() != null ? w.deltaSalt()[idx] : 0f;
+            deltaBeach = delta > 0f && w.deltaBeach() != null ? w.deltaBeach()[idx] : 0f;
+            deltaWater = delta > 0f && w.deltaWater() != null ? w.deltaWater()[idx] : Float.NaN;
             wetKnown = false;
             river = w != null && w.riverside() != null ? w.riverside()[idx] : 0f;
             waterNear = w != null && w.waterNear() != null ? w.waterNear()[idx] : 0f;
             basin = w != null && w.basin() != null ? w.basin()[idx] : 0f;
             basinFloor = basin > 0f ? w.basinFloor()[idx] : 0f;
+            // rims stand beside their arm; high ground far from every arm is a beach ridge
+            ridge = onDelta() && !Float.isNaN(deltaWater) && elev - deltaWater + 0.15f * detail >= DELTA_RIM
+                    && riverDist > DELTA_LEVEE * (1f + 0.5f * detail);
+            if (ridge) province = basement = Province.SANDSTONE;   // sand, whatever the rock below
+        }
+
+        /** Whether the place lies on the plain a river has built, which ends in patches, and not on the beach at its edge. */
+        boolean onDelta() {
+            return delta > 0f && deltaBeach <= 0.5f && slope <= 0.15f && delta >= 0.5f + 0.35f * detail;
         }
 
         void set(float elev, float slope, float[] climate, float[] terrain, int idx, int n,
@@ -609,6 +629,12 @@ public final class BiomeClassifier {
             excess = 0f;
             if (slope > 0.2f || relief > 60f) return DRY;
             surplus = GroundWater.surplus(t, p);
+            if (ridge) {
+                // sand drains to the swales: between two of them 230 m apart 1500 mm of surplus raise the water 0.2 m
+                // (w a^2 / 2T with a = 115 m, 10 m of sand at 15 m a day)
+                wtd = Math.max(0f, elev - deltaWater - 0.2f);
+                return DRY;
+            }
             float tr = GroundWater.transmissivity(tMin, basement, till);
             float lam = GroundWater.ratio(surplus, tr, relief);
             float depth = GroundWater.depth(lam, tpiL, relief);
@@ -891,6 +917,9 @@ public final class BiomeClassifier {
             return ICE_SHEET;
         }
 
+        TDBiome delta = delta(x);
+        if (delta != null) return delta;
+
         TDBiome coast = coast(x);
         if (coast != null) return coast;
 
@@ -1088,7 +1117,7 @@ public final class BiomeClassifier {
             case ALLUVIAL_FAN -> x.t > 14f ? 0.1f : NO;                                                       // cactus bajada: warm deserts
             case BADLANDS -> 0.15f * inv(x.slope, 0.15f, 0.5f) - 0.05f;                                       // painted hills: rounded
             case KARST_STONE_FOREST -> 0.3f * inv(x.slope, 0.03f, 0.12f) - 0.1f;                              // pavement: flat
-            case SALT_FLATS -> 0.3f * r(x.tpiL, -14, -6) - 0.15f;                                             // gypsum dunes: basin margins
+            case SALT_FLATS -> x.delta > 0f ? NO : 0.3f * r(x.tpiL, -14, -6) - 0.15f;               // gypsum dunes: basin margins
             case INSELBERGS -> prov(x, Province.GRANITE) ? 0.15f : -0.05f;                                    // balancing rocks
             // transitional
             case CORAL_REEF -> 0.2f * r(x.elev, -40, -10) - 0.1f;                                             // lagoon: shallow
@@ -1107,7 +1136,7 @@ public final class BiomeClassifier {
             case PINYON_JUNIPER_WOODLAND -> 0.2f * r(x.elev, 1800, 2500) + 0.1f * r(x.dry, 0.8f, 1f) - 0.15f; // gambel oak: higher
             // potholes: kettles in the hummocky till of the ice sheets' southern plains, nowhere else
             case MIXED_GRASS_PRAIRIE -> x.till < 0.3f ? NO : 0.35f * inv(x.relief, 10, 40);
-            case SALT_MARSH -> 0.6f * inv(x.elev, 0.08f * x.highWater, 0.4f * x.highWater) - 0.4f;            // mudflats: under water at every tide
+            case SALT_MARSH -> x.highWater <= 0f && (x.delta > 0f || com.github.xandergos.terraindiffusionmc.world.WorldDeltas.all()) ? NO : 0.6f * inv(x.elev, 0.08f * x.highWater, 0.4f * x.highWater) - 0.4f;            // mudflats: under water at every tide
             case OAK_SAVANNA -> prov(x, Province.SANDSTONE, Province.GRANITE) ? 0.2f : -0.08f;                // barrens: sandy
             case ASPEN_PARKLAND -> 0.25f * r(x.dry, 1.2f, 1.7f) - 0.12f;                                      // aspen groves: moister
             case LICHEN_WOODLAND -> NO;                                                                       // muskeg: see mire()
@@ -1187,6 +1216,109 @@ public final class BiomeClassifier {
                 && !(x.basement == Province.GRANITE && x.detail > -0.1f))
             return blackSand(x.mx, x.mz) ? BLACK_SAND_BEACH : COASTAL_DUNE_FIELD;   // the wind blows black sand inland too
         return null;
+    }
+
+    /** Height (m) above its arm up to which a delta's ground stands in water for most of the year. */
+    static final float DELTA_MARSH = 0.5f;
+    /** Height (m) above its arm from which the rims (natural levees) of a delta carry forest. */
+    static final float DELTA_RIM = 0.9f;
+
+    /** Farthest (m) from its arm a natural levee reaches. */
+    static final float DELTA_LEVEE = 400f;
+
+    /**
+     * Ground a river has built, the bars, islands and plain between the arms of a delta: the river's own floods keep it
+     * wet, so its plants follow the height above the arm, the age and the salt of the ground and only then the rain.
+     * Bare mud on the youngest bars; reeds and sedges low by the water; willow, alder and swamp forest on the rims along
+     * the arms and, where it is warm, on the older ground; fen in the low basins between the arms and a raised bog in
+     * them under a cool, rainy sky alone; mangrove, nipa and salt marsh as far as the sea's salt comes. In dry country
+     * reeds and a gallery of trees line the arms and the basins lie as steppe or bare clay; north of the trees the whole
+     * plain is sedge marsh with willow scrub on the rims. The shares of forest, marsh and bare ground were set on 35 real
+     * deltas (ESA WorldCover 2021; see the wiki page Biome-Selection). Null outside deltas and on the sand the waves
+     * built at their edge, which is the coast's.
+     */
+    static TDBiome delta(Pixel x) {
+        if (!x.onDelta()) return null;
+        x.wetness();   // from the pixel's own climate, for the variants
+        boolean arm = x.riverDist < WaterContext.NEAR_MAX;
+        // (without the plain's own water level: over the arm, and far from every arm a basin)
+        float h = (!Float.isNaN(x.deltaWater) ? x.elev - x.deltaWater : arm ? x.elev - x.riverLevel : 0.3f) + 0.15f * x.detail;
+        boolean low = h < DELTA_MARSH, rim = h >= DELTA_RIM;
+        float age = x.deltaAge, salt = x.deltaSalt, patch = x.patch + 0.5f * x.detail;
+        // the crests of old beaches carry the climate's own plants of dry sand, the youngest still dune grass
+        if (x.ridge) return age < 0.15f + 0.05f * x.detail && x.t >= 6.5f ? COASTAL_DUNE_FIELD : null;
+        if (age < 0.05f && h < 0.35f) return TIDAL_MUDFLATS;
+
+        // ---- as far as the sea's salt comes ----
+        if (salt > 0.1f) {
+            // the river's water carries mangroves through dry climates too (Indus)
+            if (x.tMin > 18f + 2f * Math.max(-1f, Math.min(1f, 2f * x.patch)) && x.p > 150f) {
+                if (salt > 0.5f + 0.2f * x.detail) return MANGROVE_FOREST;
+                if (x.t > 22f && x.p > 1500f && x.pCv < 100f) return NIPA_PALM_SWAMP;
+            } else if (salt > 0.4f && x.tMax >= TREELINE_TMAX) {
+                return low || x.dry >= 0.35f ? SALT_MARSH : SALT_FLATS;
+            }
+        }
+
+        // ---- north of the trees: sedge marsh with ponds, willow scrub on the rims ----
+        if (x.tMax < TREELINE_TMAX) return rim && x.tMax > 6f ? SHRUB_TUNDRA : WET_SEDGE_TUNDRA;
+
+        // ---- dry country: what the arms do not reach stays dry ----
+        if (x.dry < 0.65f && !x.tropical() || x.dry < 0.45f) {
+            float reach = 150f + 500f * r(x.dry, 0.15f, 0.65f) + 100f * x.detail;
+            if (arm && x.riverDist < reach) {
+                if (rim) return x.riverDist < 120f ? gallery() : null;
+                if (low) return x.riverDist < 90f ? REED_BED : FRESHWATER_MARSH;
+            }
+            if (rim) return null;
+            // bare clay and salt in the desert (Colorado), more and more grass between them with the rain (Senegal, Ural)
+            if (patch + (x.dry < 0.25f ? 2.5f : 0.9f) * (0.25f - x.dry) > 0f)
+                return salt > 0.1f && on(SALT_FLATS) ? SALT_FLATS : TAKYR_CLAY_PAN;
+            return x.t < 14f ? SALINE_STEPPE : FLOODED_GRASSLAND;
+        }
+
+        // willow, alder or swamp forest closing in on the marsh in an arm that silted up
+        if (age >= WaterContext.DELTA_SILTED && (x.t >= 15f ? x.p > 1100f && !(x.tropical() && x.pCv > 60f && x.p < 1500f) : x.tMax >= ECOTONE_TMAX))
+            return x.t >= 15f ? DEEPWATER_SWAMP : ALDER_CARR;
+
+        // ---- the tropics ----
+        if (x.tropical()) {
+            // a long dry season without much rain lets grass and fire in (Okavango, Zambezi)
+            if (x.pCv > 60f && x.p < 1500f)
+                return rim ? gallery() : low || patch > 0.1f ? FRESHWATER_MARSH : FLOODED_SAVANNA;
+            if (rim || age > 0.15f && !(low && patch > 0.15f)) return DEEPWATER_SWAMP;
+            return FRESHWATER_MARSH;
+        }
+
+        // ---- frost-free or nearly: marsh on the young ground, swamp forest on the older (Atchafalaya) ----
+        if (x.t >= 15f) {
+            if (x.p > 1100f && (rim || age > 0.5f && patch > (low ? 0.05f : -0.25f))) return rim ? BOTTOMLAND_HARDWOOD_FOREST : DEEPWATER_SWAMP;
+            return rim ? gallery() : FRESHWATER_MARSH;
+        }
+
+        // ---- cool climates ----
+        boolean cold = x.t < 2f, forest = x.tMax >= ECOTONE_TMAX;
+        if (rim) {
+            if (!forest) return FOREST_TUNDRA;
+            return cold && h > 1.6f ? BOREAL_FOREST : ALDER_CARR;   // alder and willow; spruce on the highest
+        }
+        // the old plains of the north grow over with willow and spruce (Athabasca, Northern Dvina)
+        float open = (cold ? 0f : 0.45f) + (x.dry < 1.6f ? 0.3f : 0f);   // under a drier sky reeds hold it (Danube, Volga)
+        if (forest && age > 0.4f && patch > (low ? open : open - 0.3f)) return ALDER_CARR;
+        if (cold) return WET_MEADOW;   // sedges, with ponds
+        if (!low) return WET_MEADOW;
+        if (arm && x.riverDist < 90f) return REED_BED;
+        // away from the arms, on ground old enough for peat
+        if (age > 0.4f && x.riverDist > 250f) {
+            if (age > 0.7f && x.riverDist > 600f && x.peatClimate() && x.moisture() > 2f) return mire(x);
+            if (x.t < 11f && x.pCv < 60f && x.moisture() > 1.1f) return FEN;
+        }
+        return FRESHWATER_MARSH;
+    }
+
+    /** Trees along the arms of a delta in country too dry for forest; the climate's own biome where they are switched off. */
+    private static TDBiome gallery() {
+        return on(RIPARIAN_FOREST) ? RIPARIAN_FOREST : null;
     }
 
     /**
@@ -1349,7 +1481,7 @@ public final class BiomeClassifier {
      */
     static boolean blanketBog(Pixel x) {
         return x.tMax < 14.5f && x.t > PALSA_T && x.moisture() > 2.1f && x.pCv < 45f && x.slope < 0.12f && x.relief < 60f
-                && x.tStd < 6f && x.elev < 900f && x.basement != Province.LIMESTONE;
+                && x.tStd < 6f && x.elev < 900f && x.basement != Province.LIMESTONE && !x.ridge;
     }
 
     static TDBiome treeless(Pixel x) {

@@ -379,6 +379,7 @@ abstract class PlanFurniture extends PlanSquares {
         signpost();
         Apart.tree(this);
         if (KeptTree.living()) new PlanTrees(this).plant(n);
+        street.last();
         StreetLight light = new StreetLight(this, street);
         int dark = light.run();
         if (dark > 0) p.notes.add(dark + " columns of streets stay dark:" + light.where);

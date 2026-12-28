@@ -41,6 +41,7 @@ public final class ServerOptions {
 
         // ---- land & rivers ----
         add(ConfigOption.flag("worldgen.river_meanders", true, LAND, WORLD).in("rivers").mark(SEAMS));
+        add(ConfigOption.flag("worldgen.river_deltas", true, LAND, WORLD).in("rivers").mark(SEAMS));
         add(ConfigOption.flag("worldgen.river_deltas_rcm", true, LAND, WORLD).in("rivers").mark(SEAMS));
         add(ConfigOption.flag("worldgen.landscape_evolution", false, LAND, WORLD).in("valleys").mark(SEAMS));
         add(ConfigOption.number("worldgen.landscape_evolution.strength", "1.0", 0, 4, 0.1, "x", LAND, WORLD).in("valleys").mark(SEAMS));
