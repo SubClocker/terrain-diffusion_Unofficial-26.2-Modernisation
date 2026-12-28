@@ -1,62 +1,21 @@
 #!/usr/bin/env python3
-"""Synthesise the positional ambient sounds of terrain-diffusion-mc.
+"""Synthesise the surf and the water's edge of terrain-diffusion-mc.
 
-These are the sounds played at places around the player by the client's
-AmbientSoundHandler: leaves in the tree tops, grass and sand in the wind,
-streams, rivers and lakes at their banks, surf on the shore and the whistle of
-a gale round a wall. Writes mono 44.1 kHz Ogg Vorbis files to
+These are the sounds the client's AmbientSoundHandler plays on the shores around
+the player (wind and running water: generate_nature_sounds.py). Writes mono 44.1 kHz Ogg Vorbis files to
 src/main/resources/assets/terrain-diffusion-mc/sounds/ambient/. Everything is
 built from seeded random noise (no recorded audio), so every run produces the
 same sounds. Positional sounds must be mono (stereo is not placed in 3D).
 
 Requirements: Python 3.9+, numpy, and an ``ffmpeg`` binary with libvorbis on
 PATH. The filters, modulation curves, grain trains, mastering, encoding and
-checks are those of generate_wind_sounds.py (imported from it), so the loops
+checks are those of sound_tools.py, so the loops
 are exactly periodic and join without a click. From the repository root:
 
     python3 scripts/generate_ambient_sounds.py
 
 The sounds
 ----------
-leaves_broadleaf_light (10 s loop)
-    Broad leaves in a light wind: about 600 tiny ticks per second (eight
-    bands from 1.5 to 8 kHz, 1 to 3 ms decays) whose rate and size follow
-    gust fronts that sweep through the crown in 3 to 6 s waves, flicking in
-    quick 8 to 15 Hz clusters, over a faint 1 to 5 kHz wash.
-leaves_broadleaf_strong (10 s loop)
-    A crown thrashing in a strong wind: about 3500 ticks per second, larger,
-    over a broadband 250 Hz to 6 kHz whoosh with deep swells and two or three
-    surges per loop where the band opens to 8 kHz, and a few twig snaps.
-leaves_needles_light (11 s loop)
-    Conifers soughing: a smooth band of noise from 700 Hz to 5 kHz peaked
-    near 2.5 kHz, breathing slowly, very few ticks, and a hint of an aeolian
-    hum (a 120 Hz wide band gliding between 1.1 and 1.6 kHz) 24 dB down.
-leaves_needles_strong (11 s loop)
-    A brighter, broader sigh (400 Hz to 7 kHz) over a low whoosh in surges,
-    the hum 18 dB down and gliding with them.
-grass_swish (9 s loop)
-    Strokes of wind through grass: about 1.6 swishes a second, each 0.3 to
-    0.8 s, fast in and slow out, band-passed noise whose band sweeps from 2
-    to 5 kHz during the stroke, bunched by a slow wave, over faint blade ticks.
-sand_drift (8 s loop)
-    Drifting sand: 1 to 3 s streamers (the gust curve cubed, as sand flux
-    grows with the cube of the wind speed) of 3 to 12 kHz hiss and a grain
-    patter, with a faint 1 to 2 kHz sliding rasp.
-stream_babble (12 s loop)
-    A brook: bubbles after van den Doel (2005), radii 1.2 to 7 mm, each a
-    damped sine at the Minnaert frequency 3.26/r Hz with the damping of a
-    real bubble and a slight upward chirp, about 180 a second in bursts, over
-    a low 150 Hz to 1.5 kHz gurgle.
-river_rush (12 s loop)
-    A big river: broadband 60 Hz to 7 kHz noise, a little browner than pink,
-    with slow swells, a dense bubble texture and a turbulent low rumble.
-river_rapids (10 s loop)
-    Rapids: the rush, brighter, with twice the bubbles and 6 to 10 splashes a
-    second (1 to 5 kHz noise bursts, 20 to 80 ms decays).
-lake_lap (12 s loop)
-    Ripples lapping on a lake shore: a soft slap every 1.4 to 3 s (150 Hz to
-    1.5 kHz noise decaying over a quarter to almost half a second) followed by
-    a few small glugs, over a quiet trickle and a faint water bed.
 surf_wash (12 s loop)
     Foam and backwash between the breakers: fizzing hiss (800 Hz to 9 kHz and
     thousands of tiny bubbles) in slow swells, a shingle roll rising in the
@@ -128,13 +87,8 @@ surf_distant (16 s loop)
     Surf heard from afar: brown-ish noise under 600 Hz (30 dB down by
     1.2 kHz) swelling with two waves per loop, each rising over 2 to 3 s, and
     a very faint 1 to 2 kHz hiss following the swells.
-wind_whistle (12 s loop)
-    A gale whistling round a building: two or three narrow aeolian tones
-    (15 to 40 Hz wide, centres wandering through 550-900, 900-1400 and
-    1600-2100 Hz) surfacing in the gusts and gliding with them, over a faint
-    rush.
 
-The loops are mastered like the wind loops (-18 dBFS RMS, decoded peak at
+The loops are mastered (-18 dBFS RMS, decoded peak at
 most -1 dBFS, rotated to their quietest moment, joint checked against every
 other window of the loop); the one-shots start and end in digital silence and
 peak at -3 dBFS. Broadband water noise is coded at Vorbis quality 3, the rest
@@ -147,10 +101,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import generate_wind_sounds as W  # noqa: E402
+import sound_tools as W  # noqa: E402
 
-from generate_wind_sounds import (FS, bandpass, bumps, db, filt, grains, highpass, lowpass, morph,  # noqa: E402
-                                  noise, squash, sweep, tilt, unit, wander, whistle)
+from sound_tools import (  # noqa: E402
+    FS, bandpass, db, filt, grains, highpass, lowpass, morph, noise, squash, sweep, tilt, unit, wander)
 
 OUT_DIR = (Path(__file__).resolve().parent.parent
            / "src/main/resources/assets/terrain-diffusion-mc/sounds/ambient")
@@ -159,7 +113,7 @@ MAX_TOTAL_BYTES = 3 * 1024 * 1024
 
 
 # ---------------------------------------------------------------------------
-# New building blocks
+# Building blocks
 # ---------------------------------------------------------------------------
 
 def place(out, start, burst):
@@ -198,29 +152,6 @@ def bubbles(n, rng, rate, r_mm, amp_sigma=0.5, chirp=0.1, max_s=0.25):
     return out
 
 
-def strokes(n, rng, rate, length_s, lo_hz, hi_hz, cluster):
-    """Swishes: band-passed noise bursts whose band sweeps up during the stroke.
-
-    Strokes arrive at `rate` per second scaled by exp(cluster) (a slow wave);
-    each lasts length_s (range) with a fast attack and slow release, and the
-    band centre glides from lo_hz to hi_hz geometrically over it."""
-    out = np.zeros(n)
-    bands = [bandpass(fc / 1.6, fc * 1.6) for fc in np.geomspace(lo_hz, hi_hz, 6)]
-    base = noise(n, rng, highpass(600.0), lowpass(12000.0))
-    bank = np.stack([unit(filt(base, b)) for b in bands])
-    for s in arrivals(n, rng, rate * np.exp(cluster)):
-        length = int(rng.uniform(*length_s) * FS)
-        u = np.arange(length) / length
-        env = np.where(u < 0.25, np.sin(0.5 * np.pi * u / 0.25) ** 2, np.cos(0.5 * np.pi * (u - 0.25) / 0.75) ** 2)
-        pos = u * (len(bands) - 1)
-        i = np.minimum(pos.astype(int), len(bands) - 2)
-        frac = pos - i
-        idx = (s + np.arange(length)) % n
-        seg = bank[i, idx] * (1 - frac) + bank[i + 1, idx] * frac
-        place(out, int(s), seg * env * rng.lognormal(0.0, 0.35))
-    return out
-
-
 def gate_bursts(n, rng, rate, carrier, decay_s, sigma=0.5, attack_s=0.002):
     """Like W.grains but with an explicit attack and decays drawn from a range."""
     out = np.zeros(n)
@@ -232,158 +163,6 @@ def gate_bursts(n, rng, rate, carrier, decay_s, sigma=0.5, attack_s=0.002):
         idx = (s + np.arange(length)) % n
         place(out, int(s), carrier[idx] * env * rng.lognormal(0.0, sigma))
     return out
-
-
-# ---------------------------------------------------------------------------
-# Leaves
-# ---------------------------------------------------------------------------
-
-def tick_bank(n, rng, rate, lo, hi, decay_scale, sigma):
-    ticks = np.zeros(n)
-    centres = np.geomspace(lo, hi, 8)
-    for fc in centres:
-        carrier = noise(n, rng, bandpass(fc / 1.3, fc * 1.3))
-        ticks += grains(rng, rate / len(centres), carrier, decay_scale * (2000.0 / fc) ** 0.6, sigma)
-    return filt(ticks, highpass(lo * 0.7), lowpass(hi * 1.2))
-
-
-def leaves_broadleaf_light(n, rng):
-    fronts = unit(wander(n, rng, 1 / 6.0, 1 / 3.0) + 0.4 * wander(n, rng, 0.3, 1.0))
-    flutter = wander(n, rng, 8.0, 15.0)
-    rate = 600.0 * np.exp(0.7 * fronts + 0.35 * flutter)
-    ticks = tick_bank(n, rng, rate, 1500.0, 8000.0, 2.4, 0.45)
-    wash = noise(n, rng, bandpass(1000.0, 5000.0)) * np.exp(0.6 * fronts)
-    return unit(ticks) * np.exp(0.25 * fronts) + db(-15.0) * wash
-
-
-def leaves_broadleaf_strong(n, rng):
-    slow = wander(n, rng, 0.06, 0.3)
-    fronts = unit(slow + 0.6 * wander(n, rng, 0.3, 1.2))
-    rate = 3500.0 * np.exp(0.5 * fronts + 0.25 * wander(n, rng, 6.0, 20.0))
-    ticks = tick_bank(n, rng, rate, 1400.0, 8000.0, 3.0, 0.6)
-    surges = bumps(n, rng, 3, (1.5, 3.0))
-    whoosh = noise(n, rng, tilt(-0.5), highpass(250.0), lowpass(9000.0))
-    whoosh = morph(whoosh, sweep(3000.0, 8000.0), np.clip(0.3 + 0.7 * surges + 0.15 * slow, 0, 1))
-    whoosh *= db(3.0 * slow + 4.0 * surges + 1.0 * wander(n, rng, 1.0, 5.0))
-    snaps = np.zeros(n)
-    snap_carrier = noise(n, rng, bandpass(2000.0, 5000.0))
-    for k in range(3):
-        s = int(rng.uniform(0, n))
-        length = int(0.006 * FS)
-        place(snaps, s, snap_carrier[:length] * np.exp(-np.arange(length) / (0.0012 * FS)) * 3.0)
-    return unit(ticks) * np.exp(0.2 * fronts) + db(-5.0) * whoosh + snaps
-
-
-def leaves_needles_light(n, rng):
-    breath = unit(wander(n, rng, 0.08, 0.3))
-    sigh = noise(n, rng, tilt(-0.2), bandpass(700.0, 5000.0))
-    sigh = morph(sigh, [bandpass(fc / 1.8, fc * 1.8) for fc in np.geomspace(1600.0, 3200.0, 6)], squash(0.8 * breath))
-    sigh *= db(4.0 * breath + 0.8 * wander(n, rng, 1.0, 4.0))
-    ticks = tick_bank(n, rng, 80.0 * np.exp(0.5 * breath), 2500.0, 8000.0, 1.2, 0.4)
-    hum = whistle(rng, W.glide(1100.0, 1600.0, 0.7 * breath + 0.3 * wander(n, rng, 0.1, 0.5)), 120.0)
-    return sigh + db(-16.0) * unit(ticks) + db(-24.0 + 3.0 * breath) * hum
-
-
-def leaves_needles_strong(n, rng):
-    slow = unit(wander(n, rng, 0.06, 0.3))
-    surges = bumps(n, rng, 3, (2.0, 3.5))
-    sigh = noise(n, rng, tilt(-0.15), bandpass(400.0, 7000.0))
-    sigh = morph(sigh, sweep(3500.0, 9000.0), np.clip(0.3 + 0.6 * surges + 0.15 * slow, 0, 1))
-    sigh *= db(3.0 * slow + 3.0 * surges + 1.0 * wander(n, rng, 1.0, 6.0))
-    low = noise(n, rng, tilt(-0.8), bandpass(80.0, 400.0)) * db(-8.0 + 6.0 * surges + 2.0 * slow)
-    hum = whistle(rng, W.glide(1000.0, 1700.0, 0.8 * slow + 1.2 * (surges - 0.3)), 90.0)
-    ticks = tick_bank(n, rng, 400.0 * np.exp(0.5 * slow), 2500.0, 9000.0, 1.0, 0.5)
-    return sigh + low + db(-18.0 + 3.0 * surges) * hum + db(-14.0) * unit(ticks)
-
-
-# ---------------------------------------------------------------------------
-# Grass and sand
-# ---------------------------------------------------------------------------
-
-def grass_swish(n, rng):
-    cluster = 0.6 * wander(n, rng, 0.15, 0.3)
-    sw = strokes(n, rng, 1.6, (0.3, 0.8), 2000.0, 5000.0, cluster)
-    ticks = tick_bank(n, rng, 300.0 * np.exp(cluster), 3000.0, 9000.0, 0.8, 0.4)
-    bed = noise(n, rng, bandpass(1500.0, 7000.0)) * db(2.0 * cluster)
-    return unit(sw) + db(-20.0) * unit(ticks) + db(-18.0) * bed
-
-
-def sand_drift(n, rng):
-    gusts = unit(wander(n, rng, 0.33, 1.0) + 0.5 * wander(n, rng, 0.1, 0.33))
-    flux = squash(1.2 * gusts) ** 3
-    flux = flux / flux.max()
-    hiss = noise(n, rng, highpass(3000.0), lowpass(12000.0, 4)) * (0.15 + flux)
-    rate = 2500.0 * (0.2 + 1.6 * flux)
-    patter = np.zeros(n)
-    for fc in np.geomspace(4000.0, 11000.0, 6):
-        carrier = noise(n, rng, bandpass(fc / 1.25, fc * 1.25))
-        patter += grains(rng, rate / 6, carrier, 0.15 * (6000.0 / fc) ** 0.5, 0.5)
-    patter = filt(patter, highpass(2500.0))
-    rasp = noise(n, rng, bandpass(1000.0, 2000.0)) * (0.2 + flux)
-    return unit(hiss) + unit(patter) * 0.8 + db(-16.0) * unit(rasp)
-
-
-# ---------------------------------------------------------------------------
-# Water
-# ---------------------------------------------------------------------------
-
-def stream_babble(n, rng):
-    clusters = unit(wander(n, rng, 0.3, 1.2) + 0.5 * wander(n, rng, 2.0, 6.0))
-    rate = 180.0 * np.exp(0.8 * clusters) / np.mean(np.exp(0.8 * clusters))
-    b = bubbles(n, rng, rate, (1.2, 7.0))
-    gurgle = noise(n, rng, tilt(-0.5), bandpass(150.0, 1500.0)) * db(2.0 * clusters)
-    return unit(b) + db(-14.0) * gurgle
-
-
-def river_rush(n, rng):
-    slow = wander(n, rng, 0.05, 0.4)
-    rush = noise(n, rng, tilt(-0.65), highpass(60.0), lowpass(7000.0, 3)) * db(2.0 * slow)
-    rumble = noise(n, rng, tilt(-1.0), bandpass(30.0, 200.0)) * db(2.0 * slow + 2.5 * wander(n, rng, 0.3, 2.0))
-    texture = bubbles(n, rng, np.full(n, 1500.0), (1.0, 5.0), max_s=0.05)
-    return rush + db(-6.0) * rumble + db(-10.0) * unit(texture)
-
-
-def river_rapids(n, rng):
-    slow = wander(n, rng, 0.05, 0.5)
-    rush = noise(n, rng, tilt(-0.5), highpass(60.0), lowpass(8000.0, 3)) * db(2.0 * slow)
-    rumble = noise(n, rng, tilt(-1.0), bandpass(30.0, 200.0)) * db(3.0 * wander(n, rng, 0.3, 3.0))
-    texture = bubbles(n, rng, np.full(n, 3000.0), (0.8, 5.0), max_s=0.04)
-    carrier = noise(n, rng, bandpass(1000.0, 5000.0))
-    splashes = gate_bursts(n, rng, np.full(n, 8.0) * np.exp(0.4 * slow), carrier, (0.02, 0.08), 0.6)
-    return rush + db(-7.0) * rumble + db(-7.0) * unit(texture) + db(-4.0) * unit(splashes)
-
-
-def lake_lap(n, rng):
-    out = np.zeros(n)
-    carrier = noise(n, rng, tilt(-0.4), bandpass(150.0, 1500.0))
-    t0 = 0.0
-    starts = []
-    while True:
-        t0 += rng.uniform(1.4, 3.0)
-        if t0 > n / FS - 0.7:
-            break
-        starts.append(int(t0 * FS))
-    for s in starts:
-        decay = rng.uniform(0.25, 0.4)
-        length = int(6 * decay * FS)
-        t = np.arange(length) / FS
-        env = np.minimum(1.0, t / 0.005) * np.exp(-t / decay)
-        idx = (s + np.arange(length)) % n
-        a = rng.lognormal(0.0, 0.3)
-        place(out, s, carrier[idx] * env * a)
-        glugs = np.zeros(n)
-        for k in range(int(rng.integers(2, 7))):
-            g = s + int(rng.uniform(0.05, 0.3) * FS)
-            r = np.exp(rng.uniform(np.log(4.0), np.log(10.0))) / 1000.0
-            f0 = 3.26 / r
-            d = 0.13 * f0 + 0.0072 * f0 ** 1.5
-            ln = int(min(0.25, 6.0 / d) * FS)
-            tt = np.arange(ln) / FS
-            place(glugs, g, 0.5 * a * np.sin(2 * np.pi * f0 * (tt + 0.05 * d * tt * tt)) * np.exp(-d * tt))
-        out += glugs * 0.6
-    trickle = bubbles(n, rng, np.full(n, 20.0), (1.5, 5.0))
-    bed = noise(n, rng, tilt(-0.5), bandpass(200.0, 2000.0))  # the water never quite falls silent
-    return unit(out) + db(-22.0) * unit(trickle) + db(-30.0) * bed
 
 
 # ---------------------------------------------------------------------------
@@ -641,33 +420,8 @@ def surf_distant(n, rng):
     return body + db(-30.0) * hiss
 
 
-def wind_whistle(n, rng):
-    gust = unit(wander(n, rng, 0.08, 0.5) + 0.4 * wander(n, rng, 0.5, 2.0))
-    out = np.zeros(n)
-    for lo, hi, bw, level in ((550.0, 900.0, 20.0, -2.0), (900.0, 1400.0, 30.0, -5.0), (1600.0, 2100.0, 40.0, -10.0)):
-        centre = glide(lo, hi, 0.7 * gust + 0.3 * wander(n, rng, 0.05, 0.4)) * 2.0 ** (0.11 * np.tanh(gust))
-        surf = np.clip(gust + 0.6 * wander(n, rng, 0.1, 0.5) - 0.2, 0.0, None)
-        out += whistle(rng, centre, bw) * db(level) * np.minimum(1.0, surf) ** 1.5
-    rush = noise(n, rng, tilt(-0.5), highpass(150.0), lowpass(5000.0)) * db(2.0 * gust)
-    return out + db(-20.0) * W.rms(out) * rush
-
-
-def glide(lo, hi, s):
-    return W.glide(lo, hi, s)
-
-
 # name, seconds, seed, recipe, limiter window ms (None: one-shot), vorbis quality
 SOUNDS = (
-    ("leaves_broadleaf_light", 10.0, 7201, leaves_broadleaf_light, 3.0, "4"),
-    ("leaves_broadleaf_strong", 10.0, 7202, leaves_broadleaf_strong, 3.0, "4"),
-    ("leaves_needles_light", 11.0, 7203, leaves_needles_light, 3.0, "4"),
-    ("leaves_needles_strong", 11.0, 7204, leaves_needles_strong, 5.0, "4"),
-    ("grass_swish", 9.0, 7205, grass_swish, 3.0, "4"),
-    ("sand_drift", 8.0, 7206, sand_drift, 3.0, "3"),
-    ("stream_babble", 12.0, 7207, stream_babble, 3.0, "3"),
-    ("river_rush", 12.0, 7208, river_rush, 10.0, "3"),
-    ("river_rapids", 10.0, 7209, river_rapids, 5.0, "3"),
-    ("lake_lap", 12.0, 7210, lake_lap, 5.0, "3"),
     ("surf_wash", 12.0, 7211, surf_wash, 5.0, "3"),
     ("surf_slap_1", 2.5, 7221, surf_slap, None, "3"),
     ("surf_slap_2", 2.5, 7222, surf_slap, None, "3"),
@@ -698,7 +452,6 @@ SOUNDS = (
     *((f"shore_pebbles_{k}", 1.3, 7269 + k, shore_pebbles, None, "3") for k in range(1, 5)),
     *((f"shore_gurgle_{k}", 1.3, 7279 + k, shore_gurgle, None, "4") for k in range(1, 4)),
     ("surf_distant", 16.0, 7212, surf_distant, 10.0, "3"),
-    ("wind_whistle", 12.0, 7213, wind_whistle, 10.0, "4"),
 )
 
 

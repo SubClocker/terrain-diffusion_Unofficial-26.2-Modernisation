@@ -905,53 +905,56 @@ Nothing dries in a frost, and puddles are not shown while frozen (they fade out 
 
 ## Wind sounds
 
-The mod plays the wind where you stand, from eight sounds that are synthesized (no recordings; made by `scripts/generate_wind_sounds.py`). They play in the **Weather** sound category, only in the overworld while regional weather runs.
+What you hear of the wind depends on what stands in it. The mod plays the wind at your ear, the wind over the open land, and every crown, meadow and dune around you (next section). Nothing is recorded: about 120 short files are computed by `scripts/generate_nature_sounds.py`. They play in the overworld while regional weather runs, in the **Weather** sound category.
 
-| Sound | Starts at about | Notes |
+| Sound | From about | What it follows |
 |---|---|---|
-| Breeze | 2 m/s | The wind itself, layer centred on 3.5 m/s |
-| Moderate wind | | Centred on 7 m/s |
-| Strong wind | | Centred on 13 m/s |
-| Gale | | Centred on 22 m/s (subtitle "Gale howls") |
-| Gust swell | | Played once at the onset of each gust (subtitle "Wind gusts") |
-| Rustling leaves | 1.5 m/s | Where leaves are around |
-| Whistling grass | 3 m/s | Where grass, ferns, dry grass or bushes are around |
-| Blowing sand or snow | 6 m/s | Where sand is around, or snow when the air is below -2 °C; not when wet (subtitle "Sand blows") |
+| Wind in your ears | 2 m/s | The gust where you stand and how open the place is; twice the wind is 17 dB more, and its pitch rises with the wind |
+| Wind over the land | 2 m/s | The same gust; heard from where the wind blows, indoors through the largest opening |
+| Whistling at walls | 8 m/s | A wall or corner 2 to 6 blocks upwind of you, with some shelter around (subtitle "Wind whistles") |
+| Humming bars and ropes | 4 m/s | Chains, iron bars, lightning rods, fences and tripwires within 7 blocks |
 
-How it works:
-
-- **Silent below 2 m/s** (calm and light air). Loudness grows with the logarithm of the speed and is full at 28 m/s. The four wind layers crossfade smoothly by speed.
-- **Gust swells** play when the wind rises more than 18 % above its mean, at most once every 2.5 seconds and three at a time.
-- **Shelter**: 17 rays from your eye (8 level, 8 rising at 45°, 1 straight up) look up to 12 blocks for walls and roofs; leaves let 85 % through per block. In a building or a slot canyon the bright layers give way to a low roar, everything is quieter and lower pitched. Deep in rock (from about 4 to 24 blocks of rock overhead, far from any opening) nothing is heard. Under water the wind is silent.
-- **Exposure** (0.8 to 1.45): louder on high ground (up to 30 % more between 300 m and 2500 m above sea level) and on open land: mountain peaks +15 %, mountains and ice +10 %, beaches, oceans, deserts, badlands and snowy plains +8 %, plateaus and hills +5 %; quieter in jungles and swamps (-12 %) and forests (-8 %). The land type comes from the biome's `c:` tags.
-- **What grows around** is sampled from 16 random columns within 14 blocks every tick and averaged over about two seconds.
+- **Silent in calm air.** Nothing plays below about 1 m/s.
+- **Gusts**: loudness and pitch are set every tick from the gust at the very place of each sound. It is the gust that sways the grass and slants the rain, reaching each place as much earlier or later as the wind needs for the way, so it is heard coming through a wood from the windward side. The setting *Follow gusts* turns that off; then only the mean wind counts.
+- **Shelter**: 17 rays from your eye (8 level, 8 rising at 45°, 1 straight up) look up to 12 blocks for walls and roofs; leaves let 85 % through per block. In a building the wind gives way, and deep in rock (from about 4 to 24 blocks of rock overhead, far from any opening) nothing is heard. Under water the wind is silent.
+- **Exposure** (0.8 to 1.45): the wind over the land is louder on high ground (up to 30 % more between 300 m and 2500 m above sea level) and on open land: mountain peaks +15 %, mountains and ice +10 %, beaches, oceans, deserts, badlands and snowy plains +8 %, plateaus and hills +5 %; quieter in jungles and swamps (-12 %) and forests (-8 %). The land type comes from the biome's `c:` tags.
 
 Volume follows the **Weather** slider in Music & Sounds plus the mod's own sliders (see [[HUD Settings and Maps]]). Nothing plays when the Weather or Master volume is at 0.
 
 ## Sounds around you (positional)
 
-Besides the wind where you stand, the mod places sounds in the world where they come from: in the tree crowns, on grass, sand and shores and at river banks. They are synthesized too (55 files, about 2.6 MB, made by `scripts/generate_ambient_sounds.py`), driven by the weather at their place, and play only in the overworld while regional weather runs. Leaves, grass, sand and the wind play in the **Weather** category; rivers, lakes and surf in **Ambient/Environment**.
+Besides the wind where you stand, the mod places sounds in the world where they come from. Leaves, grass, sand and the wind play in the **Weather** category; running water and surf in **Ambient/Environment**.
 
 | Sound | When | Notes |
 |---|---|---|
-| Leaves | from 1 to 3 m/s | In the actual canopy around (clusters of leaf blocks); broadleaf or needles (`#terrain-diffusion-mc:needle_leaves`, spruce by default) and a light or strong loop by the mean wind; louder in gusts; duller when wet |
-| Grass & crops | from 2.5 m/s | Grass, ferns, bushes, dry grass, crops, sugar cane, bamboo, flowers; quieter in heavy rain |
-| Drifting sand | from 6 m/s | Exposed sand, dust (the wind-hazard sand and dust tags), and dry snow below -2 °C; grows with the cube of the wind; none on wet ground |
-| Streams and rivers | always | Babble, rush or rapids by width, current and broken water (drops, flowing water); louder after rain (subtitles "River rushes", "Rapids roar") |
-| Lakes | always | Soft lapping on lake shores, a little more with the lake's waves; close to the edge the single laps and bubbles (see [[Waves and Surf]]) |
+| Broad leaves | from 1 m/s | Single leaves that touch; above about 6 m/s the whole crown; now and then a leaf that flutters |
+| Birch, aspen, larch | from 0.5 m/s | They tremble earlier than all others (trees with birch leaves) |
+| Needles | from 1 m/s | A steady sough without single touches; its note rises with the wind (`#terrain-diffusion-mc:needle_leaves`) |
+| Palms, bamboo | from 1.3 m/s | Fronds that clack; canes that knock and creak (subtitles "Bamboo knocks", "Wood creaks") |
+| Bare crowns | from 1.5 m/s | Only the twigs: living wood with no leaf over it |
+| Dry leaves on the ground | from 3 m/s | They run over dry ground: leaf litter at any time, under broad-leaved trees in autumn |
+| Drops after rain | after rain | Shaken from the crowns for a minute or two |
+| Grass, reeds, crops | from 1.6 m/s | Short grass is hardly heard; tall grass softly, dry grass and crops more, reeds rattle. In dry and savanna biomes all grass is dry |
+| Sand and snow | from 6.5 and 6 m/s | Streamers that pass, and grains against you on sand; wet sand needs more wind; snow only below -2 °C, softer (subtitle "Sand blows") |
+| Running water | always | By speed and depth of the river at that very place: brook, riffle, rapid. A slow deep river is silent (subtitles "River rushes", "Rapids roar") |
+| Boulders | from 0.7 m/s | White water at each stone, trunk or pier that stands in the river |
+| Falls | always | At their foot, by height and flow: a patter for a thin one, a roar, and from about 5 blocks of height a deep part that gets lower with the height (subtitle "Waterfall roars") |
+| Ripples at the bank | wind or current | The laps, drips and gurgles of [[Waves and Surf]] also at rivers up to 1.3 m/s, by the wind's waves or the current's ripples. Where a river flows they are 5 dB louder than at a lake or the sea, so that they are not lost under the trees: a choice of the mod, not from a source |
 | Surf | always | The wash between breakers and breakers one wave period apart, bigger in sets of three; small slaps, breaks or crashes by the wave height. Waves come from the weather's sea state (wind sea over the fetch); breaking power grows as height squared times period (subtitles "Waves break", "Surf crashes") |
 | Distant surf | big surf | Heard from the nearest shore up to 96-160 blocks away, further for bigger surf, when no near shore is heard |
-| Wind direction | from 2 m/s | Part of the wind (25-90 %) is heard from where it blows, more in the open and on ridges, at the same total loudness (equal-power split); indoors it comes through the largest opening (a door, a window) |
-| Gale whistle | from 15 m/s | Round a wall or corner 2-6 blocks upwind of you (setting) |
 
 How it works:
 
-- **Scanning**: chunks within 4 of you are summarised in four 8x8-block cells each (leaf mass, grass, loose sand, sea and lake shore, river banks, width, current and rapids, ground height). One chunk is read per tick (four after joining or a teleport) within 0.25 ms, and re-read after 30 s. River current comes from the terrain's own flow data in single player, and from the blocks (surface drop, flowing water) on a server.
-- **Selection**: every half second nearby cells of a kind are grouped into clusters; each gets a volume from the weather at its place, and the most audible play, at most 10 at once by default (4-16) with caps per kind (leaves 3, grass 2, sand 1, rivers 2, lakes 1, surf 2, distant surf 1, wind 1, whistle 1). A playing sound keeps its place unless a newcomer is 1.25 times as audible and it has played 2 s; sounds fade in and out over about a second, so they crossfade as you move.
+- **No loops.** Leaves, grass, sand, wind and water are pieces of 4.5 s that are laid end over end: drawn at random, never one of the last two, each at a slightly different pitch. The pieces hold no swell of their own. Single things (a flutter, a knock, a drop, a streamer) come on top by chance, more often in more wind.
+- **What the sounds are made of.** Needles, twigs, bars and ropes shed eddies at 0.2 × wind speed / thickness, which gives their note ([measured again by Prinja, Jordan and Margnat](https://arxiv.org/abs/2404.11434)). Water sounds through its bubbles: one of radius r rings at 3.26 / r Hz, Minnaert's law ([checked on falling drops by Yang and others](https://arxiv.org/abs/2512.09336)); small ones are many and large ones few, in the proportions found under breaking waves ([Mostert, Popinet and Deike](https://arxiv.org/abs/2103.05851)). Blowing sand grows with the square of the wind less the square of the wind at which it starts, and runs in streamers ([review by Kok and others](https://arxiv.org/abs/1201.4353)). Leaves, grass, reeds and bamboo are many small knocks, whose number, length and pitch are a choice of the mod.
+- **Loudness.** Each sound has a level at your ear in dB(A), from the wind or the water and the distance. Between a stirred twig and a storm lie some 70 dB, more than a game can hold, so 10 dB are played as 5. The measure is the mod's own breaking waves. All these levels are a choice of the mod, not measurements.
+- **Scanning**: chunks within 4 of you are summarised in four 8x8-block cells each (crowns by kind, grass by kind, litter, sand and snow, sea shore, river, boulders, falls). One chunk is read per tick (four after joining or a teleport) within 0.25 ms, and re-read after 30 s.
+- **Selection**: every half second nearby cells of a kind are joined into places, heard from their near side; the loudest play, by default up to five places at once beside the wind (*Most at once*: 4-16 sounds, 10 by default; for moments up to 14, while one piece fades into the next, seldom 15 or 16). The water's edge and the surf go first: at a brook three places are left for the rest, by a lake two, beside breaking waves one. The laps at a river's bank and all single sounds wait while as many play as you allow; the breaking waves and the laps of the sea and of lakes do not, so in front of the surf 20 to 30 sounds play, most of them the waves' own. A place that is heard keeps its turn unless another is 4 dB louder.
 - **Occlusion**: a ray from your ear to each sound every half second counts the blocks between (solid 1, other obstacles 0.5, leaves 0.12, water 0.3), which lowers the volume and slightly the pitch. Indoors, sounds out under the sky take the lesser of that and your shelter, not both. Under water everything is faint.
-- **No doubling**: while these play, the wind handler's all-around leaves, grass and sand drop to 35 % as a soft bed, and its wind layers give the directional wind its share. With the **AmbientSounds** mod installed, the setting *With AmbientSounds* (auto: reduced) lowers the overlapping forest, water and surf sounds.
+- With the **AmbientSounds** mod installed, the setting *With AmbientSounds* (auto: reduced) lowers the overlapping forest, water and surf sounds.
+- With *Sounds around you* off, wind, leaves, grass and sand still play, all around you and from no direction; water does not.
 
-Settings are on the Sounds page (see [[HUD Settings and Maps]]). `/td-ambient status` lists what plays (kind, distance, volume, occlusion) and the scanner's cost, `/td-ambient cells` the best clusters near you, `/td-ambient probe` the wind, waves and shelter where you stand.
+Settings are on the Sounds page (see [[HUD Settings and Maps]]). `/td-ambient status` lists what plays (kind, files, distance, wind, level, occlusion) and the cost per tick, `/td-ambient cells` the places near you, `/td-ambient probe` the wind, waves and shelter where you stand.
 
 ## Calendar and time of day
 

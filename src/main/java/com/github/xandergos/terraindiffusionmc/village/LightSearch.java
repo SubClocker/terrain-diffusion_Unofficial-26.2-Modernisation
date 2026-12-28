@@ -32,7 +32,7 @@ final class LightSearch {
         z = l.elev();
         wet = new byte[n * n];
         for (int k = 0; k < wet.length; k++) wet[k] = (byte) (l.water() != null && l.water()[k] != 0 ? 2 : z[k] <= 0f ? 1 : 0);
-        slope = SiteSearch.slope(z, wet, n, 0);
+        slope = SiteSearch.slope(l, wet, n, 0);
         sea = SiteSearch.distance(wet, n, 1);
         for (int a = 0; a < RAYS; a++) {
             sin[a] = Math.sin(2 * Math.PI * a / RAYS);

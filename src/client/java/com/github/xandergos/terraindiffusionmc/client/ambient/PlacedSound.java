@@ -35,6 +35,9 @@ public abstract class PlacedSound extends AbstractTickableSoundInstance {
     volatile long asked = -1;
     /** Whether walls hid all of it then, and whether that has changed since. */
     boolean hidden, due;
+    /** What that was found with: the count of changed blocks, the ear's place, its own. */
+    int looked;
+    Vec3 eye = Vec3.ZERO, place = Vec3.ZERO;
     /** What that mod's filter leaves of it, loudness and high sounds (dB): as it is now, and as it is to be; for the sound thread. */
     float[] now, wanted;
     volatile boolean shifting;
