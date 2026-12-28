@@ -545,13 +545,24 @@ public final class Geology {
         float resistance(int y) {
             double mid = (y - sea + 0.5) * res;
             if (!folded || seq.oceanic || inPipe || y < deepTop + 8 || mid < Math.max(plutonTop, basementTop)) return Float.NaN;
+            return RockFaces.resistance(seq.formations[formation(mid, null)]);
+        }
+
+        /**
+         * Number of the cover's formation at elevation {@code mid} (m); {@code place}, if given, takes the cycle, the metres
+         * below the formation's top and its thickness.
+         */
+        int formation(double mid, double[] place) {
             double depth = (massive ? lobe : 0) + datum - mid;
-            double u = depth - Math.floor(depth / seq.period) * seq.period;
-            for (Formation f : seq.formations) {
-                if (u < f.thick) return RockFaces.resistance(f);
-                u -= f.thick;
+            double cycle = Math.floor(depth / seq.period), u = depth - cycle * seq.period;
+            int i = 0;
+            while (i < seq.formations.length - 1 && !(u < seq.formations[i].thick)) u -= seq.formations[i++].thick;
+            if (place != null) {
+                place[0] = cycle;
+                place[1] = u;
+                place[2] = seq.formations[i].thick;
             }
-            return RockFaces.resistance(seq.formations[seq.formations.length - 1]);
+            return i;
         }
 
         private BlockState cover(int y, double L) {
