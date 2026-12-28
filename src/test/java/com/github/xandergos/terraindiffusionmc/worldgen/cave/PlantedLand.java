@@ -1,0 +1,87 @@
+package com.github.xandergos.terraindiffusionmc.worldgen.cave;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A made-up land over made-up rock, to try the caves on: a river in a valley between hills, limestone beds with shale between
+ * them, tilted and cut by faults. {@code far} moves all of it by so many blocks, with nothing else changed.
+ */
+final class PlantedLand implements CaveGround, CaveRock {
+    enum Look { KARST, BEDS, NO_RIVER }
+
+    final int size;
+    final double mpb, far;
+    final Look look;
+
+    PlantedLand(int size, double mpb, double far, Look look) {
+        this.size = size;
+        this.mpb = mpb;
+        this.far = far;
+        this.look = look;
+    }
+
+    @Override public int size() { return size; }
+    @Override public double metresPerBlock() { return mpb; }
+    @Override public double originX() { return far * mpb; }
+    @Override public double originZ() { return -far * mpb; }
+
+    private double river(double z) {
+        return size * 0.27 + 0.05 * size * Math.sin(z / 170) + 30 * Math.sin(z / 61);
+    }
+
+    private double level(double z) {
+        return 14 + Math.floor(z / 256);
+    }
+
+    @Override
+    public double top(double x, double z) {
+        double d = Math.max(0, Math.abs(x - river(z)) - 8);
+        double hills = 150 * (1 - Math.exp(-d / 260)) + 16 * Math.sin(x / 83 + 1) * Math.cos(z / 97) * Math.min(1, d / 120) + 7 * Math.sin(x / 29) * Math.sin(z / 37) * Math.min(1, d / 60);
+        return Math.floor(level(z) + 1 + hills);
+    }
+
+    @Override
+    public List<double[]> water() {
+        List<double[]> out = new ArrayList<>();
+        if (look == Look.NO_RIVER) {
+            for (double z = 4; z < Math.min(size, 900); z += 8) out.add(new double[]{river(z), z, level(z)});
+        } else for (double z = 4; z < size; z += 8) out.add(new double[]{river(z), z, level(z)});
+        return out;
+    }
+
+    private static final double DIP = 0.035;
+
+    /** Metres of rock moved along the planted faults left of a place. */
+    private double thrown(double x, double z) {
+        double s = 0;
+        for (int k = 0; k < 3; k++) if (across(k, x, z) > 0) s += k == 1 ? -70 : 55;
+        return s;
+    }
+
+    private double across(int k, double x, double z) {
+        double a = 0.5 + 0.9 * k, w = size * mpb;
+        return (x - w * (0.3 + 0.22 * k)) * Math.cos(a) + (z - w * 0.5) * Math.sin(a);
+    }
+
+    @Override
+    public void at(double x, double y, double z, Point out) {
+        x -= originX();
+        z -= originZ();
+        double h = y - DIP * x + 0.012 * z - thrown(x, z);
+        double cycle = look == Look.KARST ? 640 : 170, stone = look == Look.KARST ? 560 : 80;
+        double n = Math.floor((h + 60) / cycle), in = h + 60 - n * cycle;
+        boolean lime = in < stone;
+        out.layer = (int) (2 * n + (lime ? 0 : 1));
+        out.above = (float) (lime ? in : in - stone);
+        out.dissolves = lime ? 1 : 0;
+        double f = Double.POSITIVE_INFINITY;
+        for (int k = 0; k < 3; k++) f = Math.min(f, Math.abs(across(k, x, z)));
+        out.faultDistance = (float) f;
+    }
+
+    @Override
+    public double[] joints(double x, double z) {
+        return new double[]{Math.cos(0.4), Math.sin(0.4), 3, Math.cos(1.95), Math.sin(1.95), 5};
+    }
+}
