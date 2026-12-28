@@ -348,7 +348,7 @@ public final class CliffRelief {
         float contrast = 0.6f + 0.4f * CONTRAST.GetNoise(x * res / 1100f, z * res / 1100f);
         c.amp = ampBlocks * contrast * w;
         c.rowAmp = WorldShapes.measured() ? MEASURED_ROWS * c.amp : c.amp;
-        BiomeClassifier.Province prov = RockCountry.under(x * (double) res, (surface - HeightConverter.seaLevel()) * (double) res, z * (double) res);
+        BiomeClassifier.Province prov = RockCountry.at(x * (double) res, (surface - HeightConverter.seaLevel()) * (double) res, z * (double) res);
         if (prov == BiomeClassifier.Province.GRANITE && WorldShapes.fitted()) c.rowAmp *= 1f - smoothstep(UPRIGHT, UPRIGHT_FULL, g);
         footAndAlcoves(c, prov, res, w);
         float extra = c.notchDepth;
