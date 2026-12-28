@@ -632,7 +632,9 @@ public final class SnowBlocks {
                 else if (grown >= 0 && deep <= Math.round(lies / SnowField.LAYER_M)) grown = fell;
             }
             int cell = SnowChunk.cell(x & 15, y, z & 15);
-            if (own ? want == cur && (grown < 0 || cur <= shape.sure(x & 15, z & 15)) : grown == 0 || want == old && (grown < 0 || cur >= want)) {
+            // (a winter that thaws at once, while nobody was there: a plant may wait under snow that has gone long ago)
+            boolean waits = cur == 0 && want == 0 && snow.under.containsKey(cell);
+            if (!waits && (own ? want == cur && (grown < 0 || cur <= shape.sure(x & 15, z & 15)) : grown == 0 || want == old && (grown < 0 || cur >= want))) {
                 if (cur == want) snow.leave(x & 15, z & 15, y, cur);
                 return;
             }
