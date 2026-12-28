@@ -691,7 +691,7 @@
           <label title="Names of frontiers, waypoints and the ruler, and the geographic names ticked below"><input type="checkbox" id="ex-names" checked> Names and symbols</label>
           <div class="ex-geo" id="ex-geo">
             <label title="Summits by prominence, with their heights (the highest of each continent with a gold dot)"><input type="checkbox" data-geo="peaks" checked><i>▲</i>Peaks</label>
-            <label title="Arc and rift volcanoes, atolls"><input type="checkbox" data-geo="volcanoes" checked><i>⏶</i>Volcanoes</label>
+            <label title="Arc and rift volcanoes"><input type="checkbox" data-geo="volcanoes" checked><i>⏶</i>Volcanoes</label>
             <label title="Mountain ranges, in spaced capitals along their axis"><input type="checkbox" data-geo="ranges" checked><i>⋀</i>Ranges</label>
             <label title="Oceans and seas, in blue italic"><input type="checkbox" data-geo="oceans" checked><i>≈</i>Oceans, seas</label>
             <label title="Gulfs and bays"><input type="checkbox" data-geo="gulfs" checked><i>⌒</i>Gulfs, bays</label>
@@ -4923,7 +4923,7 @@ function prepFeatures(d) {
   const P = state.planet, per = P.period / state.scale;
   const nat = (lat, lon) => [lon / 360 * P.period / state.scale, -lat / 90 * P.pole / state.scale];   // native j, i
   d.byId = {};
-  for (const k of ['landmasses', 'summits', 'basins', 'watersheds', 'rivers', 'volcanoes', 'ranges', 'lakes', 'gulfs']) for (const o of d[k] || []) { o.kind = o.kind || k; o.group = k; d.byId[o.id] = o; }
+  for (const k of ['landmasses', 'summits', 'basins', 'watersheds', 'rivers', 'volcanoes', 'atolls', 'ranges', 'lakes', 'gulfs']) for (const o of d[k] || []) { o.kind = o.kind || k; o.group = k; d.byId[o.id] = o; }
   d.streamGeo = (d.streams || []).map((a, n) => {
     const order = a[0], geo = [], nj = [], ni = [];
     let j0 = 0, i0 = Infinity, j1 = -Infinity, i1 = -Infinity;
@@ -5227,6 +5227,12 @@ function drawFeatures(g, layer) {
           addLabel({ o: l, text: fmtElev(l.peak.elev), x: X, y: Y, size: 10, prio: 560 + Math.log10(l.area_km2), symR: 4,
             sym: gg => triangle(gg, X, Y, 4.5, LBL.peakMark), ...LBL.peak });
       });
+      for (const a of d.atolls || []) for (const [X, Y] of fScreens(a.at.lat, a.at.lon)) {
+        // a mark while the ring itself is smaller than that, then only the name
+        const own = 2 * a.ring_km / km > 40, r = 3.6, sym = own ? null : gg => { gg.beginPath(); gg.arc(X, Y, r, 0, TAU); gg.lineWidth = 3.6; gg.strokeStyle = 'rgba(255,255,255,0.95)'; gg.stroke(); gg.lineWidth = 2; gg.strokeStyle = '#12998a'; gg.stroke(); };
+        if (km > 12 * (0.3 + feat.density)) { if (sym) sym(g); continue; }
+        addLabel({ o: a, text: a.name, x: X, y: Y, size: 9.5, prio: 420, ...(sym ? { symR: r + 1, sym, symAlways: true } : { anchor: 'c' }), ...LBL.island });
+      }
       break;
     }
     case 'summits': {
@@ -5291,8 +5297,7 @@ function drawFeatures(g, layer) {
     case 'hazards': {
       if (!names) break;
       for (const v of d.volcanoes || []) for (const [X, Y] of fScreens(v.at.lat, v.at.lon)) {
-        const sym = v.kind === 'atoll' ? gg => { gg.beginPath(); gg.arc(X, Y, 3.6, 0, TAU); gg.lineWidth = 3.4; gg.strokeStyle = '#fff'; gg.stroke(); gg.lineWidth = 2; gg.strokeStyle = '#12998a'; gg.stroke(); }
-          : gg => triangle(gg, X, Y, 4.5, v.kind === 'arc' ? '#c0392b' : '#e67e22');
+        const sym = gg => triangle(gg, X, Y, 4.5, v.kind === 'arc' ? '#c0392b' : '#e67e22');
         if (km > 12 * (0.3 + feat.density)) { sym(g); continue; }
         addLabel({ o: v, text: v.name, x: X, y: Y, size: 9.5, prio: 200, symR: 4.5, sym, symAlways: true, ...LBL.volcano });
       }
@@ -5319,7 +5324,7 @@ function featureClick(X, Y) {
   if (!feat.data) return false;
   for (const id of ['landmasses', 'summits', 'ocean_basins', 'watersheds', 'hazards']) {
     if (!featureLayerOn(id)) continue;
-    const list = id === 'landmasses' ? feat.data.landmasses.map(l => [l, l.peak]) : id === 'summits' ? feat.data.summits.map(s => [s, s.at])
+    const list = id === 'landmasses' ? feat.data.landmasses.map(l => [l, l.peak]).concat((feat.data.atolls || []).map(a => [a, a.at])) : id === 'summits' ? feat.data.summits.map(s => [s, s.at])
       : id === 'ocean_basins' ? feat.data.basins.map(b => [b, b.deepest]) : id === 'watersheds' ? feat.data.watersheds.map(w => [w, w.outlet]) : (feat.data.volcanoes || []).map(v => [v, v.at]);
     for (const [o, p] of list) for (const [Xs, Ys] of fScreens(p.lat, p.lon, 0)) if (Math.hypot(X - Xs, Y - Ys) < 8) { openFeatCard(o, !!feat.naming); return true; }
   }
@@ -5356,8 +5361,8 @@ function openRiverCard(o) {
   $('fc-go').onclick = () => rivCentre({ x: mid[0], z: mid[1], w: mid[2] }, true);
 }
 function featKindName(o) {
-  return { landmasses: o.kind === 'continent' ? 'Continent' : 'Island', summits: 'Summit', basins: 'Ocean basin', watersheds: o.endorheic ? 'Endorheic basin' : 'Watershed', rivers: 'River', volcanoes: o.kind === 'atoll' ? 'Atoll' : o.kind === 'arc' ? 'Arc volcano' : 'Rift volcano',
-    ranges: 'Mountain range', lakes: o.closed ? 'Closed lake' : 'Lake', gulfs: o.kind === 'sea' ? 'Sea' : o.kind === 'gulf' ? 'Gulf' : 'Bay' }[o.group] || 'Feature';
+  return { landmasses: o.kind === 'continent' ? 'Continent' : 'Island', summits: 'Summit', basins: 'Ocean basin', watersheds: o.endorheic ? 'Endorheic basin' : 'Watershed', rivers: 'River', volcanoes: o.kind === 'arc' ? 'Arc volcano' : 'Rift volcano',
+    atolls: 'Atoll', ranges: 'Mountain range', lakes: o.closed ? 'Closed lake' : 'Lake', gulfs: o.kind === 'sea' ? 'Sea' : o.kind === 'gulf' ? 'Gulf' : 'Bay' }[o.group] || 'Feature';
 }
 function placeText(p) { return `${fmtLatLon(p.lon, p.lat)} · x ${p.x} z ${p.z}`; }
 function featCardRefresh() {
@@ -5417,8 +5422,10 @@ function featCardRefresh() {
       h += kv('Area', fmtKm2(o.area_km2)) + kv('Mouth', `${o.mouth_km.toLocaleString('en-US')} km`) + kv('Enclosed', `${Math.round(o.enclosure * 100)} % of the horizon`) +
         `<div class="hint">Water mostly ringed by land that passes the semicircle test for a bay. ${placeText(o.at)}</div>`;
       break;
+    case 'atolls':
+      h += kv('Ring', `about ${(2 * o.ring_km).toFixed(1)} km across`) + `<div class="hint">A ring of coral with sandy islets, on the rim of a volcano that has sunk ${o.sunk_m.toLocaleString('en-US')} m since the reef began. ${placeText(o.at)}</div>`;
+      break;
     case 'volcanoes':
-      if (o.kind === 'atoll') { h += kv('Ring', `about ${(2 * o.ring_km).toFixed(1)} km across`) + `<div class="hint">A ring of coral round the rim of a volcano that has sunk ${o.sunk_m.toLocaleString('en-US')} m since the reef began. ${placeText(o.at)}</div>`; break; }
       h += kv('Height', fmtElev(o.at.elev)) + `<div class="hint">${o.kind === 'arc' ? 'Above a subduction zone, on the overriding plate.' : 'On a spreading ridge that reaches above the sea.'} ${placeText(o.at)}</div>`;
       break;
   }
@@ -7039,7 +7046,7 @@ async function vilNamed(text) {
     const hit = all.find(o => o.name.toLowerCase() === q) || all.find(o => o.name.toLowerCase().startsWith(q)) || all.find(o => o.name.toLowerCase().includes(q));
     if (!hit) { village(); return; }
     const at = hit.peak || hit.at || hit.deepest || hit.outlet || hit.mouth;
-    const lid = { landmasses: 'landmasses', summits: 'summits', basins: 'ocean_basins', watersheds: 'watersheds', rivers: 'streams', volcanoes: 'hazards' }[hit.group];
+    const lid = { landmasses: 'landmasses', atolls: 'landmasses', summits: 'summits', basins: 'ocean_basins', watersheds: 'watersheds', rivers: 'streams', volcanoes: 'hazards' }[hit.group];
     if (LAYER[lid] && !LAYER[lid].on) layerOn(LAYER[lid]);
     if (state.view === 'map') setView(at.x / state.scale, at.z / state.scale, Math.max(state.z, 1 / 64));
     else { world.lon0 = at.lon; world.lat0 = clamp(at.lat, -80, 80); clampWorld(); worldTouched(); }

@@ -32,8 +32,7 @@ import java.util.Map;
  *   <li><b>Continentality</b>: great-circle-ish distance to the world ocean (Dijkstra over the grid).</li>
  *   <li><b>Volcanoes and hazards</b> (with {@code worldgen.planet_tectonics}): arc volcanoes 120-260 km inside the
  *       overriding plate of convergent boundaries, rift volcanoes on subaerial spreading ridges; a seismic hazard index
- *       falling off with distance from the nearest boundary, scaled by its rate (a heuristic, not a hazard model). Atolls are
- *       listed with them, at the very places where the ground has them.</li>
+ *       falling off with distance from the nearest boundary, scaled by its rate (a heuristic, not a hazard model).</li>
  * </ul>
  * Names are generated from the world and the feature's place, and can be renamed ({@link ExplorerNames}). Feature ids
  * are the block position of the defining cell (peak, deepest point, mouth, outlet), so they stay with the place.
@@ -140,8 +139,7 @@ final class ExplorerFeatures {
     static final class Volcano {
         String fid;
         Place at;
-        String kind;   // arc | rift | atoll
-        double ringKm, sunkM;   // of an atoll: radius of its ring, and how far the volcano has sunk since the reef began
+        String kind;   // arc | rift
     }
 
     /** A mountain range: a connected block of mountain land (Kapos et al. 2000 classes) between major river valleys. */
@@ -253,7 +251,6 @@ final class ExplorerFeatures {
             PlanetMap.Tectonics t = pm != null ? pm.tectonics() : null;
             hazard = t != null ? new float[n] : null;
             if (t != null) tectonics(t);
-            if (pm != null) atolls(pm);
             edges();
         }
 
@@ -1309,21 +1306,6 @@ final class ExplorerFeatures {
             return -1;
         }
 
-        /** The rings of coral on drowned volcanoes, at the very place they are laid. */
-        private void atolls(PlanetMap pm) {
-            for (double[] a : pm.atollPlaces()) {
-                double[] g = ExplorerRaster.geoOfNative(a[0], a[1]);
-                long x = Math.round(g[1] / 360 * WorldPlanet.periodBlocks()), z = Math.round(WorldPlanet.blockZOf(g[0]));
-                Volcano v = new Volcano();
-                v.at = new Place(cellAt(g[0], g[1]), g[0], g[1], x, z, 3);
-                v.kind = "atoll";
-                v.ringKm = a[2] / 1000;
-                v.sunkM = a[3];
-                v.fid = "atoll:" + x + ":" + z;
-                volcanoes.add(v);
-            }
-        }
-
         private void pick(List<Integer> cand, double spacingKm, String kind) {
             List<Integer> chosen = new ArrayList<>();
             for (int c : cand) {
@@ -1481,7 +1463,7 @@ final class ExplorerFeatures {
     static String generated(Basin b) { return baseName(b.fid) + (b.areaKm2 > 2e7 ? " Ocean" : b.areaKm2 > 1e6 ? " Sea" : " Basin"); }
     static String generated(Watershed ws) { return baseName(ws.fid) + (ws.endorheic ? " Depression" : " Watershed"); }
     static String generated(River r) { return baseName(r.fid) + " River"; }
-    static String generated(Volcano v) { return v.kind.equals("atoll") ? baseName(v.fid) + " Atoll" : "Mount " + baseName(v.fid); }
+    static String generated(Volcano v) { return "Mount " + baseName(v.fid); }
     static String generated(Range r) { return baseName(r.fid) + " " + r.type; }
     static String generated(Lake l) { return "Lake " + baseName(l.fid); }
     static String generated(Gulf g) {
@@ -1496,7 +1478,7 @@ final class ExplorerFeatures {
     // JSON for the page and the exports
     // =========================================================================
 
-    private static Map<String, Object> place(Place p) {
+    static Map<String, Object> place(Place p) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("lat", Math.round(p.lat() * 1000) / 1000.0);
         m.put("lon", Math.round(p.lon() * 1000) / 1000.0);
@@ -1506,7 +1488,7 @@ final class ExplorerFeatures {
         return m;
     }
 
-    private static Map<String, Object> named(String fid, String gen, Map<String, String> names) {
+    static Map<String, Object> named(String fid, String gen, Map<String, String> names) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", fid);
         String o = names.get(fid);
@@ -1611,15 +1593,12 @@ final class ExplorerFeatures {
             rs.add(o);
         }
         m.put("rivers", rs);
+        m.put("atolls", ExplorerAtolls.json(f, names));
         List<Object> vs = new ArrayList<>();
         for (Volcano v : f.volcanoes) {
             Map<String, Object> o = named(v.fid, generated(v), names);
             o.put("at", place(v.at));
             o.put("kind", v.kind);
-            if (v.ringKm > 0) {
-                o.put("ring_km", Math.round(v.ringKm * 10) / 10.0);
-                o.put("sunk_m", Math.round(v.sunkM));
-            }
             vs.add(o);
         }
         m.put("volcanoes", vs);

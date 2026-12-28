@@ -227,7 +227,7 @@ It gave the right kind of reef for 7 of 8 real islands; the islands' age alone w
 a volcano sinks against how fast a reef can grow in water that warm, and the sea stands high for only a tenth of the time. A volcano that sinks
 slowly in warm water keeps its reef and gets a ring; one that sinks too fast drowns and stays a bank under water. Five planets we counted had 208 atolls together, and one of the five had none. The rule also says when a reef begins late, but that part has not
 been tested. Reefs round islands that still stand above the water (fringing and barrier reefs) are not made yet.
-The [Explorer](HUD-Settings-and-Maps.md) marks them with a small ring under *Volcanoes & seismic hazard*; click one for its name and size.
+The [Explorer](HUD-Settings-and-Maps.md) marks them with a small ring under *Landmasses & peaks*; click one for its name and size.
 
 **What they look like.** The width of the rim, the depth of the lagoon and the slopes come from a growth model along one section of the
 reef; the size of the ring, the warmth, the sinking, the waves and the tide come from the planet. One number of the growth model is fitted to
