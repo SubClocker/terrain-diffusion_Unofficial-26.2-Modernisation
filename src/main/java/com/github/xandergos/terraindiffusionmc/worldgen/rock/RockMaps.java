@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.worldgen.rock;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.Volcanism;
+
 /**
  * The smooth maps of a {@link RockHistory} on 8 x 8 cells of {@value #CELL} m: heights of the surfaces the land was worn down to,
  * thickness of the stages on them. Between the corners of a cell they are spread in both directions. A corner's values follow
@@ -9,19 +11,34 @@ final class RockMaps {
     static final int CELL = 1024, N = 8, BLOCK = CELL * N;
     /** Per pile: height (m) of the surface below it, what that surface rises above or sinks below it, land height then, mud. */
     static final int BASE = 0, RELIEF = 1, GROUND = 2, MUD = 3, PILE = 4;
-    static final int MOLTEN = PILE * RockCalendar.PILES, COOKED = MOLTEN + 1, BEND = MOLTEN + 2, HEIGHT = MOLTEN + 3, LAVA = MOLTEN + 4, ARC = MOLTEN + 5, SEA = MOLTEN + 6, TOPS = MOLTEN + 7;
+    static final int MOLTEN = PILE * RockCalendar.PILES, COOKED = MOLTEN + 1, BEND = MOLTEN + 2, HEIGHT = MOLTEN + 3, LAVA = MOLTEN + 4, ARC = MOLTEN + 5, SEA = MOLTEN + 6;
+    /** Of the young volcanoes ({@link RockVolcano}): the surface their rock lies on, the height their flows are counted from (m), whether of an arc, whether pale. */
+    static final int FOOT = MOLTEN + 7, FLOWS = MOLTEN + 8, ARCS = MOLTEN + 9, PALE = MOLTEN + 10, TOPS = MOLTEN + 11;
 
     final long bx, bz;
     /** Values of corner (i, k), one after the other; {@code width} of them. */
     final double[] at;
     final int width;
+    /** The least height of the volcanoes' foot at its corners (m). */
+    final double foot;
 
     RockMaps(RockHistory h, long bx, long bz) {
         this.bx = bx;
         this.bz = bz;
         width = TOPS + h.calendar.stages;
         at = new double[(N + 1) * (N + 1) * width];
-        for (int k = 0; k <= N; k++) for (int i = 0; i <= N; i++) corner(h, (bx * N + i) * (double) CELL, (bz * N + k) * (double) CELL, (k * (N + 1) + i) * width);
+        Volcanism.Field volcanoes = h.source.volcanoes();
+        Volcanism.Sample s = new Volcanism.Sample();
+        double low = Double.POSITIVE_INFINITY;
+        for (int k = 0; k <= N; k++) {
+            for (int i = 0; i <= N; i++) {
+                double x = (bx * N + i) * (double) CELL, z = (bz * N + k) * (double) CELL;
+                int o = (k * (N + 1) + i) * width;
+                corner(h, x, z, o);
+                low = Math.min(low, RockVolcano.corner(h, volcanoes, s, x, z, at[o + HEIGHT], at, o));
+            }
+        }
+        foot = low;
     }
 
     /** How many metres of a pile are left below the mean height of the land, or, less than 0, how far it is worn away. */

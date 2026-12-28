@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen.rock;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.PlanetMap;
 import com.github.xandergos.terraindiffusionmc.pipeline.PlateHistory;
+import com.github.xandergos.terraindiffusionmc.pipeline.Volcanism;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
@@ -60,7 +61,7 @@ public final class Rocks {
             float[] out = new float[256];
             for (int k = 0; k < 256; k++) out[k] = PlateHistory.height(map, col + (k & 15) + 0.5, row + (k >> 4) + 0.5);
             return out;
-        }, true));
+        }, true), Volcanism.field(map));
     }
 
     /** Metres per block. */

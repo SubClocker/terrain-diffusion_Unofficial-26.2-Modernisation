@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 /**
  * Rock that follows from a history. The {@link RockCalendar} lays down three piles of beds on surfaces to which the land had
  * been worn down; in between, belts of it were folded ({@link RockFolds}), broken ({@link RockSlip}) and filled with melt
- * ({@link RockPluton}, {@link RockDykes}, {@link RockSill}). What lies at a point today is found by undoing all that, the
+ * ({@link RockPluton}, {@link RockDykes}, {@link RockSill}); last of all the young volcanoes laid their rock over it ({@link RockVolcano}). What lies at a point today is found by undoing all that, the
  * youngest first, until the point is back where its rock was made (kinematic modelling, as in the program Noddy; the method
  * only).
  *
@@ -138,6 +138,8 @@ public final class RockHistory implements RockField {
             int first = calendar.first[e];
             for (int s = first; s < calendar.first[e + 1]; s++) if (s == first || ends[s]) kept.add(new RockCover(calendar, e, s));
         }
+        RockEvent volcano = RockVolcano.of(this, b);
+        if (volcano != null) kept.add(volcano);
         kept.sort(null);
         return kept.toArray(new RockEvent[0]);
     }
@@ -384,6 +386,19 @@ public final class RockHistory implements RockField {
                 n[0] = -(gx + lx + part * (w.mapX(upper) - lx));
                 n[2] = -(gz + lz + part * (w.mapZ(upper) - lz));
             }
+        } else if (w.in instanceof RockVolcano v) {
+            w.place();
+            double h = w.y - w.map(RockMaps.FLOWS);
+            long k = v.flowAt(h);
+            kind = v.rock(k, w.map(RockMaps.ARCS), w.map(RockMaps.PALE));
+            layer = RockVolcano.layer(k);
+            age = RockVolcano.AGE;
+            above = v.above(k, h);
+            thick = v.thick(k);
+            if (planes) {
+                n[0] = -w.mapX(RockMaps.FLOWS);
+                n[2] = -w.mapZ(RockMaps.FLOWS);
+            }
         } else if (w.in instanceof RockPluton p) {
             kind = p.kind(w.inPart);
             layer = 0x20000000 | (int) (p.id + w.inPart) & 0x1FFFFFFF;
@@ -561,6 +576,11 @@ public final class RockHistory implements RockField {
             }
             if (!known && !c.set(w, b[0] - b[3], b[2] - b[5], b[0] + b[3], b[2] + b[5], RockMaps.TOPS + calendar.stages)) return false;
             known = true;
+            if (d.near[i] instanceof RockVolcano v) {
+                int side = RockVolcano.side(c, b[1] - b[4], b[1] + b[4]);
+                if (side < 0) continue;
+                return side > 0 && v.flow(c, b[1] - b[4], b[1] + b[4], out);
+            }
             if (d.near[i] instanceof RockSill s) {
                 if (!s.misses(b, c)) return false;
                 continue;
@@ -809,7 +829,8 @@ public final class RockHistory implements RockField {
             if (w.crushed) return;
             double turn, scale = 1;
             RockDice d;
-            if (w.in == null || w.in instanceof RockCover) {
+            if (w.in == null || w.in instanceof RockCover || w.in instanceof RockVolcano) {
+                if (w.in instanceof RockVolcano) scale = 0.4;   // (lava cracks closely as it cools)
                 // the nearest of the points strewn over a lattice
                 long gx = (long) Math.floor(w.x / JOINTED), gz = (long) Math.floor(w.z / JOINTED);
                 double best = Double.POSITIVE_INFINITY;

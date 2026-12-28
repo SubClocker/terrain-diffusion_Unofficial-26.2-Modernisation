@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.worldgen.rock;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.Volcanism;
+
 /**
  * What a country has gone through, on the scale of tens of kilometres: the {@link RockHistory} draws its faults, folds and
  * intrusions from it. Pure functions of world metres. None of it may read a finished terrain tile, or what makes the ground could
@@ -82,6 +84,11 @@ public interface RockSource {
         return 0;
     }
 
+    /** The volcanoes of the world, whose rock lies over all other ({@link RockVolcano}); null for none. */
+    default Volcanism.Field volcanoes() {
+        return null;
+    }
+
     /** Mean height of a country. */
     @FunctionalInterface
     interface Height {
@@ -92,9 +99,10 @@ public interface RockSource {
      * A world without plates (one that comes round again after {@code period} metres, if that is not 0): high ground was pressed together, the rest is drawn from the seed. Belts of old mountains lie
      * anywhere, as on Earth.
      */
-    record Seeded(long seed, double period, Height of) implements RockSource {
+    record Seeded(long seed, double period, Height of, Volcanism.Field volcanoes) implements RockSource {
+        /** One that never comes round again, with the volcanoes of such a world. */
         public Seeded(long seed, Height of) {
-            this(seed, 0, of);
+            this(seed, 0, of, Volcanism.endless());
         }
 
         @Override

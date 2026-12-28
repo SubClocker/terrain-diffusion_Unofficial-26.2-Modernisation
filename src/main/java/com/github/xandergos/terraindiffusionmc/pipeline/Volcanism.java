@@ -90,6 +90,8 @@ public final class Volcanism {
         public boolean co2;
         /** Kind of the strongest young centre, else of the volcanic rock, else NONE. */
         public Kind kind = Kind.NONE;
+        /** A number of that strongest young centre, its own and the same all over its reach; 0 without one. */
+        public long centre;
     }
 
     // =========================================================================
@@ -116,6 +118,14 @@ public final class Volcanism {
         Sample s = TL.get();
         field().sample(mx, mz, s);
         return s.young;
+    }
+
+    /** The number of a centre at such a place (km); to a tenth, for the last bit of a place may differ from one processor to another. */
+    private static long number(double a, double b) {
+        long h = Math.round(a * 10) * 0x9E3779B97F4A7C15L ^ Math.round(b * 10);
+        h = (h ^ h >>> 30) * 0xBF58476D1CE4E5B9L;
+        h = (h ^ h >>> 27) * 0x94D049BB133111EBL;
+        return (h ^ h >>> 31) | 1;
     }
 
     private static final ThreadLocal<Sample> TL = ThreadLocal.withInitial(Sample::new);
@@ -146,7 +156,11 @@ public final class Volcanism {
     /** The current world's field: its planet's, or the endless one. */
     public static Field field() {
         PlanetMap pm = LocalTerrainProvider.planetMap();
-        if (pm == null) return ENDLESS;
+        return pm == null ? ENDLESS : field(pm);
+    }
+
+    /** That of a planet; the last one asked for is kept. */
+    public static Field field(PlanetMap pm) {
         Object[] c = planetCache;
         if (c != null && c[0] == pm) return (Field) c[1];
         synchronized (Volcanism.class) {
@@ -675,6 +689,7 @@ public final class Volcanism {
             s.rock = rockAt(cr, u, k, s);
             float young = 0, dist = Float.MAX_VALUE;
             byte yk = K_NONE;
+            int at = -1;
             int[] b = cBucket[k];
             if (b != null)
                 for (int i : b) {
@@ -686,8 +701,10 @@ public final class Volcanism {
                     if (w > young) {
                         young = w;
                         yk = cKind[i];
+                        at = i;
                     }
                 }
+            s.centre = at < 0 ? 0 : number(cx[at] * R_KM, cz[at] * R_KM);
             if (dist > BUCKET_KM) dist = Math.min(dist, PlanetMap.bilinear(farG, cr[0], cr[1]));
             s.young = young;
             s.distKm = Math.min(dist, FAR_KM);
@@ -976,6 +993,7 @@ public final class Volcanism {
             s.kind = s.rock > 0.3f ? KINDS[rk[0]] : Kind.NONE;
             float young = 0, dist = Float.MAX_VALUE;
             byte yk = K_NONE;
+            double[] at = null;
             for (int fam = 0; fam <= 2; fam++) {
                 double L = fam == 0 ? L_ARC : fam == 1 ? L_RIFT : L_HOT;
                 int reach = fam == 2 ? 1 : 3;
@@ -994,6 +1012,7 @@ public final class Volcanism {
                             if (w > young) {
                                 young = w;
                                 yk = (byte) q[4];
+                                at = q;
                             }
                         }
                         for (double[] f : c.fields) {
@@ -1003,6 +1022,7 @@ public final class Volcanism {
                     }
             }
             s.young = young;
+            s.centre = at == null ? 0 : number(at[0], at[1]);
             s.distKm = Math.min(dist, FAR_KM);
             if (young > 0.05f) s.kind = KINDS[yk];
         }
