@@ -122,6 +122,7 @@ final class Real {
                     clouds = net.minecraft.client.CloudStatus.FANCY; // as a player has them
                     views(ctx, sp, sea(sp, at0[0], at0[1]), new String[]{"beach", "from_the_sea", "along_the_coast", "beach_low_sun"}, VIEW);
                     Proof.say("PICTURES of the sea are done");
+                    if (cubicproof.trace.Trace.ON) Proof.say(cubicproof.trace.Trace.write());
                     Proof.distance(ctx, R + 1);
                     sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(R + 1));
                     stand(ctx, sp, at0[0], at0[1]);

@@ -103,6 +103,22 @@ final class OrderCheck {
             moved += m0;
             digits += d0;
             chunks += hit.size();
+            if (Boolean.getBoolean("td.game")) { // the cost only: outwards from the middle, as a player's land comes, each thread every fourth chunk
+                for (int[] of : new int[][]{{0}, {2}, {10, 11, 12, 13}, {4}}) {
+                    long[] sum = new long[2];
+                    cubicproof.trace.Trace.reset();
+                    for (int part : of) {
+                        Asked[] got = new Asked[1];
+                        Thread t = new Thread(() -> got[0] = walk(x0, z0, part));
+                        t.start();
+                        t.join();
+                        sum[0] += got[0].core[0];
+                        sum[1] = Math.max(sum[1], got[0].core[1]);
+                    }
+                    System.out.printf("[order] %s: %.1f ms of a core a chunk, the slowest %.0f ms; %s%n", of[0] == 0 ? "row by row" : of[0] == 2 ? "mixed" : of[0] == 4 ? "two places in turn for every row" : "outwards from the middle in four threads",
+                            sum[0] / 1e6 / (SIDE * SIDE), sum[1] / 1e6, cubicproof.trace.Trace.ON ? cubicproof.trace.Trace.write() : "no record");
+                }
+            }
             if (all5 == 5) System.out.printf("[order] one place alone %.1f ms of a core a chunk, the slowest %.0f; two places in turn %.1f ms, the slowest %.0f (both asked for); sum of all densities %016x%n",
                     ways[0].core[0] / 1e6 / (SIDE * SIDE), ways[0].core[1] / 1e6, ways[4].core[0] / 1e6 / (SIDE * SIDE), ways[4].core[1] / 1e6, java.util.Arrays.deepHashCode(ways[0].of) * 1_000_003L + java.util.Arrays.hashCode(ways[0].lo));
             System.out.printf("[order] %d, %d, ground at %d: %d columns that a cliff changes, %d with another block (%d blocks, in %d of %d chunks), %d with another last digit %s%n", x0, z0, r[0], m0, c0, b0, hit.size(), SIDE * SIDE, d0, names);
@@ -130,6 +146,11 @@ final class OrderCheck {
         Integer[] order = new Integer[SIDE * SIDE];
         for (int k = 0; k < order.length; k++) order[k] = way == 1 ? order.length - 1 - k : k;
         if (way == 2 || way == 3) java.util.Collections.shuffle(java.util.Arrays.asList(order), new Random(way));
+        if (way >= 10) {
+            java.util.Arrays.sort(order, java.util.Comparator.comparingInt(k -> Math.max(Math.abs(k % SIDE - SIDE / 2), Math.abs(k / SIDE - SIDE / 2))));
+            for (int k = way - 10; k < order.length; k += 4) order[k / 4] = order[k];
+            order = java.util.Arrays.copyOf(order, order.length / 4);
+        }
         int[] r = new int[3];
         for (int c : order) {
             long t = cpu.getCurrentThreadCpuTime();
