@@ -227,6 +227,7 @@ It gave the right kind of reef for 7 of 8 real islands; the islands' age alone w
 a volcano sinks against how fast a reef can grow in water that warm, and the sea stands high for only a tenth of the time. A volcano that sinks
 slowly in warm water keeps its reef and gets a ring; one that sinks too fast drowns and stays a bank under water. Five planets we counted had 208 atolls together, and one of the five had none. The rule also says when a reef begins late, but that part has not
 been tested. Reefs round islands that still stand above the water (fringing and barrier reefs) are not made yet.
+The [Explorer](HUD-Settings-and-Maps.md) marks them with a small ring under *Volcanoes & seismic hazard*; click one for its name and size.
 
 **What they look like.** The width of the rim, the depth of the lagoon and the slopes come from a growth model along one section of the
 reef; the size of the ring, the warmth, the sinking, the waves and the tide come from the planet. One number of the growth model is fitted to
@@ -253,7 +254,8 @@ is a choice for the game: at scale 8 its true 3 m would vanish.
 The limits for the rims and the lagoons come from the summaries of a web search; nobody has opened the pages behind them. They were set before
 the first run and have not been moved. The ten measures were also taken for 24 other seeds: 15 had at most one outside the range, and 4 had three or four.
 
-**Known limits.** The windward side and the lee side of a ring come out alike. The rings are long and crooked because real ones are, but the volcano
+**Known limits.** Waves break on the reef's edge only where dry land lies within about 90 blocks; where the ring is bare of islets they run over it
+without breaking. The windward side and the lee side of a ring come out alike. The rings are long and crooked because real ones are, but the volcano
 below ours is a round cone. About three times as many volcanoes drown as get a ring. That may be too many, since each is pressed down by its neighbours, also by
 those that stood there long before it. We have found no measured chain yet to compare this with.
 
