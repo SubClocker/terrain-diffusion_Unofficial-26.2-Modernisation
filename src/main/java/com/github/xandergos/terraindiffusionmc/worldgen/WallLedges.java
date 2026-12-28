@@ -21,7 +21,7 @@ public final class WallLedges {
     /** Length along the wall over which ledges wander, and over which they fade in and out. */
     private static final double WAVE = 260, FADE_WAVE = 200;
     /** The part of the wall that becomes the cliff, and how many times as steep it stands there as the wall as a whole; what is left of the height is the ledge. */
-    private static final double PART = 0.25, STEEPER = 3;
+    private static final double PART = 0.2, STEEPER = 4;
     /** By how much this differs along the wall. */
     private static final double FADES = 0.5;
     private static final long SEED = 0x1ED6E;
