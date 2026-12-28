@@ -358,14 +358,18 @@ final class PlanetSeaFloor implements java.io.Serializable {
 
     private void trenches() {
         int ne = t.nEdge;
-        float[] eDt = new float[ne], eAl = new float[ne], along = alongTrench();
+        float[] eDt = new float[ne], eAl = new float[ne], along = new float[ne];
+        // (worlds made before the large relief have their trenches and arcs at full size up to their ends)
+        if (t.margins) along = alongTrench();
+        else Arrays.fill(along, 1f);
+        final float[] grown = along;
         for (int i = 0; i < ne; i++) {
             if (!t.subduction(i) || t.eUpper[i] < 0) continue;
             int low = t.eUpper[i] == t.eA[i] ? t.eB[i] : t.eA[i];
             double ageLow = t.block[low] != 0 ? 80 : Math.max(5, t.age[low]);
             double g = Math.min(1.4, Math.max(0.4, t.eConv[i] / 60));
             // deeper on older, faster slabs
-            eDt[i] = (float) (2600 * g * (0.75 + 0.25 * Math.min(1, ageLow / 100)) * along[i]);
+            eDt[i] = (float) (2600 * g * (0.75 + 0.25 * Math.min(1, ageLow / 100)) * grown[i]);
             eAl[i] = (float) flexTrench(elasticThickness(ageLow));
         }
         Arrays.fill(trD, Float.NaN);
@@ -381,7 +385,7 @@ final class PlanetSeaFloor implements java.io.Serializable {
                 float dd = side == 0 ? t.dLow[k] : t.dSub[k];
                 if (e < 0 || dd > 720 || !t.subduction(e) || t.eUpper[e] < 0) continue;
                 // (a plate that carries a continent far behind the trench has an island arc too: the Marianas)
-                double upperOce = !t.plates.get(t.plate[t.eUpper[e]]).continental ? 1 : PlanetTectonics.smooth(700, 1000, t.eLand[e]);
+                double upperOce = !t.plates.get(t.plate[t.eUpper[e]]).continental ? 1 : t.margins ? PlanetTectonics.smooth(700, 1000, t.eLand[e]) : 0;
                 if (side == 1 && dd > 140 && upperOce <= 0) continue;
                 int pi = ePair[e];
                 double sd = mls(x, edgesNear(t.eA[e], 5), pi, true);
@@ -401,7 +405,7 @@ final class PlanetSeaFloor implements java.io.Serializable {
             carry[0][k] = eDt[bestE];
             carry[1][k] = eAl[bestE];
             carry[2][k] = t.eArc[bestE];
-            carry[3][k] = (float) (bestUp * along[bestE]);
+            carry[3][k] = (float) (bestUp * grown[bestE]);
         });
         // the trench's numbers smoothed along it (they come from the edge each cell happened to reach)
         float[] ws = w.clone();

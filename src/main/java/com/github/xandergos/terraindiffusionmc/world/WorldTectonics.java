@@ -12,7 +12,8 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
  *   <li>{@link #PLACED} (0): worlds made before, or with the option off.</li>
  *   <li>{@link #PLATES} (1): the relief of plate motions, eroded.</li>
  *   <li>{@link #MARGINS} (2): the same with trenches at the foot of the active margins and more running collisions, so
- *       coastal ranges, volcano belts and collision belts stand elsewhere.</li>
+ *       coastal ranges, volcano belts and collision belts stand elsewhere; and with the large relief: the ranges are worn
+ *       down on the hint's own cells of 7.7 km ({@code lem.LargeRelief}), and the terrain model is given that ground.</li>
  * </ul>
  */
 public final class WorldTectonics {

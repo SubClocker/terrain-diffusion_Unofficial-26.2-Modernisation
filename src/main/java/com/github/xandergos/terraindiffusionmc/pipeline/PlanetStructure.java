@@ -1,12 +1,12 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
-import com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion;
+import com.github.xandergos.terraindiffusionmc.lem.LargeRelief;
 
 import java.util.stream.IntStream;
 
 /**
  * The structure inside a planet's mountain belts that the plates' 30 km grid ({@link PlanetTectonics}) is too coarse to
- * carry, for the erosion run ({@link ContinentalErosion.Structure}):
+ * carry, for the erosion run ({@link LargeRelief.Structure}):
  * <ul>
  *   <li><b>Thrust sheets.</b> A belt shortens on a stack of thrusts, not evenly: a critical wedge grows by adding
  *   slices at its front (Davis, Suppe and Dahlen 1983), whose spacing is a few times the thickness of the sheet
@@ -24,7 +24,7 @@ import java.util.stream.IntStream;
  * </ul>
  * A function of the position on the sphere (noises in the continents' frame), so it repeats east-west exactly.
  */
-final class PlanetStructure implements ContinentalErosion.Structure {
+final class PlanetStructure implements LargeRelief.Structure {
     /** Spacing (km) of the thrust sheets of collision belts, and of the rock bands of old orogens. */
     static final double SHEET_KM = 38, BAND_KM = 30;
     /** Share of the uplift the sheets move about; the massifs. */

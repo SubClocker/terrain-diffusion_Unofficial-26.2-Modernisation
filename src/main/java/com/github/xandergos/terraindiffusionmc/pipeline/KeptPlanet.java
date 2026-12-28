@@ -84,14 +84,16 @@ public final class KeptPlanet {
             "pipeline.FastNoiseLite$FractalType", "pipeline.FastNoiseLite$CellularDistanceFunction",
             "pipeline.FastNoiseLite$CellularReturnType", "pipeline.FastNoiseLite$DomainWarpType");
     /** The other classes that have a part in making it. */
-    private static final Set<String> MAKERS = names("hydro.LakeEvaporation", "lem.ContinentalErosion", "lem.ContinentalErosion$Fine",
-            "lem.ContinentalErosion$Flexure", "lem.ContinentalErosion$Grid", "lem.ContinentalErosion$Level", "lem.ContinentalErosion$Params",
-            "lem.ContinentalErosion$Result", "lem.ContinentalErosion$Structure", "lem.ContinentalErosion$Thickening", "lem.LandscapeEvolution",
+    private static final Set<String> MAKERS = names("lem.ContinentalErosion", "lem.ContinentalErosion$Flexure",
+            "lem.ContinentalErosion$Grid", "lem.ContinentalErosion$Params", "lem.ContinentalErosion$Result",
+            "lem.ContinentalErosion$Thickening", "lem.LargeRelief", "lem.LargeRelief$Fine",
+            "lem.LargeRelief$Flexure", "lem.LargeRelief$Grid", "lem.LargeRelief$Level", "lem.LargeRelief$Params",
+            "lem.LargeRelief$Result", "lem.LargeRelief$Structure", "lem.LargeRelief$Thickening", "lem.LandscapeEvolution", "lem.LandscapeEvolution$Heap",
             "lem.OrographicRain", "lem.OrographicRain$Fft",
             "pipeline.ContinentalIsostasy", "pipeline.PlanetLandforms$CellTest",
             "pipeline.PlanetLandforms$CellWeight", "pipeline.PlanetLandforms$Params", "pipeline.PlanetOrogeny$Chain",
             "pipeline.PlanetSeaFloor$CellGrad", "pipeline.PlanetSeaFloor$CellVec", "pipeline.PlanetStructure", "pipeline.PlanetTectonics",
-            "pipeline.PlanetTectonics$1", "pipeline.PlanetTectonics$CellTest", "pipeline.PlanetTectonics$EdgeTest",
+            "pipeline.PlanetTectonics$1", "pipeline.PlanetTectonics$2", "pipeline.PlanetTectonics$CellTest", "pipeline.PlanetTectonics$EdgeTest",
             "pipeline.PlanetTectonics$Heap", "pipeline.PlanetTectonics$Pass", "pipeline.PlanetTectonics$Plate",
             "pipeline.PlanetTectonics$WorldPlanetGrid", "pipeline.PolarContinent$Noise2", "pipeline.SeaStreams", "pipeline.SeaStreams$Sets",
             "pipeline.SyntheticMapFactory",
@@ -154,8 +156,8 @@ public final class KeptPlanet {
                 LOG.warn("Planet map: not kept with the world ({})", e.toString());
             }
         }
-        return key == null ? made(() -> new PlanetMap(seed, size, plates >= WorldTectonics.PLATES))
-                : of(p, key, PlanetMap.class, () -> new PlanetMap(seed, size, plates >= WorldTectonics.PLATES));
+        return key == null ? made(() -> new PlanetMap(seed, size, plates))
+                : of(p, key, PlanetMap.class, () -> new PlanetMap(seed, size, plates));
     }
 
     /** What is kept at a place under this key, else what {@code maker} makes, which is then kept. (Not only maps, so that the check can do without one.) */

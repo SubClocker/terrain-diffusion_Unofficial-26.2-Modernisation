@@ -7,8 +7,10 @@ continents themselves (where land and sea are) do not change: the plates are bui
 Option: `worldgen.planet_tectonics` in `config/terrain-diffusion-mc.properties` (**on by default**; `false` gives the
 placed relief: ranges by the coasts' rules, uplands, basins and hills from noise). It is read when a planet world is
 created and stored with the world, so a world keeps the relief it was made with. Worlds made before the option existed
-keep the placed relief. Worlds made with the first version of the plates keep those: the margins, trenches and collisions
-described below as "now" are for new worlds. A config file written by an older version keeps the value it has.
+keep the placed relief. Worlds made with the first version of the plates keep those, with their ranges, to the last block:
+the margins, trenches and collisions described below as "now", and the whole of the erosion below, are for new worlds. (The
+first version wore its ranges down on the plates' own 30 km grid, and the terrain model drew what lay inside a cell.) A
+config file written by an older version keeps the value it has.
 
 Related pages: [[Terrain and Scales]] · [[Geology]] · [[Rivers and Lakes]]
 

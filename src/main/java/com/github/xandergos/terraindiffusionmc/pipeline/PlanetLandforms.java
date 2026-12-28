@@ -136,8 +136,9 @@ final class PlanetLandforms implements java.io.Serializable {
         double sa = 2 * Math.PI * shift / NC;
         cosShift = Math.cos(sa);
         sinShift = Math.sin(sa);
-        // (with the plates the erosion run lays the foothills and the aprons)
-        pied = on(PIED) && !(tc != null && tc.iso != null);
+        // (with the large relief the erosion run lays the foothills and the aprons)
+        final boolean large = tc != null && tc.margins;
+        pied = on(PIED) && !large;
         glac = on(GLAC);
         SplittableRandom rnd = new SplittableRandom(seed ^ 0x1A2DF0A35L);
         // the plates' provinces: Laramide uplifts over flat slabs, flood basalts, basin and range where a slab rolled back
@@ -193,9 +194,9 @@ final class PlanetLandforms implements java.io.Serializable {
                     k -> 0.25 + act[k] + (roll != null ? 3 * roll[k] : 0), dist, cosLat, sinLat, cosLon, sinLon, p -> {
                         p.p0 = 900 + 500 * rnd.nextDouble();     // basin floor (m)
                         p.p1 = 900 + 900 * rnd.nextDouble();     // ranges above the floor (m)
-                        // spacing (km): with the plates as in the Great Basin (25-35 km), which their stronger hint
+                        // spacing (km): with the large relief as in the Great Basin (25-35 km), which its known ground
                         // carries; else what the model follows
-                        p.p2 = fromPlates ? 26 + 9 * rnd.nextDouble() : 55 + 20 * rnd.nextDouble();
+                        p.p2 = large ? 26 + 9 * rnd.nextDouble() : 55 + 20 * rnd.nextDouble();
                         p.p3 = rnd.nextDouble() < 0.5 ? 1 : -1;  // which side of the blocks is the fault scarp
                     });
         }

@@ -945,7 +945,7 @@ public final class LocalTerrainProvider {
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() & 1) << 18;  // 2 bits (which mouths get them, and their form): this one,
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() >> 1) << 27;  // and this one
         f |= com.github.xandergos.terraindiffusionmc.world.WorldShapes.version() << 19;      // 1 bit
-        f |= (com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() >> 1) << 28;     // 1 bit (which plates, and their relief)
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() >> 1) << 25;     // 1 bit (which plates, and their relief)
         return f;
     }
 

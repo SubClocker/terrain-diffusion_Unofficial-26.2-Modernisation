@@ -475,7 +475,7 @@ public final class PlanetMap implements HintMap, java.io.Serializable {
         if (PlanetOrogeny.enabled) {
             float[] e0 = new float[GW * GH];
             for (int k = 0; k < e0.length; k++) e0[k] = elevation(gridF[k]);
-            this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen, gT, gP, plates, plates > 0 ? fineLand() : null);
+            this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen, gT, gP, plates, plates >= WorldTectonics.MARGINS ? fineLand() : null);
             // the ranges change the rain: wet windward flanks, dry lee sides
             if (orogeny.rain != null)
                 for (int k = 0; k < gP.length; k++) gP[k] = Math.max(15f, gP[k] * orogeny.rain[k]);
@@ -1713,6 +1713,11 @@ public final class PlanetMap implements HintMap, java.io.Serializable {
                 out[4][r][c] = pStd;
             }
         return out;
+    }
+
+    /** Whether the plates' ranges are the large relief of worlds made now ({@link WorldTectonics#MARGINS}). */
+    boolean largeRelief() {
+        return orogeny != null && orogeny.large();
     }
 
     /**

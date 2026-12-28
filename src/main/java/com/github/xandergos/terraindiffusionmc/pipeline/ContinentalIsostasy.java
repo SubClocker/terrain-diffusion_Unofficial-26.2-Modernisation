@@ -5,7 +5,7 @@ import java.util.stream.IntStream;
 /**
  * The elevation of a planet's continents that does not come from thickened crust, from its plates
  * ({@link PlanetTectonics}): what the continental platform stands at before any range is raised on it. Together with
- * the thickening history that {@link com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion} turns into eroded
+ * the thickening history that {@link com.github.xandergos.terraindiffusionmc.lem.LargeRelief} turns into eroded
  * ranges and flexural basins, it replaces the noise uplands, basins and hills of the placed relief.
  * <ul>
  *   <li><b>Freeboard.</b> Unstretched continental crust in thermal equilibrium stands {@link #E_REF} above the sea
@@ -57,6 +57,8 @@ final class ContinentalIsostasy {
      * mean 421 m, median 329 m).
      */
     static final double E_REF = 420;
+    /** The same in worlds made before the large relief, whose erosion wore less off the quiet land. */
+    static final double E_REF_FIRST = 360;
     /** Elevation (m) the shore of a passive margin stands at (the top of its coastal plain). */
     static final double E_SHORE = 25;
     /** Width (km) over which a passive margin's stretching fades inland. */
@@ -73,10 +75,10 @@ final class ContinentalIsostasy {
     /** Thermal time constant (Myr) of a 200 km thick lithosphere, {@code a^2 / (pi^2 kappa)}. */
     static final double TAU_L_MYR = 200e3 * 200e3 / (Math.PI * Math.PI * 8e-7) / 3.156e13;
     /** Long-wavelength smoothing (km) and rms height (m) of the dynamic topography. */
-    static final double DYN_SIGMA_KM = 1500, DYN_RMS = Double.parseDouble(System.getProperty("td.planet.dynRms", "300"));
+    static final double DYN_SIGMA_KM = 1500, DYN_RMS = 300;
 
     /** Size (km, a full wave) and rms height (m) of the mantle's smaller swells and basins under the continents. */
-    static final double SWELL_KM = 1800, SWELL_RMS = Double.parseDouble(System.getProperty("td.planet.swellRms", "260"));
+    static final double SWELL_KM = 1800, SWELL_RMS = 260;
 
     // McKenzie (1978)
     static final double A_L = 125e3, T_C = 35e3, RHO_M = 3330, RHO_C = 2800, ALPHA = 3.28e-5, T_M = 1333, KAPPA = 8e-7;
@@ -129,9 +131,14 @@ final class ContinentalIsostasy {
     final float[] marginSub = new float[N], aulaSub = new float[N];
 
     private final PlanetTectonics t;
+    /** The freeboard of this world. */
+    private final double eRef;
 
     ContinentalIsostasy(PlanetTectonics t) {
         this.t = t;
+        // (worlds made before the large relief keep the platform they had)
+        final boolean first = !t.margins;
+        eRef = first ? E_REF_FIRST : E_REF;
         float[] e0 = t.e0ref;
         boolean[] landC = new boolean[N];
         for (int k = 0; k < N; k++) landC[k] = e0[k] > 0;
@@ -141,10 +148,10 @@ final class ContinentalIsostasy {
             double passive = 1 - Math.max(t.act[k], t.col[k]);
             // (an active margin's crust thins towards the trench over a shorter way; its shore too is where the ground
             // meets the sea)
-            marginSub[k] = (float) ((1 - passive) * (E_REF - E_SHORE) * Math.exp(-t.dCoast[k] / ACTIVE_KM));
+            if (!first) marginSub[k] = (float) ((1 - passive) * (eRef - E_SHORE) * Math.exp(-t.dCoast[k] / ACTIVE_KM));
             if (passive <= 0) continue;
             double age = t.ageFlank[k] > 0 ? t.ageFlank[k] : 250;
-            double bc = betaFor(E_REF - E_SHORE, age);
+            double bc = betaFor(eRef - E_SHORE, age);
             double beta = 1 + (bc - 1) * Math.exp(-t.dCoast[k] / MARGIN_KM);
             marginSub[k] += (float) (passive * subsidence(beta, age));
         }
@@ -163,7 +170,7 @@ final class ContinentalIsostasy {
         // ---- hot lithosphere: back-arcs, collision belts, rolled-back slabs now; old orogens cooling since
         for (int k = 0; k < N; k++) {
             if (t.block[k] == 0) continue;
-            hotNow[k] = (float) Math.min(1, Math.max(Math.max(t.hotArc[k], 0.8 * t.col[k]), Math.max(t.gRoll[k], 0.7 * t.flatPast[k])));
+            hotNow[k] = (float) Math.min(1, Math.max(Math.max(first ? t.act[k] : t.hotArc[k], 0.8 * t.col[k]), Math.max(t.gRoll[k], 0.7 * t.flatPast[k])));
             if (t.thickOld[k] > 0) hotOld[k] = (float) (Math.min(1, t.thickOld[k] / 400) * Math.exp(-t.ageOld[k] / TAU_L_MYR));
         }
         // (heat spreads through the lithosphere: about 100 km)
@@ -188,9 +195,9 @@ final class ContinentalIsostasy {
             t.near(new double[]{h[0], h[1], h[2]}, 2.3 * rad, (k, d) -> swell[k] += (float) (e * Math.exp(-(d / rad) * (d / rad))));
         }
         dynamicTopography();
-        swellsAndBasins(landC);
+        if (!first) swellsAndBasins(landC);
         tectonothermalAge();
-        for (int k = 0; k < N; k++) {
+        for (int k = 0; k < N && !first; k++) {
             float f = (float) (1 - Math.exp(-t.dCoast[k] / SHORE_KM));
             hotNow[k] *= f;
             dynamic[k] *= f;
@@ -198,7 +205,7 @@ final class ContinentalIsostasy {
         }
         for (int k = 0; k < N; k++) {
             if (!landC[k]) continue;
-            double old = E_REF + hotOld[k] - Math.max(marginSub[k], aulaSub[k]);
+            double old = eRef + hotOld[k] - Math.max(marginSub[k], aulaSub[k]);
             platformOld[k] = (float) Math.max(1, old);
             platform[k] = (float) Math.max(1, old + hotNow[k] + dynamic[k] + swell[k] - riftSub[k]);
         }
