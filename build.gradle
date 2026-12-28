@@ -281,6 +281,29 @@ def exactPlacesCheck = tasks.register('exactPlacesCheck', JavaExec) {
 }
 check.dependsOn exactPlacesCheck
 
+// Rock that follows from a history: the same whoever asks, beds keep their thickness, faults their movement (a minute or two).
+def rockHistoryCheck = tasks.register('rockHistoryCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a section of the rock history is not its points, a fold or fault loses rock, or a joint is not where it is said to be.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.worldgen.rock.RockHistoryCheck'
+    maxHeapSize = '300m'
+}
+check.dependsOn rockHistoryCheck
+
+// The question about rock, answered by the layers worlds have now, on made-up ground and without any model (a minute or two).
+def rockFieldCheck = tasks.register('rockFieldCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a section of rock is not its points, or a joint or a bed is not where it is said to be.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.worldgen.rock.RockFieldCheck'
+    maxHeapSize = '350m'
+    def own = temporaryDir
+    doFirst { delete own.listFiles() }
+    args own.path
+}
+check.dependsOn rockFieldCheck
+
 // The place near the camera that the shaders count from: still near the middle, exact far out (a second or two).
 def worldOriginCheck = tasks.register('worldOriginCheck', JavaExec) {
     group = 'verification'

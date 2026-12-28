@@ -36,8 +36,7 @@ public interface RockField {
      * per block these are the middles of its blocks ({@link Rocks#section}); a larger step gives a coarse look at more
      * ground. Joints are not part of it: they hardly change within a section, ask {@link #at} for them.
      *
-     * <p>Kind and layer may differ from {@link #at} only within a tenth of a step of a boundary, normals by a few degrees; for
-     * blocks, this is what counts.
+     * <p>It says the same as {@link #at} for each of the points, bit for bit.
      */
     default void section(double x0, double y0, double z0, double step, int parts, RockSection out) {
         Rock r = new Rock();
@@ -72,8 +71,9 @@ public interface RockField {
     }
 
     /**
-     * The layers along the upright line at (x, z) from {@code yLow} to {@code yHigh} (m), their faces to a tenth of a metre. A
-     * layer that is less than a metre thick along the line may be missed.
+     * The layers along the upright line at (x, z) from {@code yLow} to {@code yHigh} (m), their faces to a tenth of a metre. Where
+     * the kind changes within a layer (baked by an intrusion, or shore to sea) it begins anew. A layer that is less than a metre
+     * thick along the line may be missed if the same rock lies above and below it.
      */
     default void beds(double x, double z, double yLow, double yHigh, RockBeds out) {
         out.count = 0;
@@ -82,23 +82,29 @@ public interface RockField {
         Rock below = new Rock(), here = new Rock(), mid = new Rock();
         at(x, yLow, z, KIND, below);
         out.add(yLow, below);
-        int steps = (int) Math.ceil(yHigh - yLow);
         double y0 = yLow;
-        for (int i = 1; i <= steps; i++) {
-            double y1 = i == steps ? yHigh : yLow + i;
+        while (y0 < yHigh) {
+            double y1 = Math.min(yHigh, y0 + 1);
             at(x, y1, z, KIND, here);
-            if (here.layer != below.layer) {
+            if (here.layer != below.layer || here.kind != below.kind) {
                 double lo = y0, hi = y1;
                 while (hi - lo > 0.1) {
                     double m = 0.5 * (lo + hi);
                     at(x, m, z, KIND, mid);
-                    if (mid.layer == below.layer) lo = m;
-                    else hi = m;
+                    if (mid.layer == below.layer && mid.kind == below.kind) lo = m;
+                    else {
+                        hi = m;
+                        Rock r = here;
+                        here = mid;
+                        mid = r;
+                    }
                 }
+                // (what lies right above the face, which may be another one than at the end of the step)
                 out.add(hi, here);
                 Rock r = below;
                 below = here;
                 here = r;
+                y1 = hi;
             }
             y0 = y1;
         }

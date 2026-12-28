@@ -13,7 +13,7 @@ import java.util.Random;
  * the directions are right. Run on rock with known answers and on today's layers under made-up hills 400 m below the sea to 2,600 m high. Two
  * fields with a planted fault have to be found out. Prints what a question costs.
  *
- * <pre>java ... RockFieldCheck GAMEDIR      (it holds config and terrain-diffusion-models/*.json; no model is read)</pre>
+ * <pre>java ... RockFieldCheck GAMEDIR      (a folder of its own: if it has no models' folder, one without any model is made)</pre>
  */
 public final class RockFieldCheck {
     private static int bad;
@@ -55,7 +55,26 @@ public final class RockFieldCheck {
         System.exit(bad == 0 ? 0 : 1);
     }
 
-    private static void gameDir(java.nio.file.Path dir) throws Exception {
+    /**
+     * Makes a folder the game's own. No model is loaded: the settings only want to know the size of a pixel, but look first
+     * whether every file is there. So a new folder gets empty files in place of the models, and is told not to look into them.
+     */
+    static void gameDir(java.nio.file.Path dir) throws Exception {
+        java.nio.file.Path models = dir.resolve("terrain-diffusion-models"), config = dir.resolve("config");
+        if (!java.nio.file.Files.exists(models)) {
+            java.nio.file.Files.createDirectories(models);
+            java.nio.file.Files.createDirectories(config);
+            java.nio.file.Files.writeString(config.resolve("terrain-diffusion-mc.properties"), "validate_model=false\ninference.device=cpu\n");
+            try (java.io.Reader in = new java.io.InputStreamReader(RockFieldCheck.class.getResourceAsStream("/model-assets-manifest.json"), java.nio.charset.StandardCharsets.UTF_8)) {
+                for (String file : com.google.gson.JsonParser.parseReader(in).getAsJsonObject().getAsJsonObject("assets").keySet()) {
+                    java.nio.file.Files.createFile(models.resolve(file));
+                }
+            }
+            java.nio.file.Files.writeString(models.resolve("world_pipeline_config.json"), """
+                    {"coarse_means": [0, 0, 0, 0, 0, 0], "coarse_stds": [1, 1, 1, 1, 1, 1], "cond_snr": [1, 1, 1, 1, 1], "frequency_mult": [1, 1, 1, 1, 1],
+                     "coarse_pooling": 1, "latent_compression": 8, "native_resolution": 30}
+                    """);
+        }
         Class<?> loader = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
         Object it = loader.getField("INSTANCE").get(null);
         java.lang.reflect.Method m = loader.getDeclaredMethod("setGameDir", java.nio.file.Path.class);
