@@ -15,13 +15,18 @@ client/shader/WorldOrigin.java | fromX | 1 | counted from the shaders' origin ne
 client/shader/WorldOrigin.java | fromZ | 1 | counted from the shaders' origin near the camera, in double, and rounded last
 client/shader/waves/SeaTiles.java | set | 2 | split on purpose: the number of the wave tile, and the anchor's place within it
 client/storm/LightningClient.java | bolt | 2 | a flash to the nearest 2 m at 20 million blocks: the channel is hundreds of metres long
-client/surf/SurfField.java | feltDepth | 1 | no place: depth, or distance to an end
+client/surf/ShoreVoices.java | play | 1 | no place: how loud and how high a sound is
+client/surf/ShoreVoices.java | side | 1 | no place: how loud a sound is
+client/surf/ShoreVoices.java | step | 1 | no place: the height of a wave
+client/surf/SurfField.java | feltDepth | 2 | no place: depth, or distance to an end
 client/surf/SurfField.java | trace | 1 | no place: depth, or distance to an end
 client/surf/SurfMesh.java | climb | 2 | counted from the mesh's own origin in double, rounded after
-client/surf/SurfMesh.java | front | 1 | counted from the mesh's own origin in double, rounded after
+client/surf/SurfMesh.java | front | 2 | no place: the height of a wave and its share along the crest
+client/surf/SurfMesh.java | puff | 5 | counted from the mesh's own origin in double, rounded after
 client/surf/SurfMesh.java | put | 2 | counted from the mesh's own origin in double, rounded after
-client/surf/SurfMesh.java | spray | 3 | counted from the mesh's own origin in double, rounded after
 client/surf/SurfMesh.java | swash | 2 | counted from the mesh's own origin in double, rounded after
+client/surf/SurfMesh.java | toss | 2 | counted from the mesh's own origin in double, rounded after
+client/surf/WakeField.java | corners | 1 | no place: the height of the water before a rock
 client/surf/WakeField.java | place | 3 | counted from the mesh's own origin in double, rounded after
 client/surf/Wakes.java | column | 4 | no place: a box within its block, 0 to 1
 client/trees/FallingTreeRenderer.java | mesh | 2 | counted from the tree's foot

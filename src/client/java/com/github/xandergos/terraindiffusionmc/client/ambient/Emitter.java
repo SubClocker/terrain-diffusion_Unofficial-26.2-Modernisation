@@ -37,6 +37,8 @@ final class Emitter extends PlacedSound {
     boolean fading;
     /** Variant chosen with hysteresis (leaves: needles/strong bits, river: event). */
     int variant;
+    /** Its level, pitch and place are taken as they are set (the surf's: they are eased where they are made). */
+    boolean direct;
     private final float fadeIn;
 
     Emitter(AmbientMix.Cat cat, long key, SoundEvent event, SoundSource source, boolean positional, boolean looping) {
@@ -99,6 +101,14 @@ final class Emitter extends PlacedSound {
     protected void move() {
         age++;
         if (!looping) return;   // one-shots play as they started
+        if (direct && !fading) {
+            volume = Math.max(0f, Math.min(1f, target * walled()));
+            pitch = Math.max(0.5f, Math.min(2f, targetPitch * walledPitch()));
+            x = tx;
+            y = ty;
+            z = tz;
+            return;
+        }
         float goal = fading ? 0f : Math.max(0f, Math.min(1f, target * walled()));
         float rate = goal > volume ? (age < 30 ? fadeIn : 0.06f) : fading ? 0.04f : 0.035f;
         volume += (goal - volume) * rate;

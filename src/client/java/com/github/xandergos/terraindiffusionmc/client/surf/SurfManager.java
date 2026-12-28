@@ -50,10 +50,11 @@ public final class SurfManager {
         final SurfVertices data = new SurfVertices();
         /** Another one with each surface that is written into it. */
         long number;
-        /** The water's velocity at the player (blocks/s) and its height there; NaN away from the surf. */
-        final double[] swim = new double[2];
+        /** The water's velocity at the player (blocks/s; x, z, its surface's upward) and its height there; NaN away from the surf. */
+        final double[] swim = new double[3];
         float swimHeight = Float.NaN;
         List<SurfMesh.Impact> impacts = List.of();
+        SurfSound.Heard heard;
         long nanos;
         /** What a frame with rivers alone was made of: it serves until the viewer has gone some blocks. */
         RiverSurface alone;
@@ -83,6 +84,9 @@ public final class SurfManager {
     private static boolean water;
     private static int waterY, tint = 0x3F76E4;
     private static double waterX, waterZ, waterAway;
+    /** The wind at the shore (m/s), without its gusts. */
+    private static float shoreU, shoreV;
+    private static final float[] UVI = new float[3];
 
     // the field: made on the worker, handed to the frames
     private static Future<SurfField> fieldJob;
@@ -128,6 +132,10 @@ public final class SurfManager {
 
     /** Impacts of the last second for the sounds: {tick, x, z, height}. */
     private static final Deque<double[]> IMPACTS = new ArrayDeque<>();
+    /** What the surf sounds like now, and the short sounds that have come up since they were last asked for. */
+    private static SurfSound.Heard heard = SurfSound.Heard.NOTHING;
+    private static long heardAt;
+    private static final List<SurfSound.Shot> SHOTS = new ArrayList<>();
 
     private SurfManager() {
     }
@@ -196,6 +204,8 @@ public final class SurfManager {
         river = null;
         riverField = null;
         IMPACTS.clear();
+        SHOTS.clear();
+        heard = SurfSound.Heard.NOTHING;
         failed = false;
         fieldHold = riverHold = 0;
     }
@@ -252,7 +262,14 @@ public final class SurfManager {
     private static void surf(ClientLevel level, Entity eye) {
         ClientSettings.Surf q = ClientSettings.surf();
         double px = eye.getX(), pz = eye.getZ();
-        if (ticks % 20 == 1) findWater(level, px, eye.getY(), pz, q.radius + 24);
+        if (ticks % 20 == 1) {
+            findWater(level, px, eye.getY(), pz, q.radius + 24);
+            // the wind that is felt there, behind hills and round headlands, not the open one
+            ClientWeather.windAt(waterX, waterY + 4, waterZ, UVI);
+            float ease = field == null ? 1 : 0.1f;
+            shoreU += (UVI[0] - shoreU) * ease;
+            shoreV += (UVI[1] - shoreV) * ease;
+        }
         if (!water) {
             field = null;
             fieldVersion = -1;
@@ -396,6 +413,11 @@ public final class SurfManager {
                 shown = done;
                 for (SurfMesh.Impact i : done.impacts) IMPACTS.add(new double[]{ticks, i.x(), i.z(), i.height(), i.rock() ? 1 : 0});
                 while (IMPACTS.size() > 200) IMPACTS.removeFirst();
+                if (done.heard != null) {
+                    heard = done.heard;
+                    heardAt = ticks;
+                    if (SHOTS.size() < 400) SHOTS.addAll(heard.shots());
+                }
             }
         }
         boolean vanilla = SurfRenderer.vanilla();
@@ -430,7 +452,7 @@ public final class SurfManager {
             float still = waterY + SURFACE;
             int colour = tint, riverColour = riverTint;
             float[] sprite = SurfRenderer.waterSprite();
-            float wu = ClientWeather.openWindU(), wv = ClientWeather.openWindV();
+            float wu = ClientWeather.openWindU(), wv = ClientWeather.openWindV(), su = shoreU, sv = shoreV, metres = (float) WeatherShaderBridge.waveMetresPerBlock();
             Entity me = Minecraft.getInstance().player;
             Entity body = me != null && me.getVehicle() != null ? me.getVehicle() : me;
             double bx = body == null ? 0 : body.getX(), bz = body == null ? 0 : body.getZ();
@@ -444,13 +466,19 @@ public final class SurfManager {
                 }
                 MESH.windX = wu * 0.6f;
                 MESH.windZ = wv * 0.6f;
+                MESH.metres = metres;
+                MESH.shoreU = su;
+                MESH.shoreV = sv;
                 MESH.view = view;
                 MESH.drops = q.drops;
                 MESH.nearFirst = !vanilla;   // (the own shader draws the depth first)
                 MESH.build(TRAIN, at, eye.x, eye.y, eye.z, still, far, foam);
                 if (r != null && vanilla) MESH.rivers(r, eye.x, eye.z, RIVER_RADIUS);
-                if (r != null) MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS);
+                // (a pack that knows the rivers draws a high fall on the game's own falling water, which stands before this
+                // sheet; over a step of one block none stands there)
+                if (r != null) MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS, vanilla ? Double.MAX_VALUE : 1.6);
                 into.swimHeight = f == null ? Float.NaN : MESH.water(TRAIN, at, bx, bz, into.swim);
+                into.heard = f == null ? null : MESH.heard;
                 into.impacts = MESH.impacts.isEmpty() ? List.of() : new ArrayList<>(MESH.impacts);
                 into.data.write(MESH, colour, riverColour, sprite[0], sprite[1]);
                 into.alone = f == null ? r : null;
@@ -490,6 +518,22 @@ public final class SurfManager {
         return best * (float) WeatherShaderBridge.waveMetresPerBlock();
     }
 
+    /** What the ear has of the drawn surf in this tick; null: none is drawn here. */
+    public static SurfSound.Heard heard() {
+        if (field == null || shown == null || ticks - heardAt > 10) {
+            SHOTS.clear();
+            return null;
+        }
+        SurfSound.Heard now = new SurfSound.Heard(heard.sections(), List.copyOf(SHOTS), heard.inside(), heard.radius(), heard.drowned(), heard.edges(), heard.shore());
+        SHOTS.clear();
+        return now;
+    }
+
+    /** The shore of the drawn surf; null: none is drawn here. */
+    public static SurfSound.Shore shore() {
+        return field == null || shown == null || ticks - heardAt > 10 ? null : heard.shore();
+    }
+
     // --- the swimmer --------------------------------------------------------------------------------
 
     /** The surf carries the player, and the boat he steers, whose movement is this client's. */
@@ -499,8 +543,16 @@ public final class SurfManager {
         if (strength <= 0 || f == null || Float.isNaN(f.swimHeight) || p.isSpectator() || p.getAbilities().flying) return;
         Entity e = p.getVehicle() instanceof AbstractBoat b && b.getControllingPassenger() == p ? b : p.isPassenger() ? null : p;
         if (e == null || !e.isInWater() || Math.abs(e.getY() - waterY) > 6) return;
-        double k = strength / WaterDrag.BLOCKS_PER_METRE;
-        WaterDrag.push(e, f.swim[0] * k, f.swim[1] * k, Math.max(0.1, e.getFluidHeight(FluidTags.WATER)));
+        double k = strength / WaterDrag.BLOCKS_PER_METRE, wave = Math.max(0, f.swimHeight), under = Math.max(0.1, e.getFluidHeight(FluidTags.WATER));
+        if (e == p && wave > 0.02) {
+            // (the wave stands over the still water, which is all the game knows)
+            under = Math.min(waterY + SURFACE + wave - p.getY(), p.getBbHeight());
+            SurfField g = field;
+            float ground = g == null ? Float.NaN : g.groundAt(p.getX(), p.getZ());
+            double feet = Float.isNaN(ground) ? 0 : Math.max(0, p.getY() - (waterY + SURFACE + ground));
+            WaterDrag.lift(p, f.swim[0] * strength, f.swim[1] * strength, f.swim[2] * strength, wave, Math.max(0, under), feet);
+        }
+        WaterDrag.push(e, f.swim[0] * k, f.swim[1] * k, Math.max(0.1, under));
     }
 
     // --- rivers ------------------------------------------------------------------------------------
@@ -538,7 +590,8 @@ public final class SurfManager {
         int ox = cx - RiverSurface.N / 2, oz = cz - RiverSurface.N / 2;
         float strength = Math.max(0.3f, RiverWater.isActive() ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength());
         double reach = reach(f) + 26;   // (the sheet goes with the viewer, this is made anew every 24 blocks)
-        riverJob = WORK.submit(() -> new RiverSurface(ox, oz, RiverWater::flow, flood, strength, f, reach));
+        int seaTop = level.getSeaLevel() - 1;
+        riverJob = WORK.submit(() -> new RiverSurface(ox, oz, RiverWater::flow, flood, strength, f, reach, seaTop));
     }
 
     /** What stands in the river: its waves, foam and slack ({@link Wakes}), wherever a shader pack shows the river's surface. */
@@ -566,6 +619,18 @@ public final class SurfManager {
     public static float[] riverTexels() {
         RiverSurface r = river;
         return r == null ? null : r.texels;
+    }
+
+    /** Its falls ({@link RiverSurface#lips}); from the same call's array. */
+    public static float[] riverLips(float[] texels) {
+        RiverSurface r = river;
+        return r == null || r.texels != texels ? null : r.lips;
+    }
+
+    /** What the sea does in the same columns ({@link RiverSurface#sea}); from the same call's array. */
+    public static float[] riverSea(float[] texels) {
+        RiverSurface r = river;
+        return r == null || r.texels != texels ? null : r.sea;
     }
 
     public static int riverSize() {

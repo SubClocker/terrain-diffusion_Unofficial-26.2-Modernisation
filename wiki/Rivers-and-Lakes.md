@@ -508,6 +508,16 @@ mobs, in main rivers, tributaries and small streams alike.
 | Large lowland river | 1500 m³/s, 0.012 % | 1.5 m/s | 2.5 m/s | 3.1 / 4.9 blocks/s | sprinting / no |
 | Gorge with rapids | 120 m³/s, 2 % | 2.6 m/s | 5.3 m/s | 5.3 / 10.5 blocks/s | no / no |
 
+That is mid-stream in rivers of a textbook's form. In a world, over all of the water from bank to bank (368,000 river columns
+in fourteen places of one world, 3.75 m a block, at the mean flow), half of the columns run slower than the first number and
+one in twenty faster than the second:
+
+| Width | Nearly level (under 0.03 %) | 0.2 to 1 % | 1 to 4 % | Steeper than 4 % | Fastest column |
+|---|---|---|---|---|---|
+| Brooks, under 12 m | 0.18 / 0.44 m/s | 0.30 / 0.56 m/s | 0.30 / 0.56 m/s | 0.48 / 0.76 m/s | 2.9 m/s |
+| Tributaries, 30 to 80 m | 0.62 / 1.64 m/s | 1.14 / 1.76 m/s | 1.44 / 2.18 m/s | 1.98 / 2.74 m/s | 3.4 m/s |
+| Rivers, 80 to 250 m | 1.08 / 2.02 m/s | 1.22 / 2.22 m/s | 1.48 / 2.30 m/s | 1.70 / 2.36 m/s | 3.1 m/s |
+
 **What it does to you.**
 
 - **Afloat** you drift at the water's own speed and swim in it as fast as in still water: across a river you land
@@ -560,6 +570,16 @@ this out again in the background, around each player and wherever frost would fr
   walls](#wakes-behind-rocks-piers-and-walls).
 - **Falling water.** Where the surface drops by one or more blocks, a sheet of water curves over the edge and falls, white
   as the river above it at first and whiter as it falls.
+  With Photon the upright sides of the falling water are a curtain too: clear at the lip, with a few white threads, closed
+  but for gaps further down, all froth where it goes into the pool. What the river carries over the lip in one moment stays
+  together on its way down, so the pattern falls as a body falls (after h blocks at the root of v0² + 2 g h, 7.7 blocks a
+  second below a three-block step) and is drawn out as it gets faster, for one block or for ten. It runs on round the
+  corners of the blocks. Water poured from a bucket stays as the pack draws it.
+  The blocks' corners are not seen: the sheet is drawn smooth, through the blocks of the curtain, rounded where the lip has a
+  corner, and its threads run on round it; from below its upper edge is one line, not a row of steps. In the gaps the ground behind
+  the fall shows, dark under a film of water; at the lip itself, where the river's own deep water stands behind, the sheet is
+  whole and has the river's colour. From the river above the lip the curtain is not seen: the water darkens over the last block, breaks white along the edge and runs over it
+  out of sight.
 - With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
   shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
   *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.

@@ -686,7 +686,9 @@ float td_wave_foam_cover(TdWaveState st, TdWaveSurface s, vec2 p, vec2 world_xz,
     }
     float caps = 1.0 - bare, streak = 0.0;
     if (lined > 0.0) streak = td_wave_streaks(world_xz, st.wind_dir, min(0.5, 1.6 * lined * w), td_wave_mpb(), td_wave_footprint);
-    float surf = clamp(5.0 * st.qb, 0.0, 0.9);             // breaking plus the foam it leaves (about 5 x as long)
+    // the share of the waves that break, each with the foam it leaves (about 5 x as long): where all of them do, half of the
+    // water is white at a time, a row for each wave with clearer water between
+    float surf = 0.5 * (1.0 - exp(-8.0 * st.qb));
     solid = max(solid, surf * surf) * clamp(uWaveCtl.x, 0.0, 1.0);
     return clamp(max(max(caps, 0.5 * streak), surf), 0.0, 1.0) * clamp(uWaveCtl.x, 0.0, 1.0);
 }
