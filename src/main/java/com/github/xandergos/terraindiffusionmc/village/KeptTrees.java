@@ -243,10 +243,7 @@ final class KeptTrees {
             return KeptTree.in(dx, dz) ? p.y() + k.ground[KeptTree.i(dx, dz)] : p.y();
         };
         plan.limits = limits(k);
-        plan.minX = cx - 16;
-        plan.minZ = cz - 16;
-        plan.maxX = cx + 31;
-        plan.maxZ = cz + 31;
+        plan.round(cx, cz);
         if (!LivingTreePlacer.place(level, plan, others)) return false;
         LivingTrees.add(level, plan.foot, c.species, c.form, p.seed(), c.years, c.full, c.height, TreeRecord.KEPT | (c.stout ? TreeRecord.STOUT : 0));
         return true;

@@ -757,6 +757,7 @@ public final class FloraFeature {
         plan.foot = pos;
         plan.height = TreeLife.heightAt(lf, years, full);
         plan.ground = (x, z) -> level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z);
+        if (level instanceof net.minecraft.server.level.WorldGenRegion r) plan.round(r.getCenter().getMinBlockX(), r.getCenter().getMinBlockZ());
         Neighbours none = new Neighbours();
         none.begin(plan.height, Math.max(1f, plan.height * lf.radiusOpen));
         if (!LivingTreePlacer.place(level, plan, none)) return false;
@@ -1375,10 +1376,7 @@ public final class FloraFeature {
             plan.height = t.height;
             plan.reset();
             plan.ground = this::groundY;
-            plan.minX = cx - 16;
-            plan.minZ = cz - 16;
-            plan.maxX = cx + 31;
-            plan.maxZ = cz + 31;
+            plan.round(cx, cz);
             int k = f.k(x, z);
             plan.bared = Math.max(f.rockP[k], smooth(2f, 5f, relief(x, z, 2)) * 0.7f);
             plan.stand = closed(x, z);
@@ -1499,7 +1497,7 @@ public final class FloraFeature {
             length = Math.min(length, Math.min(mx, mz) - 1f);
             if (town) for (float d = 0; d <= length; d += 1.5f) if (SettlementVeto.vetoed(x + Math.round(cos * d), z + Math.round(sin * d), false)) return false;
             return LivingTreePlacer.fallen(level, new BlockPos(x, y, z), wood, angle, length, radius, rot, roots, mossy, h,
-                    (gx, gz) -> f.inside(gx, gz) ? groundY(gx, gz) : NO_GROUND);
+                    LivingTreePlacer.round((gx, gz) -> f.inside(gx, gz) ? groundY(gx, gz) : NO_GROUND, cx, cz));
         }
 
         /** Woods whose trees sprout again from the stump. */
