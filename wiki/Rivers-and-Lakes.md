@@ -460,7 +460,11 @@ mod's own setting.
 **No cliffs on it.** In planet worlds low land beside the sea rises to a cliff where the planet marks its coast as cliffed. The bars of a
 delta are such low land, but laid down by the river: the delta hands on how much of the ground is the river's, and there the
 rise is taken back, coming in over the delta's landward edge. The dunes that stand behind a beach are taken back in the same way
-wherever the delta's shore is mud; where the waves have piled up sand, the delta has its own low beach ridges. Long islands in a wide arm stand up to one block above the rest.
+wherever the delta's shore is mud; where the waves have piled up sand, the delta has its own low beach ridges. Where the river comes down through a long
+lagoon, the part of it beside the delta is filled up as well; the filling ends in an uneven shore. Long islands in a wide arm stand up to one block above the rest.
+
+Above its arms the river runs as wide and as deep as its water makes it. It does not funnel out over its last kilometre as it does at
+an estuary, for the sea it once widened towards is land now.
 
 All mouths together carry what the river brings. Where waves could carry off more than six times the river's sand it builds nothing.
 Of two mouths close together the larger river has the delta.
@@ -780,7 +784,8 @@ versions 1 to 3 keep the mouths they have (`feature_versions` key `deltas`).
   Rivers under 40 m³/s cut none. A river that ends in a lagoon builds no delta in it.
 - To mend after preview 39: a river mouth without a delta widens within its own drainage cell only. Where the river comes
   into that cell less than about a kilometre before the sea, it is suddenly wider at the cell's border, with a straight edge.
-  Measured on real ground: 164 m of half width before the border and 294 m after it, for a river of 1,479 m³/s.
+  Measured on real ground, before that river had a delta: 164 m of half width before the border and 294 m after it, for a river of
+  1,479 m³/s. Above a delta this is mended.
 - To mend after preview 39, in new worlds only: cliffs on old low land beside large mouths. In planet worlds the step that raises cliffed
   coasts (`PlanetCliffs`) also raises the flood plain of a river there, though a flood plain is flat. It keeps clear of the channel by
   the height of the rise, 250 m at most, whatever the river's size. Measured on real ground: of the dry low land within 250 m of river water

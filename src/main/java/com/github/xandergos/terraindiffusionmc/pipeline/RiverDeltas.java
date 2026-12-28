@@ -675,13 +675,15 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         // the delta's own country: its new land, the old plain beside its arms, the sea before it
         float old = 1f - sm((away - 0.12f * d.radius) / (0.25f * d.radius + 200f));
         old = Math.max(old, 1f - sm((far - 500f) / 800f));
-        // (fading out before the grid's rim)
         float rr = i / d.px, cc = j / d.px, rim = Math.min(Math.min(rr, cc), Math.min(d.n - rr, d.n - cc));
-        old *= sm((rim - 1f) / 5f);
-        if (old <= 0f) return z;
+        if (old <= 0f || rim <= 1f) return z;
         // (metres from the grid's corner: the noise never sees the world's own coordinates)
         float mi = i * RES + 911f * (d.ci & 63), mj = j * RES + 517f * (d.cj & 63);
         float rough = noise.GetNoise(mi / 230f, mj / 230f), fine = noise.GetNoise(mi / 75f + 31f, mj / 75f - 17f), wide = noise.GetNoise(mi / 620f - 53f, mj / 620f + 7f);
+        // it all ends before the grid's rim: where the river comes down through a lagoon and has filled it up, in a ragged shore
+        float ends = sm((rim - 5.5f - 3f * wide - 1.5f * rough) / 3f);
+        old *= ends;
+        if (old <= 0f) return z;
         float shore = d.at(d.shore, i, j) + 0.35f * dx * rough + 0.15f * dx * fine;
         out[4] = shore;
         DeltaGrowth g = d.growth;
@@ -707,11 +709,12 @@ public final class RiverDeltas implements RiverRouter.Deltas {
                 // old land the tide has opened: a shallow funnel
                 return z + (floor - z) * old;
             }
-            float near = 1f - sm((away - 0.2f * d.radius) / (0.5f * d.radius));
+            // (fading out with the delta's own country, without a step in the sea floor)
+            float near = (1f - sm((away - 0.2f * d.radius) / (0.5f * d.radius))) * sm(3f * old);
             return floor > z ? z + (floor - z) * near : z;
         }
         // (the river's own land passes into the old plain without a step)
-        float fresh = Math.max(1f - sm((away + 0.1f * dx) / (0.8f * dx)), 1f - sm((z + 0.3f) / 0.6f)), time = born;
+        float fresh = ends * Math.max(1f - sm((away + 0.1f * dx) / (0.8f * dx)), 1f - sm((z + 0.3f) / 0.6f)), time = born;
         born *= fresh;
         waves *= fresh;
         // natural levees, higher where the river is older and larger; basins between them at the water's level

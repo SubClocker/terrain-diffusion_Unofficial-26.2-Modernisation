@@ -38,6 +38,8 @@ public final class RiverDelta {
     public final float mouthI, mouthJ;
     /** The river it grew from (as laid before it), and the vertex where its delta begins. */
     final RiverRouter.Reach river;
+    /** The same as wide as its water makes it ({@link #unopened}). */
+    private final RiverRouter.Reach laid;
     final int head;
     /** The arms, each from its fork to its end, counted as the river. */
     public final List<RiverRouter.Reach> arms = new ArrayList<>();
@@ -73,6 +75,7 @@ public final class RiverDelta {
         this.px = s.dx / RES;
         this.n = s.n;
         this.river = r;
+        laid = unopened(r);
         this.head = head;
         this.radius = radius;
         this.q = s.q;
@@ -97,7 +100,7 @@ public final class RiverDelta {
         for (RiverRouter.Reach a : arms) m += a.n - 1;
         float[] l = new float[8 * (m + r.n)];
         int k = 0;
-        for (int v = 1; v <= head; v++) k = line(l, k, r, v);
+        for (int v = 1; v <= head; v++) k = line(l, k, laid, v);
         for (RiverRouter.Reach a : arms) for (int v = 1; v < a.n; v++) k = line(l, k, a, v);
         lines = l;
         nLines = k;
@@ -402,7 +405,7 @@ public final class RiverDelta {
         }
         if (id == 0 && head > 0) {
             // eased from the river's own width at the head
-            float ratio = river.halfWidth[head] / Math.max(1f, hw[0]), deep = river.depth[head] / Math.max(0.1f, depth[0]);
+            float ratio = laid.halfWidth[head] / Math.max(1f, hw[0]), deep = laid.depth[head] / Math.max(0.1f, depth[0]);
             for (int k = 0; k < len; k++) {
                 float u = Math.min(1f, along[k] / (5f * w0));
                 hw[k] *= ratio + (1f - ratio) * u;
@@ -464,7 +467,7 @@ public final class RiverDelta {
         for (int k = 0; k < b.reaches.size(); k++) {
             RiverRouter.Reach r = b.reaches.get(k);
             if (home && same(r)) {
-                if (head >= 2) list.add(part(r, head + 1, false).moved(bi, bj));
+                if (head >= 2) list.add(part(laid, head + 1, false).moved(bi, bj));
                 continue;
             }
             // (what led the river on from its old mouth into the sea)
@@ -573,6 +576,33 @@ public final class RiverDelta {
         o.kind = r.kind;
         o.meandered = r.meandered;
         return narrowed(o, true);
+    }
+
+    /**
+     * The delta's river as it runs above any mouth. Laid as if there were no delta, it widens up to three times towards its old
+     * mouth, as an estuary does, and shoals over that mouth's bar; there is land now, and where the river comes over its cell's
+     * edge on that last stretch, the cell above has laid it plainly: it stood twice as wide on one side of the edge as on the
+     * other, with square shoulders.
+     */
+    private static RiverRouter.Reach unopened(RiverRouter.Reach r) {
+        if (r.discharge == null) return r;
+        int n = r.n, a = 0;
+        float[] hw = r.halfWidth.clone(), depth = r.depth.clone(), bank = r.bank.clone(), plain = r.plain == null ? null : r.plain.clone(), open = new float[n];
+        for (int k = 0; k < n; k++) {
+            open[k] = RiverRouter.opening(r.discharge[k], r.along[n - 1] - r.along[k]);
+            if (open[k] <= 1f || r.detail[k] <= 0f) a = k;
+        }
+        // (from there on with the share of its water's width that its banks give it where the opening begins, and the depth)
+        float share = hw[a] / open[a] / RiverRouter.halfWidthM(r.discharge[a]);
+        for (int k = 0; k < n; k++) {
+            if (k > a) depth[k] = Math.max(depth[k], depth[a] * HydroNetwork.depth(r.discharge[k]) / HydroNetwork.depth(r.discharge[a]));
+            float own = k <= a ? hw[k] / open[k] : Math.min(hw[k], share * RiverRouter.halfWidthM(r.discharge[k]));
+            if (own >= hw[k]) continue;
+            if (plain != null) plain[k] *= own / hw[k];
+            bank[k] = Math.max(Math.min(bank[k], own + 15f), bank[k] - (hw[k] - own));
+            hw[k] = own;
+        }
+        return r.with(hw, depth, bank, plain);
     }
 
     /** A river that opened towards the sea and now runs over the delta's land, as wide as its water makes it. */

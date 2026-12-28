@@ -136,6 +136,9 @@ final class CastlePlan {
     /** Whether a column belongs to the castle: walls, yards, ditch, its way. */
     boolean takes(int x, int z) { return t.in(x, z) && mine[t.i(x, z)]; }
 
+    /** Whether a yard runs out into a point between two walls at any size; only in worlds made before that was mended. */
+    boolean pointed() { return castle.pointed(); }
+
     /** Whether a column lies within the walls. */
     boolean walled(int x, int z) { return castle.walled(stage, x, z); }
 

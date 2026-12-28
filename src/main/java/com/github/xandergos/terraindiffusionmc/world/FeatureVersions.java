@@ -40,6 +40,7 @@ public final class FeatureVersions {
         changed |= WorldDeltas.set(s.getFeatureVersion(WorldDeltas.KEY, WorldDeltas.BY_MOUTH));
         changed |= WorldSeaDepth.set(s.getFeatureVersion(WorldSeaDepth.KEY, WorldSeaDepth.ROOT));
         WorldPatches.set(s.getFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED));
+        WorldCastles.set(s.getFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED));
         // worlds made before the setting too: what is not built yet follows it
         WorldStructures.set(s.getFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT));
         WorldStructures.consumePending();
@@ -58,6 +59,7 @@ public final class FeatureVersions {
         WorldDeltas.set(WorldDeltas.forNewWorld());
         WorldSeaDepth.set(WorldSeaDepth.forNewWorld());
         WorldPatches.set(WorldPatches.CURRENT);
+        WorldCastles.set(WorldCastles.CURRENT);
         WorldStructures.set(WorldStructures.pendingOrDefault());
     }
 
@@ -73,6 +75,7 @@ public final class FeatureVersions {
         WorldDeltas.set(WorldDeltas.BY_MOUTH);
         WorldSeaDepth.set(WorldSeaDepth.ROOT);
         WorldPatches.set(WorldPatches.SCATTERED);
+        WorldCastles.set(WorldCastles.POINTED);
         WorldStructures.set(WorldStructures.DEFAULT);
     }
 
@@ -88,6 +91,7 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldDeltas.KEY, WorldDeltas.version());
         s.setFeatureVersion(WorldSeaDepth.KEY, WorldSeaDepth.version());
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.CURRENT);
+        s.setFeatureVersion(WorldCastles.KEY, WorldCastles.CURRENT);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.pendingOrDefault());
     }
 
@@ -103,6 +107,7 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldDeltas.KEY, WorldDeltas.BY_MOUTH);
         s.setFeatureVersion(WorldSeaDepth.KEY, WorldSeaDepth.ROOT);
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED);
+        s.setFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT);
     }
 }

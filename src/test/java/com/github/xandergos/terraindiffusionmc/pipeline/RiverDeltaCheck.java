@@ -133,6 +133,8 @@ public final class RiverDeltaCheck {
         banks(name, d);
 
         if (wants(name, "ground")) kept(p, name, all, d);
+        if (wants(name, "ground")) rims(p, name, d);
+        if (wants(name, "ground")) widths(p, name, d);
 
         if (wants(name, "ground")) d = ground(p, name, sand, waves, tide, all, d);
 
@@ -269,6 +271,119 @@ public final class RiverDeltaCheck {
         }
         say(own > 0 && left == 0 && old > 0 && lost == 0, "%s: all land raised by 100 m as if by a cliff: on %d pixels of the river's own ground %d still stand up, on %d outside the delta %d have lost it", name, own, left, old, lost);
     }
+
+    /**
+     * What a delta has changed ends before the rim of its grid, without a step and without a ruler line: no new land beside the rim, and no long
+     * straight stretch where new ground ends in water as it was (where it lies against the old shore it follows that): none longer than the
+     * old coast has here, or than {@link #STRAIGHT}.
+     */
+    private static void rims(WorldPipeline p, String name, RiverDelta d) {
+        int size = (int) Math.ceil(d.n * d.px), wide = size + 8, band = 192, land = 0, near = 0, most = 0, mostI = 0, mostJ = 0, coast = 0;
+        float step = 0f;
+        int stepI = 0, stepJ = 0;
+        // how long the edge between changed and unchanged ground has run straight on: down each column, and along each row (and the old coast's)
+        int[] down = new int[wide], coastDown = new int[wide];
+        for (int from = 0; from < size + 6; from += band) {
+            int h = Math.min(band, size + 6 - from) + 1, i0 = d.oi - 4 + from, j0 = d.oj - 4;
+            float[] was = p.getElevationBeforeDeltas(i0, j0, i0 + h, j0 + wide), is = p.getFineElevation(i0, j0, i0 + h, j0 + wide);
+            for (int y = 0; y < h - 1; y++) {
+                int along = 0, coastAlong = 0;
+                for (int x = 0; x < wide - 1; x++) {
+                    int q = y * wide + x;
+                    boolean right = ends(is, was, q, q + 1), under = ends(is, was, q, q + wide);
+                    if (is[q] >= 0f && was[q] < 0f) {
+                        land++;
+                        float rr = (i0 + y + 0.5f - d.oi) / d.px, cc = (j0 + x + 0.5f - d.oj) / d.px;
+                        if (Math.min(Math.min(rr, cc), Math.min(d.n - rr, d.n - cc)) < 1f) near++;
+                    }
+                    for (int o : new int[]{q + 1, q + wide}) {
+                        // (steeper than it was)
+                        float up = Math.abs(is[q] - is[o]) - Math.abs(was[q] - was[o]);
+                        if (Math.min(Math.abs(is[q] - was[q]), Math.abs(is[o] - was[o])) >= 0.01f || up <= step) continue;
+                        step = up;
+                        stepI = i0 + y;
+                        stepJ = j0 + x;
+                    }
+                    along = under ? along + 1 : 0;
+                    down[x] = right ? down[x] + 1 : 0;
+                    coastAlong = was[q] < 0f != was[q + wide] < 0f ? coastAlong + 1 : 0;
+                    coastDown[x] = was[q] < 0f != was[q + 1] < 0f ? coastDown[x] + 1 : 0;
+                    coast = Math.max(coast, Math.max(coastAlong, coastDown[x]));
+                    if (Math.max(along, down[x]) > most) {
+                        most = Math.max(along, down[x]);
+                        mostI = i0 + y;
+                        mostJ = j0 + x;
+                    }
+                }
+            }
+        }
+        say(land > 0 && near == 0 && most <= Math.max(STRAIGHT, coast), "%s: the end of what the delta has changed: of %d pixels of new land %d beside the rim of its grid; the longest straight edge in the water %d pixels (at %d %d; the old coast's %d, at most that or %d)", name, land, near, most, mostI, mostJ, coast, STRAIGHT);
+        say(step <= STEP, "%s: the largest step it makes there %.1f m (at %d %d; at most %.1f)", name, step, stepI, stepJ, STEP);
+    }
+
+    /** Whether changed ground at one of two places ends against water as it was at the other. */
+    private static boolean ends(float[] is, float[] was, int a, int b) {
+        float x = Math.abs(is[a] - was[a]), y = Math.abs(is[b] - was[b]);
+        return Math.min(x, y) < 0.01f && Math.max(x, y) > 0.3f && was[x < y ? a : b] < 0f;
+    }
+
+    /**
+     * The edges between the cells do not show: a river crossing one is as wide and as deep on both sides. Rivers with a mouth of their own
+     * and no delta are only counted: they widen towards the sea within their mouth's cell alone (known, see the wiki).
+     */
+    private static void widths(WorldPipeline p, String name, RiverDelta d) {
+        int cell = HydroNetwork.CELL, size = (int) (d.n * d.px), crossings = 0, alone = 0, wideI = 0, wideJ = 0, mouths = 0, wider = 0;
+        float width = 1f, depth = 1f, widest = 0f;
+        int a0 = Math.floorDiv(d.oi, cell) - 1, a1 = Math.floorDiv(d.oi + size, cell), b0 = Math.floorDiv(d.oj, cell) - 1, b1 = Math.floorDiv(d.oj + size, cell);
+        for (int a = a0; a <= a1; a++)
+            for (int b = b0; b <= b1; b++) {
+                RiverRouter.CellRivers c = p.rivers().cell(a, b);
+                for (int side = 0; side < 2; side++) {
+                    RiverRouter.CellRivers next = side == 0 ? p.rivers().cell(a + 1, b) : p.rivers().cell(a, b + 1);
+                    for (RiverRouter.Reach r : c.reaches)
+                        for (int e = 0; e < 2; e++) {
+                            int k = e == 0 ? 0 : r.n - 1;
+                            double i = r.i[k] + (double) c.oi, j = r.j[k] + (double) c.oj;
+                            if (r.kind == RiverRouter.OXBOW || r.detail[k] > 0f || Math.abs(side == 0 ? i - (a + 1) * cell : j - (b + 1) * cell) > 0.02) continue;
+                            float w = Float.MAX_VALUE, h = 0f, half = 0f;
+                            boolean mouth = false;
+                            for (RiverRouter.Reach o : next.reaches)
+                                for (int u = 0; u < o.n; u += Math.max(1, o.n - 1))
+                                    if (Math.hypot(o.i[u] + (double) next.oi - i, o.j[u] + (double) next.oj - j) < 0.05) {
+                                        float x = Math.max(o.halfWidth[u] / r.halfWidth[k], r.halfWidth[k] / o.halfWidth[u]);
+                                        if (x >= w) continue;
+                                        w = x;
+                                        mouth = r.mouth || o.mouth;
+                                        half = Math.max(o.halfWidth[u], r.halfWidth[k]);
+                                        h = Math.max(o.depth[u] / r.depth[k], r.depth[k] / o.depth[u]);
+                                    }
+                            if (w == Float.MAX_VALUE) {
+                                alone++;
+                                continue;
+                            }
+                            crossings++;
+                            depth = Math.max(depth, h);
+                            if (mouth) {
+                                mouths++;
+                                if (w > 1.05f) {
+                                    wider++;
+                                    widest = Math.max(widest, half);
+                                }
+                                continue;
+                            }
+                            if (w <= width) continue;
+                            width = w;
+                            wideI = (int) i;
+                            wideJ = (int) j;
+                        }
+                }
+            }
+        say(crossings > mouths && width <= 1.05f && depth <= 1.05f, "%s: %d rivers cross from one cell into the next, as wide on both sides to %.3f times (at %d %d) and as deep to %.3f times (at most 1.05); %d end on an edge; of %d with a mouth of their own near by %d are wider on one side, the largest of them %.1f m from its middle to its bank", name, crossings, width, wideI, wideJ, depth, alone, mouths, wider, widest);
+    }
+
+    /** Longest straight edge (native pixels, 300 m) and largest step (m) where a delta's ground ends. */
+    private static final int STRAIGHT = 10;
+    private static final float STEP = 3f;
 
     /** Whether every arm has land on both sides, but for its last four widths before a mouth, and whether the water at every mouth leads out to the delta's rim. */
     private static void banks(String name, RiverDelta d) {
