@@ -180,6 +180,7 @@ final class Life {
 
     /** A shelf with a pot before the windows, one kind of flower in the whole house. */
     private void sills(Face a, int row) {
+        if (row < 2) return;   // the yard is brought to the floor: a sill one block above it stands at the hands of whoever passes
         BlockState pot = k.flowerPot(), shelf = B((l.frameWood.equals("bamboo") ? "jungle" : l.frameWood) + "_trapdoor").trySetValue(BlockStateProperties.HALF, net.minecraft.world.level.block.state.properties.Half.TOP);
         int n = 0;
         for (int i = 1; i < a.n - 1; i++) {
@@ -190,9 +191,9 @@ final class Life {
         }
     }
 
-    /** Whether the land before a window is so high that somebody walks beside what stands on its sill, as where a street climbs along the house. */
+    /** Whether somebody walks beside what stands on the sill of a window, as where a street climbs along the house: the land before it or a step to the side is no more than a block lower. */
     private boolean onGround(Face a, int i, int row) {
-        for (int o = 1; o < 4; o++) if (k.ground(a.px(i, o), a.pz(i, o)) >= row) return true;
+        for (int o = 1; o < 4; o++) for (int s = -2; s < 3; s++) if (k.ground(a.px(i + s, o), a.pz(i + s, o)) >= row - 1) return true;
         return false;
     }
 

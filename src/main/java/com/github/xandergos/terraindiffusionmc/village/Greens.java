@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -160,6 +161,32 @@ final class Greens {
      * green edge of a way the grass runs in round the trunk. A grate lies only where there is paving on all sides.
      */
     static void pit(Layout l, int x, int z, int y, Pit k, boolean thick, Palette p, Paving.Stones st, float mean) {
+        BlockState[] was = ground(l, x, z, y);
+        dig(l, x, z, y, k, thick, p, st, mean);
+        l.beds.put(BlockPos.asLong(x, y, z), new BlockState[][]{was, ground(l, x, z, y)});
+    }
+
+    /** Fills the bed of a tree in again: the paving is as if it had never been. What has been laid there since stays. */
+    static void fill(Layout l, int x, int z, int y) {
+        BlockState[][] bed = l.beds.remove(BlockPos.asLong(x, y, z));
+        if (bed == null) return;
+        BlockState[] now = ground(l, x, z, y);
+        for (int i = 0; i < now.length; i++) {
+            if (bed[1][i] == bed[0][i] || now[i] != bed[1][i]) continue;
+            int cx = x - 2 + i % 6, cz = z - 2 + i / 6 % 6, cy = y - 2 + i / 36;
+            if (bed[0][i] == null) l.o.remove(cx, cy, cz);
+            else l.o.set(cx, cy, cz, bed[0][i]);
+        }
+    }
+
+    /** All that a bed can change: two blocks round a trunk that may be two wide, from two below its foot up to it. */
+    private static BlockState[] ground(Layout l, int x, int z, int y) {
+        BlockState[] b = new BlockState[108];
+        for (int i = 0; i < b.length; i++) b[i] = l.o.get(x - 2 + i % 6, y - 2 + i / 36, z - 2 + i / 6 % 6);
+        return b;
+    }
+
+    private static void dig(Layout l, int x, int z, int y, Pit k, boolean thick, Palette p, Paving.Stones st, float mean) {
         int in = thick ? 1 : 0;
         boolean open = false, whole = true;
         for (int dz = -1; dz <= in + 1; dz++)

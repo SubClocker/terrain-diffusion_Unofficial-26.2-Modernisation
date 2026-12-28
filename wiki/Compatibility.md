@@ -145,9 +145,9 @@ The mod's own **wind sounds** play in the vanilla **Weather** category and can b
 
 ### Sound Physics Remastered
 
-- With it installed, every sound of this mod that has a place goes through it: leaves, grass, sand, rivers, lakes, surf, the whistle at walls and thunder. The wind from its direction and the distant surf get a place too: 24 blocks out in their direction, over the ground, so that a house or the rock of a cave is between.
-- What stays with this mod is the air at your own ear: the wind all around, its gusts, and the soft bed of leaves, grass and sand. These have no place, and Sound Physics leaves out such sounds. They are muffled under cover as they are without it.
-- Sound Physics works a sound out once, as it starts. The mod's own long sounds are worked out again once or twice a second, one per tick at most, because you walk and doors open. If you have switched on its own *update moving sounds*, it does this itself.
+- With it installed, every sound of this mod that has a place goes through it: leaves, grass, reeds, sand and snow, rivers, falls and lapping banks, surf, the whistle at walls and bars, and thunder. The wind from its direction and the distant surf get a place too: 24 blocks out in their direction, over the ground, so that a house or the rock of a cave is between.
+- What stays with this mod is the wind in your own ears: it has no place, and Sound Physics leaves out such sounds. It is muffled under cover as it is without it. With **Sounds around you** switched off no sound but thunder has a place.
+- Sound Physics works a sound out once, as it starts. The mod's own sounds are worked out again once or twice a second while they play, one per tick at most, because you walk and doors open; the muffling then changes over about a third of a second, not at once. If you have switched on its own *update moving sounds*, it does this itself.
 - Where Sound Physics works on a sound, this mod's own muffling of it is off, so nothing is muffled twice.
 - Sound Physics counts a block of leaves as a quarter of a stone wall, and a trunk as a whole one. For the mod's own sounds the leaves and living trunks on the way to you are left out: a stream behind a wood is not heard as if behind a wall.
 - A river, a wood, the surf or the wind is no single point. Where walls hide its middle, it is heard from the part of it that is hidden least: indoors the stream comes in by the open door, hardly softer than outside; shut the door and its high sounds are gone.
@@ -175,6 +175,7 @@ The world option **Structures** decides which of the game's own structures the o
 - A few items come only from what "Realistic" leaves out: sponges, echo shards and swift sneak, heavy cores (the mace), and most armour trims.
 - Structures of other mods and data packs are never touched, and neither are the Nether and the End.
 - Villages are always the mod's own.
+- A cartographer's map and a dolphin lead to a structure on land that is already made or whose terrain is known, which is what lies within about a kilometre of where you have just been. With nothing there the cartographer has no such map to sell. The treasure map in a wreck's chest goes farther if it has to, and the game stands still while it searches.
 - A world made before this option follows "Realistic" in the chunks it has not made yet.
 
 ### Mods that assume sea level 63

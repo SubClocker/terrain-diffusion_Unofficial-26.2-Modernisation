@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import java.util.concurrent.CompletableFuture;
@@ -292,7 +293,7 @@ abstract class LoneStand {
         private record Seen(LoneStand stand, long id, int shift) {
         }
 
-        private final ConcurrentHashMap<Long, CompletableFuture<S>> all = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<Long, Shared<S>> all = new ConcurrentHashMap<>();
         private final String what;
         private volatile Seen[] seen = new Seen[0];
 
@@ -315,14 +316,14 @@ abstract class LoneStand {
          * @param none  is told once that nothing did, which is written down for good
          */
         S of(long id, int world, int shift, Supplier<S> plan, Runnable none) {
-            CompletableFuture<S> f = all.get(id);
+            Shared<S> f = all.get(id);
             if (f == null) {
                 Home h = Home.now();
                 if (world != h.world()) {   // one of a world that is closed
                     SettlementIndex.miss();
                     return null;
                 }
-                CompletableFuture<S> mine = new CompletableFuture<>();
+                Shared<S> mine = new Shared<>();
                 f = h.put(all, id, mine);
                 if (f == mine) {
                     int before = RoadNetwork.misses();
@@ -335,15 +336,16 @@ abstract class LoneStand {
                         else if (known && s.end != null) RoadBook.note(h, s.end, s.walk);   // (not where a road was left out)
                     } catch (RuntimeException e) {
                         known = false;
-                        BROKEN.incrementAndGet();
-                        LoggerFactory.getLogger(LoneStand.class).warn("Planning the {} {} failed", what, id, e);
+                        if (!LocalTerrainProvider.letGo()) BROKEN.incrementAndGet();
+                        if (!LocalTerrainProvider.letGo()) LoggerFactory.getLogger(LoneStand.class).warn("Planning the {} {} failed", what, id, e);
                     } finally {
                         if (!known) all.remove(id, mine);
-                        mine.complete(known ? s : null);
+                        mine.done(known ? s : null, !known);
                     }
                 }
             }
             S s = f.join();
+            if (f.again()) return of(id, world, shift, plan, none);
             if (s != null) see(new Seen(s, id, shift), world);
             else if (all.get(id) != f) SettlementIndex.miss();   // it was given up, by whichever thread
             return s;

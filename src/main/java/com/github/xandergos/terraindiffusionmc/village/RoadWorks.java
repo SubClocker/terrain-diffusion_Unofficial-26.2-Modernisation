@@ -515,11 +515,35 @@ final class RoadWorks {
                         q = beside(w, i, (h & 1) == 0 ? side : -side, b, b == BuildingType.WAYSIDE_CHAPEL ? (int) (h >>> 11 & 1) : size(b, w.cls(), h), b == BuildingType.INN && w.cls() <= RoadNetwork.TRUNK ? 7 : b == BuildingType.WAYSIDE_CHAPEL ? 2 : 4, h);
                         if (q != null) grounds(w, i, q, new Stop(0, b, side, h));
                     }
-                if (q == null && keep) tile.notes.add("nothing stands at the crossroads of " + SettlementNames.of(end.bare));
+                if (q == null && !halt(w, e, end.bare.seed()) && keep) tile.notes.add("nothing stands at the crossroads of " + SettlementNames.of(end.bare));
                 int i = e == 0 ? 0 : w.r.n - 1;
                 if (all.size() > 1) post(w, i, all);
                 board(w, e == 0 ? Math.min(9, w.r.n - 1) : Math.max(0, w.r.n - 10), SettlementNames.of(end.bare));
             }
+    }
+
+    /** A trough with water and a bench, under a tree if there is room for one, near an end of a road where no house stands; whether they are there. */
+    private boolean halt(RoadTile.Way w, int e, long seed) {
+        Palette pal = pals[w.order];
+        for (int k = 3; k < 46; k += 2) {
+            int i = e == 0 ? k : w.r.n - 1 - k;
+            if (i < 3 || i > w.r.n - 4 || w.r.spanAt(i) != null) continue;
+            double h = w.r.heading(i);
+            Direction al = SettlementPlanner.positive(Things.dir(h));
+            for (double off = w.r.p.half + 1.6; off < w.r.p.half + 6; off += 0.5)
+                for (int side = -1; side <= 1; side += 2) {
+                    int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * side * off), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * side * off), y = t.ground(x, z);
+                    int bx = x + al.getStepX() * 4, bz = z + al.getStepZ() * 4, by = t.ground(bx, bz);
+                    if (!inner(x, z, KEEP) || !inner(bx, bz, KEEP) || !open(x, z, 1, y) || !open(bx, bz, 1, by) || Math.abs(y - w.r.y[i]) > 1.6 || Math.abs(by - y) > 1) continue;
+                    Direction in = Things.dir(Math.atan2(w.r.z[i] - z - 0.5, w.r.x[i] - x - 0.5));
+                    Things.trough(l, x, z, y, al, 2, pal);
+                    Things.bench(l, bx, bz, by, al, in, 2, pal, (seed & 3) == 0);
+                    int tx = bx - in.getStepX() * 3, tz = bz - in.getStepZ() * 3;
+                    if (open(tx, tz, 1, t.ground(tx, tz))) Things.tree(l, tx, tz, t.ground(tx, tz), Things.treeOf(pal, false, u(seed, 1, 1)), Things.Age.GROWN, Things.Use.WAYSIDE, seed);
+                    return true;
+                }
+        }
+        return false;
     }
 
     /** A board with a name beside a road. */

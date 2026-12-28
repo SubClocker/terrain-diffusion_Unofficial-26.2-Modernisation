@@ -446,10 +446,24 @@ final class ExplorerApi {
         else ExplorerServer.sendJson(ex, 200, c);
     }
 
-    /** GET /api/settlements/plan?x&z: the map of the settlement whose listed centre is block (x, z), as far as there is one ({@link ExplorerSettlements#plan}). */
+    /**
+     * GET /api/settlements/plan?x&z: the map of the settlement whose listed centre is block (x, z), as far as there is one
+     * ({@link ExplorerSettlements#plan}); ?sight=ID (hexadecimal): that of a monastery or castle.
+     */
     private static void handleSettlementPlan(HttpExchange ex) throws IOException {
         if (!get(ex)) return;
         Map<String, String> q = query(ex);
+        if (q.get("sight") != null) {
+            Map<String, Object> p = null;
+            try {
+                p = ExplorerSettlements.plan(Long.parseUnsignedLong(q.get("sight"), 16), ExplorerServer.eyes(ex));
+            } catch (NumberFormatException e) {
+                // (no such id)
+            }
+            if (p == null) ExplorerServer.sendError(ex, 404, "There is no such place.");
+            else ExplorerServer.sendJson(ex, 200, p);
+            return;
+        }
         double x = num(q, "x"), z = num(q, "z");
         if (!(Math.abs(x) <= 1e8) || !(Math.abs(z) <= 1e8)) {
             ExplorerServer.sendError(ex, 400, "Missing or bad position.");

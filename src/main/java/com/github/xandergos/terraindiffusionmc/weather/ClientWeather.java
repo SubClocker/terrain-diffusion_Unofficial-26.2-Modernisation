@@ -413,11 +413,8 @@ public final class ClientWeather {
      */
     private static void gusts() {
         float t = ticks / 20f;
-        float n = 0.55f * STRENGTH.GetNoise(t / 20f, 0f) + 0.30f * STRENGTH.GetNoise(t / 6f, 50f)
-                + 0.15f * STRENGTH.GetNoise(t / 2f, 100f);
         float g = gustiness;
-        float up = Math.max(0f, n);
-        float factor = Math.max(0.05f, 1f + 2.3f * g * n + 2.6f * g * up * up);
+        float factor = gustFactor(t, 0f, g);
         float mean = (float) Math.hypot(localU, localV);
         float veer = (1.6f * g + 1.2f / (1f + mean))
                 * (0.7f * VEER.GetNoise(t / 8f, 0f) + 0.3f * VEER.GetNoise(t / 3f, 50f));
@@ -433,6 +430,14 @@ public final class ClientWeather {
         float p = 0f;
         for (float v : RECENT) p = Math.max(p, v);
         peak = p;
+    }
+
+    /** The gust over the mean wind at second t for a gustiness g, {@code beside} blocks beside the player across the wind. */
+    static float gustFactor(float t, float beside, float g) {
+        float n = 0.55f * STRENGTH.GetNoise(t / 20f, beside / 60f) + 0.30f * STRENGTH.GetNoise(t / 6f, 50f + beside / 18f)
+                + 0.15f * STRENGTH.GetNoise(t / 2f, 100f + beside / 6f);
+        float up = Math.max(0f, n);
+        return Math.max(0.05f, 1f + 2.3f * g * n + 2.6f * g * up * up);
     }
 
     private static FastNoiseLite noise(int seed) {
@@ -711,17 +716,16 @@ public final class ClientWeather {
     }
 
     /**
-     * Instantaneous gust-field speed, m/s (§3.2): |V|·(1 + I·clamp(n, −2.5, 3.2)), n unit-variance noise advected with the
-     * wind (L_g ≈ 100 m, T_g ≈ 8 s), the same at every point of a gust.
+     * The open-air wind now at a place, with the gusts and lulls the player at (hereX, hereZ) sees and feels: a gust gets
+     * there as much earlier or later as the wind needs for the way, and beside the player it is a little another one.
      */
-    public static float gustAt(double x, double y, double z, float partialTick) {
+    public static float gustAt(double x, double y, double z, double hereX, double hereZ) {
         float[] uvi = UVI.get();
         windAt(x, y, z, uvi);
-        double mpb = metresPerBlock(), t = (ticks + partialTick) / 20.0;
-        double xm = x * mpb - uvi[0] * t, zm = z * mpb - uvi[1] * t;
-        double n = GUST.GetNoise((float) (xm / 100.0), (float) (zm / 100.0), (float) (t / 8.0)) / 0.3;
         double speed = Math.hypot(uvi[0], uvi[1]);
-        return (float) (speed * Math.max(0.0, 1.0 + uvi[2] * Math.max(-2.5, Math.min(3.2, n))));
+        if (speed < 0.01) return 0f;
+        double u = uvi[0] / speed, v = uvi[1] / speed, dx = x - hereX, dz = z - hereZ;
+        return (float) speed * gustFactor((float) (ticks / 20.0 - (dx * u + dz * v) / Math.max(speed, 1.5)), (float) (dz * u - dx * v), uvi[2]);
     }
 
     /** |V| at the player smoothed over 40 ticks, m/s (the HUD's "W"). */
@@ -859,7 +863,6 @@ public final class ClientWeather {
             DIAG = ThreadLocal.withInitial(Column::blank), UVI = ThreadLocal.withInitial(() -> new float[3]);
     private static final com.github.xandergos.terraindiffusionmc.weather.core.RegionalView REGIONAL = new ClientPages.PagesRegional(PAGES);
     private static final ClientPages.PagesMicro MICRO = new ClientPages.PagesMicro(PAGES);
-    private static final FastNoiseLite GUST = noise(0x6A57);
     private static volatile double obsX = Double.NaN, obsY = Double.NaN, obsZ = Double.NaN;
     private static volatile java.util.List<com.github.xandergos.terraindiffusionmc.weather.core.ConvCell> cells = java.util.List.of();
     private static float hudMean, hudI;

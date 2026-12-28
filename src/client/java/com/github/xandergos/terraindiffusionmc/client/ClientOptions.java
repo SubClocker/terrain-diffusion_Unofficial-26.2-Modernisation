@@ -55,6 +55,7 @@ public final class ClientOptions {
         choice("calendar_position", ClientSettings.CalendarPosition.TOP_LEFT, CALENDAR, ClientSettings::calendarPosition, ClientSettings::setCalendarPosition);
 
         flag("wind_sounds", true, SOUNDS, ClientSettings::windSounds, ClientSettings::setWindSounds);
+        percent("nature_volume", 100, 0, 200, 5, SOUNDS, ClientSettings::natureVolume, ClientSettings::setNatureVolume);
         percent("wind_volume", 100, 0, 200, 5, SOUNDS, ClientSettings::windVolume, ClientSettings::setWindVolume);
         flag("gust_swells", true, SOUNDS, ClientSettings::gustSwells, ClientSettings::setGustSwells);
         percent("foliage_volume", 100, 0, 200, 5, SOUNDS, ClientSettings::foliageVolume, ClientSettings::setFoliageVolume);
