@@ -33,7 +33,7 @@ Related pages: [[Plate Tectonics]] · [[Geology]] · [[Biome Selection]] · [[Bi
 - **Geothermal fields** are small patches (median 12 km²) within a few km to about 30 km of a young volcanic centre,
   held on valley floors and gentle ground. Travertine terraces form below them where the spring water crossed
   limestone or is rich in CO₂. Both now occur in cold climates too (Iceland, Kamchatka).
-- About **6-8 %** of the land is volcanic rock (Earth: about 6 %); geothermal fields cover about **0.01 %** of it.
+- About **5-7 %** of the land is volcanic ground (Earth: about 6 % volcanic rock); geothermal fields cover about **0.01 %** of it.
 
 ## Young volcanic centres
 
@@ -121,7 +121,8 @@ these biomes needs a warm summer any more.
 
 Things that follow the same field automatically: **black sand** on volcanic coasts and near young centres, **andosols**
 in humid volcanic country, the **fertile volcanic soil** bonus for farms, the volcanic **strata** (thick lobed
-flows), and the explorer's **Surface rock** layer.
+flows), and the explorer's **Surface rock** layer. In new worlds whose rock has a history the strata follow that history: young
+volcanoes lay lava and ash there too, but old volcanic ground and floods of basalt mostly lie on other rock (see [[Geology]]).
 
 ## Endless worlds
 
@@ -140,25 +141,26 @@ Geothermal fields, travertine and the biomes then follow the same rules as on pl
 
 **Where they lie follows the seed** in new worlds whose rock has a history (`worldgen.rock_history`, see [[Geology]]): the seed moves
 the whole layout, everything in it together. A world begins on a young volcano about as rarely as any other place lies on one
-(1.7 %). In worlds made before, and with that option off, the layout is the same for every seed, and the middle of the world
-lies on the flank of an arc volcano. The borders of the other rock provinces do not depend on the seed.
+(1.7 %). Endless worlds made before that, and those with the option off, all lie in the same corner of the layout: there the middle
+of every world is the flank of the same arc volcano. The borders of the other rock provinces do not depend on the seed.
 
 ## Numbers
 
-Measured on the EARTH preset, seed 3997601788640906987, and the endless test world (seed 4940325895194806924;
-there the share is over a 6,000 × 6,000 km area, since the volcanism does not depend on the land). Before: the old
-rule (22 km province cells, volcanic below −0.90; geothermal where a 3 km noise exceeded 0.55 and the warmest month
-was above 6 °C).
+The planets were measured on the EARTH preset, seed 3997601788640906987. Before: the old rule (22 km province cells,
+volcanic below −0.90; geothermal where a 3 km noise exceeded 0.55 and the warmest month was above 6 °C). The endless
+column is the mean of 200 new worlds of other seeds, 10,000 places in the middle 6,000 × 6,000 km of each, land and
+sea alike, since the volcanism does not depend on the land. From world to world the volcanic ground differs between
+4.3 and 9.6 %, mostly by the floods of basalt: one world in ten has none of them there, another one in ten over 2 %.
 
 | | EARTH, plates off | EARTH, plates on | Endless |
 |---|---|---|---|
-| Volcanic rock, % of land (Earth ≈ 6 %) | 4.96 → 2.12 | 4.96 → 5.17 | 5.02 → 8.07 |
-| … of which arc / rift / hotspot / flood / old | 1.49 / 0.21 / 0.01 / 0.42 / – | 4.83 / – / – / 0.28 / – | 2.48 / 1.02 / 0.36 / 2.74 / 1.47 |
-| Recent volcanism (intensity > 0.3), % of land | 0.56 | 0.72 | 1.63 |
+| Volcanic ground, % of land (Earth ≈ 6 %) | 4.96 → 2.12 | 4.96 → 5.17 | 6.6 |
+| … of which arc / rift / hotspot / flood / old | 1.49 / 0.21 / 0.01 / 0.42 / – | 4.83 / – / – / 0.28 / – | 2.7 / 0.9 / 0.5 / 1.1 / 1.4 |
+| Recent volcanism (intensity > 0.3), % of land | 0.56 | 0.72 | 1.8 |
 | Young centres (arc / rift / hotspot) | 690 (469 / 218 / 3) | 1073 (1017 / 13 / 43) | noise lattice |
 | Geothermal fields on land | 801 | 1035 | – |
-| Geothermal ground, % of land, before → after (inside the fields, before the slope and valley tests) | 0.31 → 0.010 | 0.31 → 0.011 | 0.33 → 0.035 |
-| Distance from geothermal ground to the nearest young centre, median / 90th percentile, before → after | 761 / 2000 → 10 / 15 km | 866 / 2000 → 11 / 16 km | 614 / 736 → 15 / 18 km |
+| Geothermal ground, % of land, before → after (inside the fields, before the slope and valley tests) | 0.31 → 0.010 | 0.31 → 0.011 | 0.02 |
+| Distance from geothermal ground to the nearest young centre, median / 90th percentile, before → after | 761 / 2000 → 10 / 15 km | 866 / 2000 → 11 / 16 km | 11 / 17 km |
 | Share within 30 km of a young centre, before → after | 0.8 % → 100 % | 1.4 % → 100 % | – |
 | Geothermal ground on stable interiors (cratons), before → after | 40 % → 2 of 801 fields | 33 % → 9 of 1035 fields | – |
 
