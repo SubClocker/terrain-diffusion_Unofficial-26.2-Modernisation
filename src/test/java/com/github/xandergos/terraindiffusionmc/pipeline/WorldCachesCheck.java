@@ -67,7 +67,7 @@ public final class WorldCachesCheck {
                 "pipeline.DesertDunes.noises", "pipeline.GaussianNoisePatch.TILES", "worldgen.GroundDecorFeature.patches",
                 "worldgen.periglacial.PatternedGround.shared", "worldgen.wetland.PeatBog.sampler");
         not("the same in every world: made of a file of the mod, of constants, or of the game's own lists of blocks and biomes",
-                "pipeline.ModelAssetManager.HASHES", "pipeline.SyntheticMapFactory.cachedDataQuantiles",
+                "hydro.KeptDeltas.code", "pipeline.ModelAssetManager.HASHES", "pipeline.SyntheticMapFactory.cachedDataQuantiles",
                 "pipeline.WernerDunes.templates", "worldgen.CliffRelief.HARDNESS", "worldgen.SeaWater.BY_KEY",
                 "worldgen.soil.SoilCatalogue.BY_PATH", "worldgen.soil.SoilCatalogue.METRES",
                 "worldgen.soil.SoilCatalogue.BY_NAME", "worldgen.soil.SoilCatalogue.BY_ID", "worldgen.TDBiome.BY_ID",
@@ -103,7 +103,7 @@ public final class WorldCachesCheck {
         not("of the world that is open: set when it is opened, and taken away when it is closed",
                 "explorer.ExplorerCourses.world", "explorer.ExplorerCourses.folder", "explorer.ExplorerCourses.EARLY",
                 "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED",
-                "pipeline.KeptPlanet.place", "world.KeptMouths.open", "pipeline.LocalTerrainProvider.world");
+                "pipeline.KeptPlanet.place", "hydro.KeptDeltas.place", "world.KeptMouths.open", "pipeline.LocalTerrainProvider.world");
         not("a method, handed over when the mod starts",
                 "world.KeptMouths.things");
         not("compares the server, and does not keep it; the wish is there only during the search",
@@ -128,7 +128,7 @@ public final class WorldCachesCheck {
                 "pipeline.LocalTerrainProvider.INSTANCE", "pipeline.OnnxModel.gpuSlotHolder",
                 "pipeline.OnnxModel.activeGpuSession", "pipeline.PipelineModels.INSTANCE",
                 "pipeline.PipelineModels.loadDone", "pipeline.PipelineModels.loadFailure",
-                "infinitetensor.InfiniteTensor.beforeWindow");
+                "infinitetensor.InfiniteTensor.beforeWindow", "infinitetensor.InfiniteTensor.beforePiece");
         not("what is being made at this moment: each takes itself out when it is done",
                 "pipeline.LocalTerrainProvider.CLIMATE_REQUESTS", "pipeline.LocalTerrainProvider.TILE_REQUESTS",
                 "pipeline.LocalTerrainProvider.running", "pipeline.LocalTerrainProvider$Behind.current",
