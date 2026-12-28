@@ -260,8 +260,6 @@ stands four times as steep as the wall as a whole, and the rest lies back as led
 - **No ribs.** Preview 39 let single blocks between joints stand out of such walls, which cut them into upright ribs. Those fade there now.
 - **Slope.** It begins where the ground rises by 1.85 blocks for each block back, over 30 m both up and down the hill, and shows fully
   from 2.35 (62 to 67°). So no cliff stands at the brink of a wall, below gentle ground, or at its foot.
-- **Rows.** On such upright faces the rows of blocks no longer move by the hardness of their rock (see *Weathering of the face* above): granite has no soft
-  rows, and moved ones left small hollows under rock.
 - **Rock.** Rock without beds only: granite, gneiss and the like.
 
 ### Beds do not follow the walls

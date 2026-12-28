@@ -58,11 +58,6 @@ public final class CliffRelief {
      * faces, and rows moved the full way broke them up again (wiki: Hills and Cliffs, "Walls in blocks").
      */
     private static final float MEASURED_ROWS = 0.5f;
-    /**
-     * Rise per block over four blocks (68 and 76 degrees) from which rows of rock without beds stand still, and all of them do, in worlds with
-     * cliffs between ledges ({@link WallLedges}): an upright face of granite is a joint and has no soft rows, and moved ones left air under rock.
-     */
-    private static final float UPRIGHT = 2.5f, UPRIGHT_FULL = 4f;
     /** The face moves from this slope (rise over run) up, fully from SLOPE_FULL. */
     private static final float SLOPE_MIN = 0.6f, SLOPE_FULL = 1.6f;
     /** Deepest foot notch (wave-cut, river-cut, elsewhere) and alcove, metres. */
@@ -349,7 +344,6 @@ public final class CliffRelief {
         c.amp = ampBlocks * contrast * w;
         c.rowAmp = WorldShapes.measured() ? MEASURED_ROWS * c.amp : c.amp;
         BiomeClassifier.Province prov = RockCountry.at(x * (double) res, (surface - HeightConverter.seaLevel()) * (double) res, z * (double) res);
-        if (prov == BiomeClassifier.Province.GRANITE && WorldShapes.fitted()) c.rowAmp *= 1f - smoothstep(UPRIGHT, UPRIGHT_FULL, g);
         footAndAlcoves(c, prov, res, w);
         float extra = c.notchDepth;
         for (int k = 0; k < c.alcoveCount; k++) extra = Math.max(extra, c.alcoves[6 * k + 5]);
