@@ -69,6 +69,20 @@ public final class PlayerWaitsCheck {
         say("nor do thousands of ticks that a server makes up for in nine seconds", on);
         say("but the first one after ten seconds does", t.goesOn(false, now += 900_000_000) && !t.goesOn(false, now += 200_000_000));
 
+        // what he is told: nothing in the first two seconds, then every two
+        PlayerWaits.State u = new PlayerWaits.State();
+        int told = 0, early = 0;
+        for (int i = 0; i <= 200; i++) {
+            u.goesOn(true, now += TICK);
+            if (u.tells(now)) {
+                told++;
+                if (i < 40) early++;
+            }
+        }
+        say("he is told what he waits for after two seconds, and five times in ten", told == 5 && early == 0);
+        u.over();
+        say("nobody is told anything when the land is there", !u.tells(now += 10 * PlayerWaits.TOLD_NANOS));
+
         if (wrong > 0) {
             System.out.println("PlayerWaitsCheck: " + wrong + " wrong");
             System.exit(1);

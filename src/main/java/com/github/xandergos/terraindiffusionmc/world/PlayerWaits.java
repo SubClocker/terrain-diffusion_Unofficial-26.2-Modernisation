@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.world;
 
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ChunkHolder;
@@ -22,8 +23,9 @@ import org.slf4j.LoggerFactory;
  *
  * <p>So his tick is left out until the chunks he touches are finished, as the game does it for a spectator outside the
  * world's chunks, and he is treated like one whose own game is still loading: nothing hurts him, and nothing that he does is
- * listened to, as every such thing asks for blocks. His own game lets him sink slowly while it has no ground; when the land
- * is there he is told once more where he stands. One who flies by himself does not sink and may go on.
+ * listened to, as every such thing asks for blocks. He is told what he waits for. His own game holds him where he is as long
+ * as it has no land there; one without this mod lets him fall, and nobody believes it. When the land is there he is told once
+ * more where he stands. One who flies by himself does not fall and may go on.
  *
  * <p>The game learns from a player's steps which land he needs. One who waits takes none, so it is told here where he is;
  * otherwise nobody would make the land that he waits for.
@@ -36,6 +38,8 @@ public final class PlayerWaits {
      */
     static final int NOBODY = 200;
     static final long NOBODY_NANOS = 10_000_000_000L;
+    /** He is told what he waits for once it has taken so long, and again so often, for the line above his things fades. */
+    static final long TOLD_NANOS = 2_000_000_000L;
 
     /** What every player has. */
     public interface Waiting {
@@ -47,6 +51,8 @@ public final class PlayerWaits {
         /** For how many ticks in a row nobody has been making his land, and since when. */
         private int nobody;
         private long since;
+        /** Since when he waits (0: he does not), and when he was told last. */
+        private long begun, told;
         /** Where his own game last said that he goes, if the land there is not finished. */
         private AABB towards;
 
@@ -56,7 +62,15 @@ public final class PlayerWaits {
             else if (nobody++ == 0) since = now;
             tooLong = nobody >= NOBODY && now - since >= NOBODY_NANOS;
             waits = !tooLong;
+            if (begun == 0) begun = told = now;
             return waits;
+        }
+
+        /** Whether he is to be told now that he waits. */
+        boolean tells(long now) {
+            if (begun == 0 || now - told < TOLD_NANOS) return false;
+            told = now;
+            return true;
         }
 
         /** His land is there. @return whether he has waited for it */
@@ -64,6 +78,7 @@ public final class PlayerWaits {
             boolean waited = waits || tooLong;
             waits = tooLong = false;
             nobody = 0;
+            begun = 0;
             towards = null;
             return waited;
         }
@@ -119,13 +134,15 @@ public final class PlayerWaits {
         if (s.tooLong) return;
         // (what he needs is known by where he was when his last step was heard; a teleport is none)
         if (p.getLastSectionPos().asLong() != SectionPos.asLong(p.blockPosition())) p.level().getChunkSource().move(p);
-        if (!s.goesOn(beingMade(p), System.nanoTime())) {
+        long now = System.nanoTime();
+        if (!s.goesOn(beingMade(p), now)) {
             LoggerFactory.getLogger(PlayerWaits.class).info("Nobody is making the land at {} {}; the game now waits for it", p.getBlockX(), p.getBlockZ());
             goOn(p);   // (his own game may have let him sink far below meanwhile, and from now on it is believed again)
             return;
         }
         // (he hangs in the air, but nobody is to take him for one who flies without being allowed to)
         p.connection.resetFlyingTicks();
+        if (s.tells(now)) p.sendOverlayMessage(Component.translatableWithFallback("terrain-diffusion-mc.waits.land", "Making the land here ..."));
     }
 
     /** Whether every chunk that a body in this place would touch is finished, with a block to spare. */

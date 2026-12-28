@@ -715,6 +715,7 @@
   "terrain-diffusion-mc.seed.climate": "%s, %s",
   "terrain-diffusion-mc.seed.to": "%s to %s",
   "terrain-diffusion-mc.seed.more": "%s or wetter",
+  "terrain-diffusion-mc.waits.land": "Making the land here ...",
   "terrain-diffusion-mc.seed.low": "Stays low",
   "terrain-diffusion-mc.seed.height": "Grows %s to %s blocks tall",
   "terrain-diffusion-mc.seed.t.0": "very cold",
