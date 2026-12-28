@@ -58,7 +58,7 @@ public final class CaveNetCheck {
 
     static CaveNet[] solve(CavePlan plan) {
         CaveNet[] nets = new CaveNet[plan.regions()];
-        for (int r = 0; r < nets.length; r++) nets[r] = plan.solve(r);
+        for (int r = 0; r < nets.length; r++) nets[r] = plan.passages(r);
         return nets;
     }
 
@@ -208,7 +208,7 @@ public final class CaveNetCheck {
             CavePlan plan = new CavePlan(land, land, SEED, CavePlan.MANY);
             for (int i = 0; i < n; i++) {
                 int r = o == 0 ? n - 1 - i : o == 1 ? (i * 5 + 2) % n : i ^ 1;
-                ok &= sum(plan.solve(r)) == sum(nets[r]);
+                ok &= sum(plan.passages(r)) == sum(nets[r]);
             }
         }
         say(ok, name + ": the same in three other orders");

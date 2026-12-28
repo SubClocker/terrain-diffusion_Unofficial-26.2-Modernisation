@@ -82,6 +82,13 @@ public final class CavePlan {
         return mix(seed + 0x632BE59BD9B4E019L * (region + 1));
     }
 
+    /** Regions along a side of a cell: as few as keep them at most {@link #REGION} blocks wide and let each hold whole chunks. */
+    static int along(int size) {
+        int n = Math.max(1, (size + REGION - 1) / REGION);
+        while (n < size / 16 && size / 16 % n != 0) n++;
+        return n;
+    }
+
     /**
      * @param seed   of the world and the cell together
      * @param amount how much of the network is made, {@link #NATURE} .. {@link #MANY}
@@ -93,7 +100,7 @@ public final class CavePlan {
         this.seed = seed;
         this.amount = amount;
         this.mpb = ground.metresPerBlock();
-        this.n = Math.max(1, (ground.size() + REGION - 1) / REGION);
+        this.n = along(ground.size());
         this.blocks = ground.size() / n;
         this.grid = blocks / GRID;
         int all = n * n;
@@ -477,8 +484,13 @@ public final class CavePlan {
         return out;
     }
 
-    /** The passages of a region: those of its water, if that has a way out, and those that water made on its way down to it. */
+    /** All caves of a region: what water made, and the clefts in hard rock. */
     public CaveNet solve(int region) {
+        return CaveClefts.with(this, region, passages(region));
+    }
+
+    /** The passages of a region: those of its water, if that has a way out, and those that water made on its way down to it. */
+    CaveNet passages(int region) {
         return new CaveSolver(this, region).solve();
     }
 

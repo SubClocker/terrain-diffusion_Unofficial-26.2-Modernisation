@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.Nat
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import com.github.xandergos.terraindiffusionmc.worldgen.RockToday;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,8 +26,7 @@ public final class CaveLand implements CaveGround {
 
     /** Waits for the terrain model: never on the server's thread. */
     public static CaveLand of(int row, int column) throws Exception {
-        int i = row * CELL, j = column * CELL;
-        return new CaveLand(row, column, LocalTerrainProvider.getSiteGround(i - PAD, j - PAD, i + CELL + PAD, j + CELL + PAD, row, column, row + 1, column + 1).ground());
+        return new CaveLand(row, column, LocalTerrainProvider.getCellGround(row, column, PAD));
     }
 
     CaveLand(int row, int column, NativeWater ground) {
@@ -72,6 +72,31 @@ public final class CaveLand implements CaveGround {
         int i0 = (int) i, j0 = (int) j, p = i0 * W + j0;
         double fi = i - i0, fj = j - j0;
         return (1 - fi) * ((1 - fj) * metres[p] + fj * metres[p + 1]) + fi * ((1 - fj) * metres[p + W] + fj * metres[p + W + 1]);
+    }
+
+    /** The heights that today's rock layers are laid by: here, and the mean within about 1 km as far as the cell goes. */
+    RockToday.Ground heights() {
+        double res = metresPerBlock();
+        int every = 32, n = size() / every, r = (int) Math.max(1, Math.round(1080 / (every * res)));
+        // (sums along both axes, so that the reach costs nothing)
+        double[] sums = new double[(n + 1) * (n + 1)];
+        for (int z = 0; z < n; z++)
+            for (int x = 0; x < n; x++)
+                sums[(z + 1) * (n + 1) + x + 1] = metres((x + 0.5) * every, (z + 0.5) * every) + sums[z * (n + 1) + x + 1] + sums[(z + 1) * (n + 1) + x] - sums[z * (n + 1) + x];
+        double[] mean = new double[n * n];
+        for (int z = 0; z < n; z++)
+            for (int x = 0; x < n; x++) {
+                int xa = Math.max(0, x - r), za = Math.max(0, z - r), xb = Math.min(n, x + r + 1), zb = Math.min(n, z + r + 1);
+                mean[z * n + x] = (sums[zb * (n + 1) + xb] - sums[za * (n + 1) + xb] - sums[zb * (n + 1) + xa] + sums[za * (n + 1) + xa]) / ((xb - xa) * (zb - za));
+            }
+        long x0 = column * (long) size(), z0 = row * (long) size();
+        return (x, z, out) -> {
+            double u = Math.max(0, Math.min(n - 1.001, (x - x0 + 0.5) / every - 0.5)), v = Math.max(0, Math.min(n - 1.001, (z - z0 + 0.5) / every - 0.5));
+            int i = (int) u, j = (int) v;
+            double a = u - i, b = v - j;
+            out[0] = (float) metres(x - x0 + 0.5, z - z0 + 0.5);
+            out[1] = (float) ((1 - b) * ((1 - a) * mean[j * n + i] + a * mean[j * n + i + 1]) + b * ((1 - a) * mean[(j + 1) * n + i] + a * mean[(j + 1) * n + i + 1]));
+        };
     }
 
     @Override

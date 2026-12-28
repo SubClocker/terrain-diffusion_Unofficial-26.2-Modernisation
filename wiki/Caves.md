@@ -9,6 +9,7 @@ Contents:
 - [Where there are caves](#where-there-are-caves)
 - [How a network is made](#how-a-network-is-made)
 - [What is inside](#what-is-inside)
+- [Clefts in hard rock](#clefts-in-hard-rock)
 - [Ways in](#ways-in)
 - [How many, and how many there are in nature](#how-many-and-how-many-there-are-in-nature)
 - [Notes and limitations](#notes-and-limitations)
@@ -29,7 +30,9 @@ limited to limestone country. There are three kinds:
 | Caves on a bed | hills where soluble rock lies on rock that does not dissolve | dry, a flat floor under an arch, open where a hillside cuts the foot of the bed |
 | Flooded caves | flat land of soluble rock | all under water, closed off from rivers and lakes by at least 12 blocks of rock; here and there a well leads down |
 
-A region (about 1,000 blocks across) whose water has no way out has no caves.
+A region (about 1,000 blocks across) whose water has no way out has none of these.
+
+In granite, gneiss, sandstone, quartzite and lava, which do not dissolve, there are only [clefts](#clefts-in-hard-rock).
 
 ## How a network is made
 
@@ -63,12 +66,29 @@ chunk is made first.
   each dip at a level of its own. It never lies beside or over air it could run into: where two waters of different levels, or
   water and a dry passage, happen to meet, rock closes the dry side.
 - Twelve blocks of ground stay over every cave, and three beside it on steep slopes. No floor between two passages is
-  thinner than two blocks.
+  thinner than two blocks, and between a cave and the soil over it there are at least four blocks of rock.
+
+## Clefts in hard rock
+
+The faces of cliffs break along large steep joints, 46 and 61 m apart on average ([[Geology]]). Where such a joint runs into a
+steep hillside of hard rock, it may stand open: the blocks on both sides have moved apart. The cleft follows that joint and bends
+with it, so it goes on in the line along which the wall outside is broken. It is two to three blocks wide and up to twelve high at the
+mouth, one or two wide and three high at its end, 14 to 62 blocks inside the hill. Where it crosses a joint of the other
+set, that one is open for a few blocks too. One in four ends in a small weathered room. There is no dripstone in them, only what fell from
+the walls: gravel and stones.
+
+In nature most such joints are shut, or open for a hand's breadth. They are commoner and wider here for the same reason as the
+passages in limestone.
 
 ## Ways in
 
 Old springs, and springs at the foot of a bed, are mouths on hillsides, wide enough to walk in. Here and there a hillside has cut into an old passage. Where rock
 that dissolves reaches the surface, open shafts lead down.
+
+No roof of earth holds. Round every mouth and shaft the soil has slid off as far as there is no roof of rock at least two blocks
+thick; towards the rim what is left of it thins out, and under the edge of a mouth's roof lies a small heap of coarse earth, gravel
+and stones that one can step over. Where the first roof of rock would come only after 12 blocks of loose ground, or the soil round a
+shaft is more than 8 blocks deep, the way out stays shut. Where two mouths would open into each other, only the larger is made.
 
 Where a house, a castle, a road, a field, a bridge or a quay stands over the last, shallow stretch of a mouth or a shaft, that
 whole stretch is left out. So is a shaft within 8 blocks of water.
@@ -98,8 +118,9 @@ would be thinner than a block. Rock layers, hills and rivers keep their real met
 - **No river sinks into a cave.** Shafts and sinks are dry.
 - **Flooded caves have no way through to the river.** In nature many end in a spring in the river bed.
 - **Some dips along a bed are full to the roof**, and the way goes on under water. The search for passages avoids them, but not always.
-- **Granite and other rock that does not dissolve has only cracks where water crosses it.** Clefts along open joints, spaces
-  under fallen blocks, lava tubes and sea caves are planned, not made.
+- **Spaces under fallen blocks, lava tubes and sea caves** are planned, not made. Clefts follow joints alone: the rock of today's worlds
+  has no faults yet.
+- **No cleft comes nearer than 28 blocks to the edge of a region**, and none is made where the hillside is gentle.
 - The water in a network stands at one level. It does not flow.
 - How fast water passes each kind of rock, how many passages there are and how wide they are was chosen by eye, not measured.
 - The method is that of stochastic karst simulation (Borghi, Renard and Jenni 2012), known here from its published abstract and

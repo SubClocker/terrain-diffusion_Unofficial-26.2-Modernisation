@@ -15,16 +15,33 @@ final class CaveShape {
     }
 
     static boolean open(Piece p, double x, double y, double z) {
+        return open(p, x, y, z, true);
+    }
+
+    /** @param both whether steep passages and gentle shafts are followed the other way too; only a check leaves it out */
+    static boolean open(Piece p, double x, double y, double z, boolean both) {
+        double fall = p.by() - p.ay(), flat = (p.bx() - p.ax()) * (p.bx() - p.ax()) + (p.bz() - p.az()) * (p.bz() - p.az());
+        boolean shaft = p.kind() == CaveNet.Kind.SHAFT, room = p.kind() == CaveNet.Kind.ROOM;
+        // along a steep piece each height has its place, along a gentle one each place its height
+        if (shaft || both && !room && fall * fall > flat) {
+            if (level(p, x, y, z)) return true;
+            if (shaft && (!both || fall * fall >= flat)) return false;
+        }
+        return along(p, x, y, z);
+    }
+
+    private static boolean level(Piece p, double x, double y, double z) {
+        double dy = p.by() - p.ay(), t = dy == 0 ? 0 : Math.max(0, Math.min(1, (y - p.ay()) / dy)), hx = x - p.ax() - t * (p.bx() - p.ax()), hz = z - p.az() - t * (p.bz() - p.az());
+        return y > Math.min(p.ay(), p.by()) - 1 && y < Math.max(p.ay(), p.by()) + (p.kind() == CaveNet.Kind.SHAFT ? 1.5 : 1) && hx * hx + hz * hz < p.half() * p.half();
+    }
+
+    private static boolean along(Piece p, double x, double y, double z) {
         double dx = p.bx() - p.ax(), dy = p.by() - p.ay(), dz = p.bz() - p.az(), ex = x - p.ax(), ez = z - p.az();
         switch (p.kind()) {
             case ROOM -> {
                 // a dome over the blocks that fell from it
                 double u = (ex * ex + ez * ez) / (p.half() * p.half()), v = y - p.ay();
                 return u < 1 && v > -0.45 * p.high() * (1 - u) - 1 && v < p.high() * Math.sqrt(1 - u);
-            }
-            case SHAFT -> {
-                double t = dy == 0 ? 0 : Math.max(0, Math.min(1, (y - p.ay()) / dy)), hx = ex - t * dx, hz = ez - t * dz;
-                return y > Math.min(p.ay(), p.by()) - 1 && y < Math.max(p.ay(), p.by()) + 1.5 && hx * hx + hz * hz < p.half() * p.half();
             }
             default -> {
                 double flat = dx * dx + dz * dz, t = flat == 0 ? 0 : Math.max(0, Math.min(1, (ex * dx + ez * dz) / flat));

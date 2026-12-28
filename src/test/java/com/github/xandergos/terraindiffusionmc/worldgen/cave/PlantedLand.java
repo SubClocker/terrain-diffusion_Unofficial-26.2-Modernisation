@@ -10,7 +10,7 @@ import java.util.List;
  * them, tilted and cut by faults; or a plain a few blocks over its river. {@code far} moves all of it by so many blocks, with nothing else changed.
  */
 final class PlantedLand implements CaveGround, CaveRock {
-    enum Look { KARST, BEDS, NO_RIVER, TILTED, PLAIN }
+    enum Look { KARST, BEDS, NO_RIVER, TILTED, PLAIN, HARD }
 
     final int size;
     final double mpb, far;
@@ -40,6 +40,11 @@ final class PlantedLand implements CaveGround, CaveRock {
     public double top(double x, double z) {
         double d = Math.max(0, Math.abs(x - river(z)) - 8);
         if (look == Look.PLAIN) return Math.floor(level(z) + 1 + 5 * Math.min(1, d / 30) + 2 * Math.sin(x / 41) * Math.sin(z / 53) * Math.min(1, d / 30));
+        // (a valley between walls with spurs and side valleys, in rock that does not dissolve)
+        if (look == Look.HARD) {
+            double u = Math.max(0, Math.min(1, (d - 25 - 18 * Math.sin(z / 47) - 9 * Math.sin(z / 19)) / 75));
+            return Math.floor(level(z) + 1 + 0.06 * d + 105 * u * u * (3 - 2 * u) + 3 * Math.sin(x / 23) * Math.sin(z / 31) * Math.min(1, d / 60));
+        }
         double hills = 150 * (1 - Math.exp(-d / 260)) + 16 * Math.sin(x / 83 + 1) * Math.cos(z / 97) * Math.min(1, d / 120) + 7 * Math.sin(x / 29) * Math.sin(z / 37) * Math.min(1, d / 60);
         return Math.floor(level(z) + 1 + hills);
     }
@@ -77,6 +82,16 @@ final class PlantedLand implements CaveGround, CaveRock {
             tilted.at(x - 1500, y, z - 1500, out);
             return;
         }
+        if (look == Look.HARD) {
+            // shale over 60 m of the wall, hard rock over and under it
+            boolean shale = y > 180 && y < 240;
+            out.layer = shale ? 1 : y > 200 ? 2 : 0;
+            out.above = Float.NaN;
+            out.dissolves = 0;
+            out.hard = shale ? -0.7f : 0.7f;
+            out.faultDistance = Float.POSITIVE_INFINITY;
+            return;
+        }
         boolean thick = look == Look.KARST || look == Look.PLAIN;
         double h = y - DIP * x + 0.012 * z - thrown(x, z);
         double cycle = thick ? 640 : 170, stone = thick ? 560 : 80;
@@ -88,6 +103,21 @@ final class PlantedLand implements CaveGround, CaveRock {
         double f = Double.POSITIVE_INFINITY;
         for (int k = 0; k < 3; k++) f = Math.min(f, Math.abs(across(k, x, z)));
         out.faultDistance = (float) f;
+    }
+
+    /** Two sets that swing to and fro, 46 and 61 m apart, in hard rock alone. */
+    @Override
+    public boolean joint(double x, double z, int set, Joint out) {
+        if (look != Look.HARD) return false;
+        x -= originX();
+        z -= originZ();
+        double a = set == 0 ? 0.4 : 1.95, c = Math.cos(a), s = Math.sin(a), apart = set == 0 ? 46 : 61, along = z * c - x * s;
+        double u = (x * c + z * s + 9 * Math.sin(along / 60)) / apart, lean = 9 / 60.0 * Math.cos(along / 60), l = Math.sqrt(1 + lean * lean);
+        out.nx = (c - s * lean) / l;
+        out.nz = (s + c * lean) / l;
+        out.distance = (Math.rint(u) - u) * apart / l;
+        out.number = (int) Math.rint(u) * 2 + set;
+        return true;
     }
 
     @Override
