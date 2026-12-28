@@ -691,6 +691,17 @@ def recreatedWorldCheck = tasks.register('recreatedWorldCheck', JavaExec) {
 }
 check.dependsOn recreatedWorldCheck
 
+// A 1:1 world where it cannot be played: refused by the game alone and by this mod, before one byte of its folder is different; and level.dat and level.dat_old have
+// the mark by which that is done, every time they are written. Starts the loader, so that the mod's changes to the game are in place (no window, no world; see the class).
+def trueSizeCheck = tasks.register('trueSizeCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a 1:1 world would open where it cannot be played, or loses the mark in level.dat.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.cubic.TrueSizeCheck'
+    maxHeapSize = '64m'
+}
+check.dependsOn trueSizeCheck
+
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)
     inputs.property('modelRepositoryRevision', modelRepositoryRevision)
