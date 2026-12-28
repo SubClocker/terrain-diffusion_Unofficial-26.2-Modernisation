@@ -38,7 +38,7 @@ public final class Atoll {
     private static final double KEPT_OPEN = 6.6e-5, PASS = 6000, PASS_DEPTH = 20;
     private static final double STEP = 20, HEADS = 400;
     /** Width (m) of the strip where the waves break, in the lee; twice as wide to windward. Twenty-one traverses over the reefs of Bikini and Enewetak: 5 to 110 m, the middle one 21. */
-    private static final double CREST = 14;
+    static final double CREST = 14;
     /** Width (m) of the quiet strip behind an islet, to the lagoon (chosen): mangroves may stand there. */
     private static final double QUIET = 25;
     /** How far outside the ring (m) the reef still counts, by then deeper than any sea floor; and the depth (m) under which no coral is laid. */
@@ -196,9 +196,10 @@ public final class Atoll {
 
     /**
      * What there is at a place: {@code in} metres inwards of the reef's outer edge (negative: outside), how {@code open} it is to the waves
-     * (0 lee, 1 windward), the {@code height} (m over the sea) of all that the reef has built, and how many metres an islet's shore is away.
+     * (0 lee, 1 windward), the {@code height} (m over the sea) of all that the reef has built, how many metres an islet's shore is away, and
+     * how many metres {@code along} the ring it lies.
      */
-    record Place(double in, double open, double height, Part part, double ashore) {
+    record Place(double in, double open, double height, Part part, double ashore, double along) {
     }
 
     /** Ground (m over the sea) at a place in metres of the world, on the planet's own cone. */
@@ -252,7 +253,7 @@ public final class Atoll {
                 part = Part.HEAD;
             }
         }
-        return new Place(e, near[2], h, part, ashore);
+        return new Place(e, near[2], h, part, ashore, s);
     }
 
     /** No place farther than this (m) from the middle lies inside the ring. */
@@ -266,7 +267,7 @@ public final class Atoll {
     }
 
     /** From 1 in the middle of a groove to -1 in the middle of a spur, by the metres along the ring. */
-    private static double groove(double s) {
+    static double groove(double s) {
         return Math.cos(2 * Math.PI * (s + 6 * Math.sin(s / 90)) / 40);
     }
 
@@ -274,8 +275,7 @@ public final class Atoll {
     private double[] islet(double e, double s, double most) {
         for (double[] i : islets) {
             if (s < i[0] || s > i[1]) continue;
-            double half = (i[1] - i[0]) / 2, end = Math.min(1, Math.min(s - i[0], i[1] - s) / Math.min(250, half));
-            double front = i[3] + 30 * Math.sin(s / 170 + i[3]) + 60 * (1 - end), wide = Math.min(i[2] * Math.sqrt(end) + 40 * Math.sin(s / 260 + i[2]) * end, most - front);
+            double front = front(i, s), wide = wide(i, s, most - front);
             double p = e - front;
             if (p <= 0 || p >= wide + QUIET || wide <= 0) return null;
             double tip = Math.min(s - i[0], i[1] - s), behind = tip < 60 ? -1e9 : p - wide;   // (its ends lie open)
@@ -284,6 +284,61 @@ public final class Atoll {
                     Math.min(Math.min(p - 4, wide - p - 6), tip - 15), behind};
         }
         return null;
+    }
+
+    /** How far the shore of an islet lies from the reef's edge (m), and how wide the islet is there. */
+    private static double front(double[] i, double s) {
+        return i[3] + 30 * Math.sin(s / 170 + i[3]) + 60 * (1 - end(i, s));
+    }
+
+    private static double wide(double[] i, double s, double room) {
+        double end = end(i, s);
+        return Math.min(i[2] * Math.sqrt(end) + 40 * Math.sin(s / 260 + i[2]) * end, room);
+    }
+
+    private static double end(double[] i, double s) {
+        double half = (i[1] - i[0]) / 2;
+        return Math.min(1, Math.min(s - i[0], i[1] - s) / Math.min(250, half));
+    }
+
+    /** The share of living coral in the belt of {@link #coral}, on average, and how much more or less it is at most. */
+    static final double BELT = 0.575, BELT_MORE = 0.175;
+
+    /**
+     * How much of the flat is living coral at a place on it (0 to 1). From the edge inwards, as on the traverses over the reefs of Bikini (Emery, Tracey and Ladd 1954): behind the
+     * strip where the waves break a dense belt 6 to 64 m wide; lines that go on inwards from it behind the grooves; small round colonies, 10 %; the wide main flat, almost bare
+     * before an islet and with a little more where the water runs through; a last strip of small ones before the beach. In the lee large heads stand all over the flat; that
+     * they cover 15 % is chosen, as are the lengths of the lines and the shares of the flat each zone takes.
+     *
+     * @param block side of a block (m): the belt is never narrower than one and a half, or it would break into pieces; the lines are left out where they would have to be more than 12 m wide
+     */
+    double coral(Place at, double block) {
+        double s = at.along, in = at.in - CREST * (1 + at.open), from = 6.2831853 * draw(61), and = 6.2831853 * draw(62);
+        double belt = Math.max(1.5 * block, 6 * Math.exp(Math.log(64 / 6.0) * (0.5 + 0.3 * Math.sin(s / 140 + from) + 0.2 * Math.sin(s / 53 + and))));
+        if (in < belt) return BELT + BELT_MORE * Math.sin(s / 87 + and);
+        double line = Math.max(8, 1.5 * block);
+        if (line <= 12 && in < belt + 70 + 30 * Math.sin(s / 61 + from) && groove(s) > Math.cos(Math.PI * line / 40)) return 0.5;
+        double rim = lee.rim() + at.open * (open.rim() - lee.rim()), far = rim, back = 1e9;
+        for (double[] i : islets) {
+            if (s < i[0] || s > i[1]) continue;
+            double front = front(i, s), wide = wide(i, s, Math.min(rim + 40, along(reach, s)) - front);
+            if (wide > 0) {
+                far = front;
+                back = front + wide;
+            }
+        }
+        boolean shore = back < 1e9;
+        double all = far - CREST * (1 + at.open), q = (in - belt) / Math.max(1, all - belt), much, most = 0.3;
+        if (shore && at.in > far) much = 0.03;
+        else if (shore && all - in < Math.max(15, 0.06 * all)) return 0.08;
+        else if (q < 0.3) much = 0.10;
+        else {
+            much = shore ? 0.02 : 0.05;
+            most = 0.10;
+        }
+        // the colonies stand in groups some 50 m across with bare floor between them (chosen); each zone keeps its share on average
+        double group = Math.max(0.1, 1 + 2.6 * slope.noise(s / 50, 0.5, in / 50, 4)), quiet = Math.max(0, Math.min(1, (0.5 - at.open) / 0.3));
+        return Math.max(0.01, Math.min((1 - quiet) * most + quiet * 0.34, (much + quiet * Math.max(0, 0.15 - much)) * group));
     }
 
     private double along(double[] of, double s) {

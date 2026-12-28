@@ -15,9 +15,10 @@ import net.minecraft.world.level.material.Fluids;
 /**
  * What an atoll's reef is made of under water ({@code pipeline.Reefs}, zones {@link CoastStep#REEF_FRONT} and up). Coral lies in patches of one kind,
  * some metres across and never less than a few blocks. From the open sea inwards: robust kinds on the front, fewer the deeper, with sand and
- * rubble in the grooves; dead rock on the crest, where the waves break, with few living patches; sand and rubble with scattered heads on the
- * flat; branching kinds behind it in still water; sand on the lagoon's floor, and heads of massive coral rising from it. This order, and which of the
- * game's five corals stands for what, is general knowledge without a source.
+ * rubble in the grooves; dead rock on the crest, where the waves break, with few living patches; on the flat a dense belt, then small round colonies and
+ * an almost bare floor of sand and rubble, as far as {@code pipeline.Atoll} says how much of it lives; branching kinds behind it in still water; sand on the
+ * lagoon's floor, and heads of massive coral rising from it. The flat follows the traverses of Emery, Tracey and Ladd (1954), who also found that the small round colonies are mostly
+ * blue coral. The rest, and which of the game's five corals stands for what, is general knowledge without a source.
  */
 public final class ReefGround {
     private ReefGround() {
@@ -43,7 +44,11 @@ public final class ReefGround {
 
     /** Width of a patch in blocks: some 8 m, but at least 4 blocks. */
     private static int patch() {
-        return Math.max(4, Math.round(8f * WorldScaleManager.getCurrentScale() / 30f));
+        return patch(8f, 4);
+    }
+
+    private static int patch(float metres, int least) {
+        return Math.max(least, Math.round(metres * WorldScaleManager.getCurrentScale() / 30f));
     }
 
     /** Which patch a column lies in: a hash of the nearest of the points scattered one to a cell. */
@@ -65,8 +70,12 @@ public final class ReefGround {
     /** What the top block of a column is: 0 to 4 living coral, 5 to 9 dead, or one of the two below. */
     private static final int OF_SAND = 10, OF_RUBBLE = 11;
 
-    private static int top(int word, int x, int z) {
-        int zone = CoastStep.zone(word), open = CoastStep.climate(word), deep = CoastStep.distBlocks(word), size = patch();
+    /** From this share (%) of living coral on the flat it is a belt or a line of it, on dead rock; less stands on sand. */
+    private static final int DENSE = 35;
+
+    static int top(int word, int x, int z) {
+        int zone = CoastStep.zone(word), open = CoastStep.climate(word), deep = CoastStep.reefDepth(word), coral = CoastStep.reefCoral(word), size = patch();
+        if (coral >= 0 && coral < DENSE) size = open < 2 ? patch(8f, 3) : patch(6f, 2);
         if (zone == CoastStep.REEF_FLOOR) return CoastShore.patch(x, z) > 0.55f ? OF_RUBBLE : OF_SAND;
         long at = patchOf(x, z, size, 701);
         float h = CoastShore.hash01((int) (at >> 32), (int) at, 703), kind = CoastShore.hash01((int) (at >> 32), (int) at, 704);
@@ -86,7 +95,9 @@ public final class ReefGround {
                 return h < (open >= 2 ? 0.2f : 0.35f) ? open >= 2 ? robust : branching : h < 0.9f ? dead : OF_RUBBLE;
             case CoastStep.REEF_FLAT:
             case CoastStep.REEF_LEE:
-                return h < 0.12f ? kind < 0.6f ? BRAIN : HORN : h < 0.2f ? dead : h < 0.4f ? OF_RUBBLE : OF_SAND;
+                float lives = coral / 100f;
+                if (coral >= DENSE) return h < lives ? open >= 2 ? robust : kind < 0.5f ? BRAIN : branching : h < 0.9f ? dead : OF_RUBBLE;
+                return h < lives ? open < 2 && kind >= 0.3f ? kind < 0.75f ? BRAIN : HORN : kind < 0.7f ? TUBE : BRAIN : h < 1.4f * lives ? dead : CoastShore.patch(x, z) > 0.62f ? OF_RUBBLE : OF_SAND;
             case CoastStep.REEF_BACK:
                 return h < 0.4f ? branching : h < 0.47f ? BRAIN : h < 0.55f ? dead : OF_SAND;
             default:   // a head in the lagoon

@@ -240,6 +240,12 @@ Bikini and at most 8 % of the ring's radius here. In the lee parts of the edge h
 measured on another atoll, Xuande. Two parts are ours. How much the steepness changes from place to place is worked out from the mean and the steepest of the 24 profiles, since the paper does not say.
 How many gullies and slides there are, the ledges, and everything deeper than 366 m are chosen by hand. Bikini is one atoll, and others will differ.
 
+**Coral on the flat** lies in zones, as on the traverses walked over the reefs of Bikini. Behind the strip where the waves break comes a dense belt, 6 to 64 m wide and 40 to 75 % coral.
+Behind each groove of the front it goes on inwards as a line. Then follow small round colonies of mostly blue coral, 10 %, and the wide main flat, almost bare, with a last thin strip
+of coral before an islet's beach. In the lee large heads stand all over the flat. The colonies gather in groups some 50 m across, with bare floor between them. The groups, the 15 % in the lee, the length of the lines
+and how much of the flat each zone takes are chosen by hand.
+At large blocks the belt is at least one and a half blocks wide, so that it does not break up, and the lines are left out below scale 4.
+
 **What grows on the islets** follows the mod's own rule for plants, by climate: mostly coconut palms, with figs and a few others between them. The beach is bare, and
 40 m from the shore they stand as thick as they can. The ground is salt at the shore and fresh in the middle, as under real islets, where rain
 floats on the sea water (measured at Laura on Majuro: fresh up to 30 m from the lagoon). That keeps mangroves to the edge.
@@ -247,8 +253,7 @@ In the water of the reef nothing stands but a few mangroves in the quiet strip b
 
 **Set by hand:** the height of the islets, their distance from the edge, the strip where the waves break, the grooves on the front, the heads
 in the lagoon, the size of a deep pass and where it lies. All but the last lie within what was measured on real reefs, mostly on Bikini and its neighbours; the grooves are about
-twice as far apart as real ones, because a real groove is narrower than a block at most scales. Which coral stands where (robust kinds and dead rock where the waves break, branching kinds behind, sand and
-rubble with scattered heads on the flat) is general knowledge. That an islet stands at least one whole block above the water at every scale
+twice as far apart as real ones, because a real groove is narrower than a block at most scales. Which coral stands where outside the flat (robust kinds and dead rock where the waves break, branching kinds behind it) is general knowledge. That an islet stands at least one whole block above the water at every scale
 is a choice for the game: at scale 8 its true 3 m would vanish.
 
 **Mind the heads when you sail a lagoon.** They end at any depth, as on Enewetak, and a few come up to within a block of the surface: at scale 8 two in the middle

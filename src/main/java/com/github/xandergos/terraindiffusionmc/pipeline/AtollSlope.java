@@ -189,7 +189,7 @@ final class AtollSlope {
     }
 
     /** Smooth between random numbers from -1 to 1 on whole places. */
-    private double noise(double x, double y, double z, int which) {
+    double noise(double x, double y, double z, int which) {
         double x0 = Math.floor(x), y0 = Math.floor(y), z0 = Math.floor(z), u = soft(x - x0), v = soft(y - y0), w = soft(z - z0), sum = 0;
         long base = seed * 0x9E3779B97F4A7C15L + which * 0x632BE59BD9B4E019L;
         for (int k = 0; k < 8; k++) {

@@ -96,6 +96,109 @@ public final class AtollCheck {
         is(wide <= 2, "none in the lee and off the points: at most %.0f m between 10 and 17 m deep, %d cuts with more than 40", most, wide);
     }
 
+    /** Coral on the flat, limits set before it was made: a belt 6 to 64 m wide with 40 to 75 %, the main flat behind it 0 to 10 %, heads over the flat of the lee, lines behind the grooves; at 30 m a block no broken belt. */
+    private static void coral() {
+        Atoll one = ofThePlanet(SEED);
+        double[][] q = one.ring();
+        int n = q[0].length, belts = 0, odd = 0, lines = 0, between = 0, bare = 0, over = 0, lee = 0, none = 0, thick = 0, flat = 0, outer = 0, beach = 0, few = 0, steps = 0, broken = 0;
+        double least = 1e9, most = 0, wide = 0, much = 0, shares = 0, last = 0, some = 0, heads = 0;
+        for (int k = 0; k < n; k++) {
+            double tx = q[0][(k + 1) % n] - q[0][(k + n - 1) % n], tz = q[1][(k + 1) % n] - q[1][(k + n - 1) % n], l = Math.hypot(tx, tz), width = 0;
+            boolean first = true;
+            int was = 0;
+            java.util.List<Double> to = new java.util.ArrayList<>();
+            for (double in = 1; in < 1200; in++) {
+                Atoll.Place p = one.place(q[0][k] - in * tz / l, q[1][k] + in * tx / l);
+                if (Math.abs(p.in() - in) > 0.5) {   // (another part of the ring is nearer: the zones cannot be told by their share of this cut)
+                    to.clear();
+                    break;
+                }
+                if (p.part() == Atoll.Part.CREST) continue;
+                if (p.part() != Atoll.Part.FLAT && p.part() != Atoll.Part.LEE) {
+                    if (p.part() != Atoll.Part.ISLET && p.part() != Atoll.Part.BACK) to.clear();   // (a pass)
+                    if (p.part() == Atoll.Part.ISLET && was > 15) {   // the last 15 m before a beach
+                        Atoll.Place b = one.place(q[0][k] - (in - 8) * tz / l, q[1][k] + (in - 8) * tx / l);
+                        beach++;
+                        if (one.coral(b, 3.75) < 0.05) few++;
+                    }
+                    break;
+                }
+                double v = one.coral(p, 3.75);
+                flat++;
+                was++;
+                much += v;
+                boolean line = Atoll.groove(p.along()) > 0.75;
+                if (first && v >= 0.35) {
+                    width++;
+                    if (!line) shares += v;
+                    if (v < 0.4 - 1e-9 || v > 0.75 + 1e-9) odd++;
+                    continue;
+                }
+                if (first && !line) {
+                    belts++;
+                    wide += width;
+                    least = Math.min(least, width);
+                    most = Math.max(most, width);
+                    last = width;
+                }
+                if (first && Atoll.groove(p.along()) > 0.9 && last > 0) {
+                    between++;
+                    if (width > last + 20) lines++;   // (the belt next to it, 20 m along the ring)
+                }
+                if (first) first = false;
+                if (line) continue;
+                if (p.open() > 0.5) to.add(v);
+                else if (p.open() < 0.2) {
+                    lee++;
+                    heads += v;
+                    if (v < 0.05) none++;
+                    if (v > 0.25) thick++;
+                }
+            }
+            for (int i = 0; i < to.size() && to.size() > 0.95 * (was - width); i++)   // (not where a line behind a groove or the lee takes a part of the cut away)
+                if (i < 0.27 * to.size()) {
+                    outer++;
+                    some += to.get(i);
+                } else if (i > 0.33 * to.size()) {
+                    bare++;
+                    if (to.get(i) > 0.10 + 1e-9) over++;
+                }
+            // at 30 m a block: the blocks that hold the middle of the belt are all of it, all along the ring
+            double[] m = {q[0][k], q[1][k]};
+            double open = q[2][k], mid = Atoll.CREST * (1 + open) + 22.5;
+            double bx = (Math.floor((m[0] - mid * tz / l) / 30) + 0.5) * 30, bz = (Math.floor((m[1] + mid * tx / l) / 30) + 0.5) * 30;
+            Atoll.Place p = one.place(bx, bz);
+            if (Math.abs(p.in() - mid) > 22 || p.part() != Atoll.Part.FLAT) continue;
+            steps++;
+            if (one.coral(p, 30) < 0.35) broken++;
+        }
+        is(belts > n / 2 && least >= 4.5 && most <= 65 && odd == 0, "%d cuts have the dense belt, %.0f to %.0f m wide, %.0f on average, with %.0f %% coral", belts, least, most, wide / belts, 100 * shares / Math.max(1, wide));
+        is(lines > 0.8 * between && between > 100, "in line with a groove the coral goes on inwards: at %d of %d cuts", lines, between);
+        is(outer > 1000 && some / outer > 0.07 && some / outer < 0.13, "to windward %.1f %% coral in the zone behind the belt", 100 * some / outer);
+        is(bare > 1000 && over == 0, "on the main flat to windward %d of %d places with more than 10 %%", over, bare);
+        is(lee > 1000 && heads / lee > 0.12 && heads / lee < 0.18 && none > 0.15 * lee && thick > 0.15 * lee, "in the lee %.1f %%, in groups: %.0f %% of the flat with less than 5 %% coral, %.0f %% with more than 25 %%", 100 * heads / lee, 100.0 * none / lee, 100.0 * thick / lee);
+        is(beach > 50 && few == 0, "%d beaches, %d without the last strip of coral before them", beach, few);
+        is(steps > n / 2 && broken == 0, "at 30 m a block the belt is broken at %d of %d places", broken, steps);
+        System.out.printf(Locale.ROOT, "     living coral over the whole flat %.1f %%%n", 100 * much / flat);
+    }
+
+    /** The seven bits of a shore word mean different things in different zones: only these three may read them bare; a reef's are read by {@code reefDepth} and {@code reefCoral}. */
+    private static void readers() {
+        java.nio.file.Path src = java.nio.file.Path.of("src/main/java");
+        if (!java.nio.file.Files.isDirectory(src)) return;
+        java.util.List<String> who = new java.util.ArrayList<>();
+        try (var all = java.nio.file.Files.walk(src)) {
+            for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) all.filter(f -> f.toString().endsWith(".java"))::iterator) {
+                String t = java.nio.file.Files.readString(p), name = p.getFileName().toString();
+                if ((t.contains("distBlocks(") || t.contains("DIST_SHIFT")) && !name.matches("(CoastStep|Reefs|CoastDecorator|FloraFields).java")) who.add(name);
+                if (name.equals("ReefGround.java") && t.contains("distBlocks")) who.add(name);
+            }
+        } catch (java.io.IOException e) {
+            who.add(e.toString());
+        }
+        is(who.isEmpty(), "nobody new reads a shore word's distance bare: %s", who);
+    }
+
     private static double[] steepness(Cut[] c) {
         double m = mean(c, x -> true, Cut::mean), sd = 0, most = 0;
         for (Cut x : c) {
@@ -207,6 +310,17 @@ public final class AtollCheck {
         }
         is(lee > 100 && astray < 0.02 * lee, "the quiet strip lies behind islets, seen from the sea: %d of %d places do not", astray, lee);
         slope();
+        coral();
+        int words = 0, mixed = 0;
+        for (int z = 0; z < 32; z++)
+            for (int far = 0; far < 128; far++) {
+                int word = z | 2 << 5 | far << CoastStep.DIST_SHIFT;
+                boolean flat = z == CoastStep.REEF_FLAT || z == CoastStep.REEF_LEE, reef = z >= CoastStep.REEF_FRONT && z <= CoastStep.REEF_LEE;
+                words++;
+                if (CoastStep.reefCoral(word) != (flat ? far : -1) || CoastStep.reefDepth(word) != (reef && !flat ? far : -1)) mixed++;
+            }
+        is(mixed == 0, "a reef's word holds coral on the flat and depth elsewhere, never one for the other: %d of %d words", mixed, words);
+        readers();
         java.util.Map<Integer, String> zones = new java.util.TreeMap<>();
         String twice = "";
         for (java.lang.reflect.Field f : CoastStep.class.getFields())

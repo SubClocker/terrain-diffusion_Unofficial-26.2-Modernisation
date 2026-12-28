@@ -190,12 +190,18 @@ public final class ReefsCheck {
         int T = 256, bz = (int) Math.floor((s.row() + pz / 30) * scale) - T / 2, bx = (int) Math.floor((s.col() + px / 30) * scale) - T / 2;
         LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.getInstance().fetchHeightmap(bz, bx, bz + T, bx + T);
         LocalTerrainProvider.HeightmapData e = LocalTerrainProvider.getInstance().fetchHeightmap(bz + 96, bx + 64, bz + 96 + T, bx + 64 + T);
-        int differ = 0, zones = 0, low = 0, islets = 0, front = 0, wet = 0, alone = 0, dry = 0, biomes = 0;
+        int differ = 0, zones = 0, low = 0, islets = 0, front = 0, wet = 0, alone = 0, dry = 0, biomes = 0, flat = 0, dense = 0, odd = 0;
         for (int r = 0; r < T; r++)
             for (int c = 0; c < T; c++) {
                 int z = CoastStep.zone(d.shore[r * T + c]);
                 if (z != 0) zones++;
                 if (z == CoastStep.REEF_FRONT || z == CoastStep.REEF_GROOVE) front++;
+                if (z == CoastStep.REEF_FLAT || z == CoastStep.REEF_LEE) {
+                    int coral = CoastStep.reefCoral(d.shore[r * T + c]);
+                    flat++;
+                    if (coral >= 40) dense++;
+                    if (coral < 1 || coral > 75) odd++;
+                }
                 int y = HeightConverter.convertToMinecraftHeight(d.heightmap[r][c]) - HeightConverter.seaLevel();
                 if (z == CoastStep.ISLET) {
                     islets++;
@@ -214,6 +220,7 @@ public final class ReefsCheck {
         is(differ == 0, "scale %d: two tiles agree on what they share: %d blocks differ", scale, differ);
         is(islets > 20 && low == 0, "scale %d: islets stand at least a block over the water: %d of %d do not", scale, low, islets);
         is(zones > islets && (scale != 4 && scale != 8 || front > 100), "scale %d: %d blocks of reef and islet, %d on the front", scale, zones, front);
+        is(flat > 100 && odd == 0 && dense > 0.02 * flat && dense < 0.4 * flat, "scale %d: of %d blocks of the flat %d lie in its dense belt, %d say nothing of their coral", scale, flat, dense, odd);
         if (scale == 8) {
             WorldReefs.set(WorldReefs.NONE);
             is(LocalTerrainProvider.getInstance().fetchHeightmap(bz, bx, bz + T, bx + T) != d, "a kept tile is not taken for one of a world without reefs");

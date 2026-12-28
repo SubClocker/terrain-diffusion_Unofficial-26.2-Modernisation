@@ -268,13 +268,17 @@ final class Reefs {
             for (int c = -1; c <= W; c++) {
                 float own = -1e9f, share = 1f;
                 Atoll.Place top = null;
+                Atoll of = null;
                 for (Near q : all) {
                     double z = ((i1 + r + 0.5) / scale - q.site.row) * PX, x = ((j1 + c + 0.5) / scale - q.turn - q.site.col) * PX;
                     Atoll a = atoll(q.site);
                     if (Math.hypot(x, z) > a.radius() + SHARED) continue;
                     Atoll.Place at = a.place(x, z);
                     if (at == null || at.in() <= -SHARED) continue;
-                    if (top == null || at.height() > top.height()) top = at;
+                    if (top == null || at.height() > top.height()) {
+                        top = at;
+                        of = a;
+                    }
                     own = Math.max(own, (float) at.height());
                     share = Math.min(share, share(at.in()));
                 }
@@ -288,15 +292,15 @@ final class Reefs {
                 if (r < 0 || c < 0 || r >= H || c >= W || share >= 1f) continue;
                 int k = r * W + c;
                 float t = climate[k], dry = climate[2 * H * W + k] / (20f * Math.max(t, 0f) + 140f);
-                zones[k] = (short) zone(top, h, block, CoastStep.climateClass(t, dry));
+                zones[k] = (short) zone(of, top, h, block, CoastStep.climateClass(t, dry));
                 TDBiome b = biome(top.part(), h);
                 if (b != null) biomes[k] = b.id();
             }
         return found ? new Tile(zones, biomes) : null;
     }
 
-    /** The zone word ({@link CoastStep}) of a block of the reef: on an islet its climate and how many blocks the shore is away, under water the part of the reef. */
-    private static int zone(Atoll.Place at, float h, float block, int climate) {
+    /** The zone word ({@link CoastStep}) of a block of the reef: on an islet its climate and how many blocks the shore is away, under water the part of the reef, how open it is and its depth, on the flat how much of it is living coral. */
+    private static int zone(Atoll a, Atoll.Place at, float h, float block, int climate) {
         if (at.part() == Atoll.Part.ISLET) {
             return CoastStep.ISLET | climate << 5 | (int) Math.max(0, Math.min(127, at.ashore() / block)) << CoastStep.DIST_SHIFT;
         }
@@ -311,7 +315,8 @@ final class Reefs {
             case PASS, FLOOR -> CoastStep.REEF_FLOOR;
             default -> CoastStep.NONE;
         };
-        return zone == CoastStep.NONE ? 0 : zone | (int) Math.min(3, 4 * at.open()) << 5 | (int) Math.max(0, Math.min(127, -h)) << CoastStep.DIST_SHIFT;
+        long far = CoastStep.onFlat(zone) ? Math.round(100 * a.coral(at, block)) : (long) -h;
+        return zone == CoastStep.NONE ? 0 : zone | (int) Math.min(3, 4 * at.open()) << 5 | (int) Math.max(0, Math.min(127, far)) << CoastStep.DIST_SHIFT;
     }
 
     private static TDBiome biome(Atoll.Part part, float h) {
