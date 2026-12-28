@@ -631,6 +631,7 @@ public final class SnowBlocks {
                 if (told) grown = fell > 0 ? fell : Math.min(0, grown);
                 else if (grown >= 0 && deep <= Math.round(lies / SnowField.LAYER_M)) grown = fell;
             }
+            int cell = SnowChunk.cell(x & 15, y, z & 15);
             if (own ? want == cur && (grown < 0 || cur <= shape.sure(x & 15, z & 15)) : grown == 0 || want == old && (grown < 0 || cur >= want)) {
                 if (cur == want) snow.leave(x & 15, z & 15, y, cur);
                 return;
@@ -640,20 +641,17 @@ public final class SnowBlocks {
                 // no deeper than it can have grown among them
                 int hides = SnowRules.hides(at);
                 if (hides == 0 || want < hides) {
-                    // (a tree that grew into the snow has left the ground's side white)
-                    under(x, y, z, false);
-                    snow.leave(x & 15, z & 15, y, 0);
+                    none(x, y, z, at);
                     return;
                 }
                 if (before >= hides) want = Math.min(want, hides - 1 + Math.max(1, grown));
                 old = -1;
             }
-            int cell = SnowChunk.cell(x & 15, y, z & 15);
             BlockState plant = snow.under.isEmpty() ? null : snow.under.get(cell);
             int to = want;
             if (want > cur || old < 0 && want > 1 || own && grown >= 0 && want > 1) {
                 if (cur == 0 && !takes(x, y, z)) {
-                    snow.leave(x & 15, z & 15, y, 0);
+                    none(x, y, z, at);
                     return;
                 }
                 if (want > 1) {
@@ -690,6 +688,12 @@ public final class SnowBlocks {
             if (layers == cur) return;
             pile(x, y, z, at, cur, layers);
             under(x, y, z, layers > 0);
+        }
+
+        /** No snow of ours lies on a column: a tree whose leaves grew into it has left the ground's side white. Under powder snow it stays so. */
+        private void none(int x, int y, int z, BlockState at) {
+            if (!at.is(BlockTags.SNOW)) under(x, y, z, false);
+            snow.leave(x & 15, z & 15, y, 0);
         }
 
         /** Changes the snow on the ground from {@code cur} layers to {@code layers}: past a full block a second lies on it. */
