@@ -915,7 +915,7 @@ public final class LocalTerrainProvider {
 
     /**
      * The versions of the features added after the ground version that change a tile, packed (0 = all classic). Each has
-     * bits of its own; 20 is kept for the depth of the sea, 22 to 30 are free.
+     * bits of its own; 20 is kept for the depth of the sea and 21 for rain with mountains; 23 to 30 are free.
      * Plants by species, soils and disturbance are not here: they change no tile.
      */
     private static int laterOptions() {
@@ -936,7 +936,7 @@ public final class LocalTerrainProvider {
         f |= com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() << 17;      // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() << 18;      // 1 bit (which mouths get them)
         final int shapes = com.github.xandergos.terraindiffusionmc.world.WorldShapes.version();
-        f |= (shapes & 1) << 19 | (shapes >> 1) << 21;                                       // 2 bits, apart
+        f |= (shapes & 1) << 19 | (shapes >> 1) << 22;                                       // 2 bits, apart
         return f;
     }
 
