@@ -33,7 +33,10 @@ public final class LeftUndone {
     /** Takes the chunk to the given status, or gives a future that fails with {@link LocalTerrainProvider.Unwanted}; the chunk is as it was then. */
     public static CompletableFuture<ChunkAccess> step(ServerLevel level, ChunkStatus status, ChunkAccess chunk, Supplier<CompletableFuture<ChunkAccess>> step) {
         if (status.isAfter(ChunkStatus.FEATURES) || !SeaLevelShift.isOurs(level.getChunkSource().getGenerator())) return step.get();
-        if (LocalTerrainProvider.worldDropped() || status == ChunkStatus.FEATURES && !planned(chunk.getPos())) return CompletableFuture.failedFuture(new LocalTerrainProvider.Unwanted());
+        if (LocalTerrainProvider.worldDropped()) return CompletableFuture.failedFuture(new LocalTerrainProvider.Unwanted());
+        // (a chunk from the world's folder passes through all steps up to where it was saved, and they do nothing: that takes no land)
+        if (!chunk.getPersistedStatus().isBefore(status)) return step.get();
+        if (status == ChunkStatus.FEATURES && !planned(chunk.getPos())) return CompletableFuture.failedFuture(new LocalTerrainProvider.Unwanted());
         return status == ChunkStatus.STRUCTURE_STARTS ? structures(chunk, step) : step.get();
     }
 

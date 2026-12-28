@@ -28,6 +28,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -131,6 +132,7 @@ public final class CoordinateFloatCheck {
     final Map<String, Integer> fields = new HashMap<>();
     final Map<String, Double> fieldCells = new HashMap<>();
     final Map<String, Integer> allocs = new HashMap<>();
+    // (sets of methods keep the order they were filled in: by the methods' own numbers it changed from run to run, and so did now and then a finding)
     final Map<String, Set<M>> readers = new HashMap<>(), callers = new HashMap<>();
     final ArrayDeque<M> todo = new ArrayDeque<>();
     final Set<M> waiting = new HashSet<>();
@@ -145,7 +147,7 @@ public final class CoordinateFloatCheck {
         if (!Files.isDirectory(root)) throw new IOException("no classes in " + root);
         List<Path> all;
         try (var s = Files.walk(root)) {
-            all = s.filter(p -> p.toString().endsWith(".class")).toList();
+            all = s.filter(p -> p.toString().endsWith(".class")).sorted().toList();
         }
         for (Path p : all) {
             ClassModel c = ClassFile.of().parse(p);
@@ -575,7 +577,7 @@ public final class CoordinateFloatCheck {
             case GETSTATIC, GETFIELD -> {
                 V o = f.opcode() == Opcode.GETFIELD ? s.pop() : V.ONE;
                 if (!owner.startsWith(OWN)) { s.push(gameField(owner, name, o, cat)); return; }
-                readers.computeIfAbsent(key, k -> new HashSet<>()).add(now);
+                readers.computeIfAbsent(key, k -> new LinkedHashSet<>()).add(now);
                 boolean ref = TypeKind.from(f.typeSymbol()) == TypeKind.REFERENCE;
                 s.push(new V(fields.getOrDefault(key, 0), 0, fieldCells.getOrDefault(key, 1.0), Double.NaN, cat, ref ? Set.of(key) : Set.of()));
             }
@@ -619,7 +621,7 @@ public final class CoordinateFloatCheck {
         V r = null;
         List<M> to = targets(owner, name, desc, c.opcode() == Opcode.INVOKEVIRTUAL || c.opcode() == Opcode.INVOKEINTERFACE);
         List<M> lam = lambdas.get(owner + "." + name);
-        users.computeIfAbsent(owner + "." + name, k -> new HashSet<>()).add(now);
+        users.computeIfAbsent(owner + "." + name, k -> new LinkedHashSet<>()).add(now);
         if (lam != null) {
             for (M l : lam) {
                 // (the parameters of the lambda itself come last)
@@ -667,7 +669,7 @@ public final class CoordinateFloatCheck {
 
     V call(M m, V[] a, int cat) {
         m.called = true;
-        callers.computeIfAbsent(m.key(), k -> new HashSet<>()).add(now);
+        callers.computeIfAbsent(m.key(), k -> new LinkedHashSet<>()).add(now);
         for (int i = 0; i < a.length && i < m.axes.length; i++) {
             int x = axes(a[i]);
             if (x != 0) give(m, i, x, cell(a[i]));
@@ -686,7 +688,7 @@ public final class CoordinateFloatCheck {
             deps |= a[i].deps;
             if (a[i].src != 0 || a[i].deps != 0) cell = Math.min(cell, a[i].cell * r.cell);
         }
-        for (String y : r.syms) readers.computeIfAbsent(y, k -> new HashSet<>()).add(now);
+        for (String y : r.syms) readers.computeIfAbsent(y, k -> new LinkedHashSet<>()).add(now);
         return new V(src, deps, cell == 1e9 ? 1 : cell, Double.NaN, Math.max(1, cat), r.syms);
     }
 
