@@ -962,6 +962,17 @@ public final class LocalTerrainProvider {
         return com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? pipeline.rivers() : null;
     }
 
+    /** What {@code task} makes with the terrain models: here when this is their thread, else on it. */
+    static <T> T withModels(Callable<T> task) {
+        try {
+            return onInferenceThread() ? task.call() : submitToInferenceThread(task);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /**
      * Runs a task on the inference thread and waits for it: ahead of the game's tiles, or behind them when the calling
      * thread works for later ({@link Behind}).
