@@ -479,6 +479,14 @@ lagoon, the part of it beside the delta is filled up as well; the filling ends i
 Above its arms the river runs as wide and as deep as its water makes it. It does not funnel out over its last kilometre as it does at
 an estuary, for the sea it once widened towards is land now.
 
+**The last way to the first fork, in worlds made after preview 39.** Rivers cross the edge between two cells of the router straight, so
+that both sides meet, and the short piece from there to the first fork had kept a corner at either end. Its course is now a
+running mean of itself over about its own width. The brooks that ended on the old shore and run on over the new land wind like other
+brooks (see *Bend by bend* above). And the low bank that rivers build beside them no longer ends in a step where a river at the
+sea's level runs along such an edge. Worlds made with preview 39 keep what they have (`feature_versions` key `deltas`: 1 there, 2 in
+new worlds). In still older worlds a mouth that has its delta from preview 39 keeps it as it is, and one that is first asked for later
+gets the new form; `river_mouths.txt` holds the number of the form for each mouth.
+
 All mouths together carry what the river brings. Where waves could carry off more than six times the river's sand it builds nothing.
 Of two mouths close together the larger river has the delta.
 

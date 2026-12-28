@@ -319,6 +319,15 @@ final class RiverCarver {
         return ground;
     }
 
+    /**
+     * Whether a river at a level (m) raises the low ground beside it for the one nearer by. At the sea's level its banks only cut,
+     * and on a delta's flat land what it raised there all the same ended in a step on the cell's edge, beyond which it runs alone
+     * (worlds made before keep the ground they have).
+     */
+    private static boolean builds(float level, int scale, int sea) {
+        return !com.github.xandergos.terraindiffusionmc.world.WorldDeltas.bends() || yOf(toShort(level), scale) > sea;
+    }
+
     /** Relief version 7: height (m) of a bank's rim over its water: a half to a whole block, all but none by a trickle. */
     private static float rimM(float hw, float k, float bm) {
         float flush = 1f - RiverRouter.smoothstepPublic(clamp01((hw - 0.5f * bm) / (2.5f * bm)));
@@ -651,7 +660,7 @@ final class RiverCarver {
             // through the middles of blocks takes the blocks on one side of it, not both or neither)
             boolean inChannel = v7 ? Math.abs(near.n[p] - 0.01f * bm) < hw : d < hw;
             float fill = v7 && natural ? near.fill[p] : 0f;
-            if (v7 && natural && near.fill2[p] > 0f && near.best2[p] != Float.MAX_VALUE) {
+            if (v7 && natural && near.fill2[p] > 0f && near.best2[p] != Float.MAX_VALUE && builds(near.level2[p], scale, sea)) {
                 // on the flood plain another river has filled: that is the ground here
                 float rim2 = near.level2[p] + rimM(near.hw2[p], 0.5f + 0.5f * BANK.at(bx, bz), bm);
                 if (ground < rim2) {

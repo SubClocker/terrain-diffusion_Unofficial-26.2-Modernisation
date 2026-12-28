@@ -915,7 +915,7 @@ public final class LocalTerrainProvider {
 
     /**
      * The versions of the features added after the ground version that change a tile, packed (0 = all classic). Each has
-     * bits of its own; 27 to 30 are free, 20 to 25 taken.
+     * bits of its own; 28 to 30 are free, 20 to 25 taken.
      * Plants by species, soils and disturbance are not here: they change no tile.
      */
     private static int laterOptions() {
@@ -935,7 +935,8 @@ public final class LocalTerrainProvider {
         f |= (RiverDeltas.on() ? 1 : 0) << 16;                                               // 1 bit
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() & 1) << 17;   // 2 bits: this one,
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() >> 1) << 26;  // and this one
-        f |= com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() << 18;      // 1 bit (which mouths get them)
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() & 1) << 18;  // 2 bits (which mouths get them, and their form): this one,
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() >> 1) << 27;  // and this one
         f |= com.github.xandergos.terraindiffusionmc.world.WorldShapes.version() << 19;      // 1 bit
         return f;
     }
