@@ -212,6 +212,12 @@ final class Photon {
             Real.must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE, "scale: the world knows that it is one of 1 block = 1 metre");
             Worlds.quiet(sp);
             for (String c : new String[]{"time set noon", "weather clear", "gamemode spectator @a"}) sp.getServer().runCommand(c);
+            if (System.getProperty("td.mountain") != null) {
+                mountain(ctx, sp, Peak.place("td.mountain"), Peak.place("td.valley"));
+                ends(ctx);
+                Real.result();
+                return;
+            }
             int[] shore = Real.shore(sp, x, z);
             Real.stand(ctx, sp, shore[0], shore[1]);
             double[][] sea = Real.sea(sp, shore[0], shore[1]);
@@ -274,13 +280,7 @@ final class Photon {
             made(ctx, 300);
             picture(ctx, "sodium_along_the_coast", along, 3);
             Real.small(ctx, true);
-            long t = System.nanoTime();
-            pack(ctx, true);
-            ctx.waitTicks(3);
-            String name = ctx.computeOnClient(mc -> String.valueOf(call(null, of("net.irisshaders.iris.Iris"), "getCurrentPackName")));
-            boolean draws = ctx.computeOnClient(mc -> (boolean) call(call(null, of("net.irisshaders.iris.api.v0.IrisApi"), "getInstance"), of("net.irisshaders.iris.api.v0.IrisApi"), "isShaderPackInUse"));
-            String line = ctx.computeOnClient(mc -> String.valueOf(call(call(null, of("net.irisshaders.iris.Iris"), "getPipelineManager"), of("net.irisshaders.iris.pipeline.PipelineManager"), "getPipelineNullable")));
-            Real.must(draws && name.contains("TD Weather") && line.contains("IrisRenderingPipeline"), String.format("the pack draws: %s, %s, after %.0f s", name, line.replaceAll(".*\\.", ""), (System.nanoTime() - t) / 1e9));
+            packDraws(ctx);
             double[] high = highest(ctx, beach);
             String[] names = {"along_the_coast", "up_200_inland", "beach", "up_200_along", "highest_land_in_sight"};
             double[][] spots = {along, inland, beach, up, high};
@@ -294,13 +294,74 @@ final class Photon {
                 picture(ctx, "photon_" + names[i], spots[i], LEAST);
                 Real.small(ctx, true);
             }
-            Proof.say("distant land at the end: " + land(ctx) + "; " + heap());
-            boolean broken = ctx.computeOnClient(mc -> (boolean) get(null, view(), "broken") || (boolean) get(null, view(), "failed"));
-            Real.must(!broken, "the distant view has not switched itself off");
-            draws = ctx.computeOnClient(mc -> (boolean) call(call(null, of("net.irisshaders.iris.api.v0.IrisApi"), "getInstance"), of("net.irisshaders.iris.api.v0.IrisApi"), "isShaderPackInUse"));
-            Real.must(draws, "the pack still draws at the end");
+            ends(ctx);
         }
         Real.result();
+    }
+
+    private static void packDraws(ClientGameTestContext ctx) {
+        long t = System.nanoTime();
+        pack(ctx, true);
+        ctx.waitTicks(3);
+        String name = ctx.computeOnClient(mc -> String.valueOf(call(null, of("net.irisshaders.iris.Iris"), "getCurrentPackName")));
+        boolean draws = ctx.computeOnClient(mc -> (boolean) call(call(null, of("net.irisshaders.iris.api.v0.IrisApi"), "getInstance"), of("net.irisshaders.iris.api.v0.IrisApi"), "isShaderPackInUse"));
+        String line = ctx.computeOnClient(mc -> String.valueOf(call(call(null, of("net.irisshaders.iris.Iris"), "getPipelineManager"), of("net.irisshaders.iris.pipeline.PipelineManager"), "getPipelineNullable")));
+        Real.must(draws && name.contains("TD Weather") && line.contains("IrisRenderingPipeline"), String.format("the pack draws: %s, %s, after %.0f s", name, line.replaceAll(".*\\.", ""), (System.nanoTime() - t) / 1e9));
+    }
+
+    /**
+     * -Dtd.mountain=x,z (the summit) -Dtd.valley=x,z: the same world at a real high mountain. From the valley to the summit and back, from half way, along the ridge to the far
+     * ranges; with every picture the height of the eye and what the picture's middle looks at. The near blocks reach {@link #VIEW} columns; all behind them is the distant view.
+     */
+    private static void mountain(ClientGameTestContext ctx, TestSingleplayerContext sp, int[] top, int[] valley) {
+        double dx = top[0] - valley[0], dz = top[1] - valley[1], n = Math.hypot(dx, dz), ux = dx / n, uz = dz / n;
+        int foot = Peak.ground(sp, valley[0], valley[1]);
+        int[] high = Peak.highest(sp, top[0], top[1], 64);
+        Proof.say(String.format(Locale.ROOT, "MOUNTAIN: summit %d m at %d %d, valley %d m at %d %d, %.1f km apart", high[2], high[0], high[1], foot, valley[0], valley[1], n / 1000));
+        Proof.distance(ctx, VIEW);
+        sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(VIEW));
+        double hx = valley[0] + dx * 0.55, hz = valley[1] + dz * 0.55;
+        int half = Peak.ground(sp, hx, hz);
+        double[] ridge = Peak.ridge(sp, high);
+        double up = -Math.toDegrees(Math.atan2(high[2] - foot, n)), upHalf = -Math.toDegrees(Math.atan2(high[2] - half - 30, n * 0.45));
+        // the eye in the valley: on the highest ground within 48 m, so that no bank beside it hides the mountain
+        int[] stand = Peak.highest(sp, valley[0], valley[1], 48);
+        String[] names = {"valley_to_the_summit", "over_the_valley", "half_way_up", "summit_to_the_valley", "along_the_ridge", "summit_from_the_air"};
+        double[][] spots = {{stand[0], stand[2] + 1, stand[1], Real.turn(high[0] - stand[0], high[1] - stand[1]), up * 0.7},
+                {valley[0] - ux * 600, foot + 350, valley[1] - uz * 600, Real.turn(ux, uz), -Math.toDegrees(Math.atan2(high[2] - foot - 350, n + 600)) * 0.5},
+                {hx, half + 30, hz, Real.turn(ux, uz), upHalf * 0.8},
+                {high[0], high[2] + 1, high[1], Real.turn(-dx, -dz), 18},
+                {high[0], high[2] + 25, high[1], Real.turn(ridge[0], ridge[1]), 8},
+                {high[0] - ux * 700 - uz * 500, high[2] + 260, high[1] - uz * 700 + ux * 500, Real.turn(ux * 700 + uz * 500, uz * 700 - ux * 500), 17}};
+        List<String> want = List.of(System.getProperty("td.pictures", String.join(",", names)).split(","));
+        boolean first = true;
+        for (int i = 0; i < spots.length; i++) {
+            if (!want.contains(names[i])) continue;
+            fly(ctx, sp, spots[i]);
+            Real.await(ctx, sp, (int) (Math.PI * VIEW * VIEW * 0.95));
+            distant(ctx);
+            drawn(ctx, names[i]);
+            Known k = known(ctx);
+            Real.must(k.ok(), "known, " + names[i] + ": " + k);
+            Real.small(ctx, false);
+            if (first) picture(ctx, "sodium_" + names[i], spots[i], 3);
+            Real.small(ctx, true);
+            if (first) packDraws(ctx);
+            first = false;
+            Real.small(ctx, false);
+            picture(ctx, "photon_" + names[i], spots[i], LEAST);
+            Real.small(ctx, true);
+            Proof.say(String.format(Locale.ROOT, "HEIGHTS %s: the eye at %.0f m, the summit at %d m, the valley at %d m; %.1f km from the eye to the summit, near blocks as far as %d m", names[i], spots[i][1] + 1.6, high[2], foot,
+                    Math.hypot(high[0] - spots[i][0], high[1] - spots[i][2]) / 1000, VIEW * 16));
+        }
+    }
+
+    private static void ends(ClientGameTestContext ctx) {
+        Proof.say("distant land at the end: " + land(ctx) + "; " + heap());
+        boolean broken = ctx.computeOnClient(mc -> (boolean) get(null, view(), "broken") || (boolean) get(null, view(), "failed"));
+        Real.must(!broken, "the distant view has not switched itself off");
+        boolean draws = ctx.computeOnClient(mc -> (boolean) call(call(null, of("net.irisshaders.iris.api.v0.IrisApi"), "getInstance"), of("net.irisshaders.iris.api.v0.IrisApi"), "isShaderPackInUse"));
+        Real.must(draws, "the pack still draws at the end");
     }
 
     private static Class<?> view() {

@@ -31,7 +31,7 @@ final class Peak {
     private static final double SPEED = 20;
     /** The highest block may be so many metres off the model's 30 m point: what the mod's own relief between the points may do. */
     private static final int OFF = 40;
-    private static final String CHECKS = "scale; summit and the model's point; ground and rock at every stop; drawn at every stop; clouds at three places; temperature with height; snow line; drawn, four pictures; memory and files; after loading, all columns";
+    private static final String CHECKS = "scale; summit and the model's point; ground and rock at every stop; drawn at every stop; clouds at three places; temperature with height; snow line; drawn, four pictures; walking, flying, digging, building in the valley and on the summit; monsters and animals; none of the game's buildings; memory and files; after loading, all columns; shaft, pillar and torch after loading";
     private static volatile int came;
     private static volatile double nearest;
 
@@ -49,9 +49,10 @@ final class Peak {
         ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
         java.nio.file.Path save;
         Map<Long, SavedColumns.Column> last;
+        Hands.Done low, up;
         long t = System.nanoTime();
         Real.small(ctx, true);
-        try (TestSingleplayerContext sp = Proof.create(ctx, "terrain-diffusion-mc:metre_land", System.getProperty("td.seed"), () -> ContinentSize.setPending(ContinentSize.EARTH), s -> s.setGenerateStructures(false))) {
+        try (TestSingleplayerContext sp = Proof.create(ctx, "terrain-diffusion-mc:metre_land", System.getProperty("td.seed"), () -> ContinentSize.setPending(ContinentSize.EARTH), s -> s.setGenerateStructures(true))) {
             Proof.say(String.format("the world is there after %.0f s; scale %d", (System.nanoTime() - t) / 1e9, WorldScaleManager.getCurrentScale()));
             Real.game = sp;
             Real.must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE, "scale: the world knows that it is one of 1 block = 1 metre");
@@ -95,6 +96,18 @@ final class Peak {
             int foot = ground(sp, ex, ez), far = ground(sp, ex - down[0] / n * 16 * VIEW * 0.8, ez - down[1] / n * 16 * VIEW * 0.8);
             Real.views(ctx, sp, new double[][]{{ex, foot, ez, Real.turn(-down[0], -down[1]), -0.6 * Math.toDegrees(Math.atan2(far - foot, 16 * VIEW * 0.8))}}, new String[]{"from_the_valley_up"}, VIEW);
             judge(stops);
+            // with keys and hands, and what comes by itself; the valley first, the player is there
+            low = Hands.work(ctx, sp, valley[0], valley[1], "valley");
+            Life.come(ctx, sp, "valley");
+            Real.stand(ctx, sp, high[0], high[1]);
+            up = Hands.work(ctx, sp, high[0], high[1], "summit");
+            String sets = sp.getServer().computeOnServer(s -> {
+                StringBuilder b = new StringBuilder();
+                for (var q : s.overworld().getChunkSource().getGeneratorState().possibleStructureSets()) b.append(' ').append(q.unwrapKey().map(k -> k.identifier().toString()).orElse("?"));
+                return b.toString();
+            });
+            Real.must(sets.isEmpty(), "none of the game's own buildings:" + (sets.isEmpty() ? " no kind of them is on this world's list" : sets));
+            Worlds.quiet(sp);
             Proof.say(Waits.ticks());
             Real.must(Waits.byLand == 0, "no tick of the server had to wait for the land: " + Waits.byLand + " did");
             System.gc();
@@ -109,24 +122,27 @@ final class Peak {
             var p = sp.getServer().computeOnServer(s -> s.getPlayerList().getPlayers().get(0).blockPosition());
             Real.stand(ctx, sp, p.getX(), p.getZ());
             Real.loaded(sp, save, file, file.keySet(), "after loading, all columns, in the valley");
+            Hands.again(ctx, sp, low);
             Real.stand(ctx, sp, top[0], top[1]);
             Real.loaded(sp, save, file, file.keySet(), "after loading, all columns, on the summit");
+            Hands.again(ctx, sp, up);
             Real.named(sp, save, file);
+            Real.result();
+            if (System.getProperty("td.kill") != null) Kill.now(ctx, sp, save, java.nio.file.Path.of(System.getProperty("td.kill")));
         }
-        Real.result();
     }
 
-    private static int[] place(String key) {
+    static int[] place(String key) {
         String[] p = System.getProperty(key).split(",");
         return new int[]{Integer.parseInt(p[0]), Integer.parseInt(p[1])};
     }
 
-    private static int ground(TestSingleplayerContext sp, double x, double z) {
+    static int ground(TestSingleplayerContext sp, double x, double z) {
         return sp.getServer().computeOnServer(s -> Real.top((int) Math.floor(x), (int) Math.floor(z)));
     }
 
     /** x, z and height of the highest ground (the tile's) within so many metres. */
-    private static int[] highest(TestSingleplayerContext sp, int x, int z, int r) {
+    static int[] highest(TestSingleplayerContext sp, int x, int z, int r) {
         return sp.getServer().computeOnServer(s -> {
             int[] best = {x, z, -99_999};
             for (int i = -r; i <= r; i++) for (int j = -r; j <= r; j++) {
@@ -138,7 +154,7 @@ final class Peak {
     }
 
     /** The way along which the ground stays highest over 150 m to both sides of the summit together. */
-    private static double[] ridge(TestSingleplayerContext sp, int[] high) {
+    static double[] ridge(TestSingleplayerContext sp, int[] high) {
         double[] best = {1, 0};
         double most = -1e9;
         for (int a = 0; a < 180; a += 5) {

@@ -14,13 +14,11 @@ import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.core.Holder;
-import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -68,7 +66,11 @@ final class Menu {
         ctx.clickScreenButton(SWITCH);
         ctx.waitTicks(4);
         boolean chosen = on(ctx);
-        shot(ctx, "menu_chosen");
+        shot(ctx, "menu_chosen_narrow");
+        if (Boolean.getBoolean("td.menu.pictures")) { // the same at the usual width, and what the player sees after "Create New World" at scale 8 and at 1:1
+            pictures(ctx);
+            return;
+        }
         ctx.clickScreenButton(CONTINENTS);
         ctx.waitTicks(2);
         while (message(ctx, CONTINENTS).contains("planet")) {
@@ -120,7 +122,7 @@ final class Menu {
             Real.stand(ctx, sp, x, z);
             shot(ctx, "menu_world");
             Real.count(sp, x, z, "spawn");
-            life(ctx, sp);
+            Life.come(ctx, sp, "spawn");
             Worlds.quiet(sp);
             last = Real.standing(sp);
         }
@@ -139,27 +141,38 @@ final class Menu {
         Real.result();
     }
 
-    /** At night in survival the game's own spawning has to bring something within a while: before {@code SpawnerTallMixin} nearly every try ended inside the rock. */
-    private static void life(ClientGameTestContext ctx, TestSingleplayerContext sp) {
-        for (String c : new String[]{"gamemode spectator @a", "difficulty normal", "gamerule spawn_mobs true", "gamerule advance_time false", "time set midnight", "kill @e[type=!player]"}) sp.getServer().runCommand(c);
-        int[] n = new int[2];
-        long at = sp.getServer().computeOnServer(s -> s.overworld().getGameTime()), now = at;
-        // a spectator draws no monsters; a player in creative does
-        sp.getServer().runCommand("gamemode creative @a");
-        for (long end = System.nanoTime() + 120_000_000_000L; System.nanoTime() < end && (n[0] == 0 || now - at < 1200); ) {
-            ctx.waitTicks(20);
-            int[] m = sp.getServer().computeOnServer(s -> {
-                int monsters = 0, other = 0;
-                for (var e : s.overworld().getAllEntities()) if (e.getType().getCategory() == MobCategory.MONSTER) monsters++;
-                else if (e.getType().getCategory() != MobCategory.MISC) other++;
-                return new int[]{monsters, other};
-            });
-            n[0] = Math.max(n[0], m[0]);
-            n[1] = Math.max(n[1], m[1]);
-            now = sp.getServer().computeOnServer(s -> s.overworld().getGameTime());
+    /** Only the screens, no world: 1:1 at the usual width; then which question comes before a world of scale 8, and which before one of 1:1. */
+    private static void pictures(ClientGameTestContext ctx) {
+        Real.must(ctx.computeOnClient(mc -> mc.gui.screen().children().stream().anyMatch(c -> c instanceof net.minecraft.client.gui.components.EditBox b && b.getValue().equals("1:1"))), "the box of the scale says 1:1");
+        ctx.runOnClient(mc -> {
+            mc.options.guiScale().set(2); // 640 x 360, what a window of 1920 x 1080 has at the usual size of 3
+            mc.resizeGui();
+        });
+        ctx.waitTicks(3);
+        shot(ctx, "menu_chosen_usual");
+        ctx.clickScreenButton(SWITCH);
+        ctx.waitTicks(2);
+        Real.must(ctx.computeOnClient(mc -> mc.gui.screen().children().stream().anyMatch(c -> c instanceof net.minecraft.client.gui.components.EditBox b && b.getValue().equals("2") && b.active)), "switched off, the box has its number again");
+        ctx.runOnClient(mc -> mc.gui.screen().children().stream().filter(c -> c instanceof net.minecraft.client.gui.components.EditBox).forEach(c -> ((net.minecraft.client.gui.components.EditBox) c).setValue("8")));
+        ctx.clickScreenButton("gui.done");
+        ctx.waitForScreen(CreateWorldScreen.class);
+        for (String scale : new String[]{"8", "1:1"}) {
+            if (!scale.equals("8")) {
+                settings(ctx);
+                ctx.clickScreenButton(SWITCH);
+                ctx.waitTicks(2);
+                ctx.clickScreenButton("gui.done");
+                ctx.waitForScreen(CreateWorldScreen.class);
+            }
+            ctx.clickScreenButton("selectWorld.create");
+            ctx.waitTicks(5);
+            Proof.say("scale " + scale + ": after \"Create New World\" the player sees " + ctx.computeOnClient(mc -> mc.gui.screen() == null ? "the world" : mc.gui.screen().getClass().getSimpleName() + " \"" + mc.gui.screen().getTitle().getString() + "\""));
+            shot(ctx, "menu_after_create_" + scale.replace(':', '_'));
+            if (!ctx.computeOnClient(mc -> mc.gui.screen() instanceof net.minecraft.client.gui.screens.ConfirmScreen)) break; // (a world is being made: enough seen)
+            ctx.clickScreenButton("gui.no");
+            ctx.waitForScreen(CreateWorldScreen.class);
         }
-        Real.must(n[0] > 0, String.format(Locale.ROOT, "monsters and animals come: at midnight within %d ticks at most %d monsters and %d other animals at once", now - at, n[0], n[1]));
-        for (String c : new String[]{"gamemode spectator @a", "kill @e[type=!player]"}) sp.getServer().runCommand(c);
+        Real.result();
     }
 
     private static String key(Holder<?> h) {

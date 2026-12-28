@@ -106,6 +106,9 @@ public final class WorldScaleSettingsScreen extends Screen {
     private boolean trueSize;
     private EditBox scaleTextField;
     private CycleButton<Boolean> trueSizeButton;
+    /** The scale as it was typed: the box says 1:1 while that is chosen, and has this again after it. */
+    private String typedScale;
+    private StringWidget scaleHelpWidget;
     private StringWidget infoTextWidget;
 
     public WorldScaleSettingsScreen(Screen parentScreen) {
@@ -133,7 +136,8 @@ public final class WorldScaleSettingsScreen extends Screen {
         int top = Math.max(24, this.height / 2 - 114);
 
         addCenteredText(this.title, centerX, Math.max(6, top - 18), 0xFFFFFF);
-        addCenteredText(SCALE_HELP, centerX, top, 0xAAAAAA);
+        scaleHelpWidget = new StringWidget(0, top, this.width, 9, Component.empty(), this.font);
+        this.addRenderableWidget(scaleHelpWidget);
 
         // the scale, the switch for 1:1, the rivers switch and farming share a row; the continent size and the start month the next one.
         // A very narrow window shrinks the three switches.
@@ -143,13 +147,17 @@ public final class WorldScaleSettingsScreen extends Screen {
         int rowRivers = rowLeft + TEXT_FIELD_WIDTH + 2 * RIVERS_GAP + trueWidth;
         scaleTextField = new EditBox(this.font, rowLeft, top + 12, TEXT_FIELD_WIDTH, ROW_HEIGHT, LABEL_TEXT);
         int pendingScale = WorldScaleSelectionState.getPendingScaleOrDefault();
-        scaleTextField.setValue(String.valueOf(pendingScale == WorldScaleManager.METRE ? WorldScaleManager.DEFAULT_SCALE : pendingScale));
+        typedScale = String.valueOf(pendingScale == WorldScaleManager.METRE ? WorldScaleManager.DEFAULT_SCALE : pendingScale);
+        scaleTextField.setValue(typedScale);
         this.addRenderableWidget(scaleTextField);
         this.setInitialFocus(scaleTextField);
 
         infoTextWidget = new StringWidget(0, top + 80, this.width, 9, Component.empty(), this.font);
         this.addRenderableWidget(infoTextWidget);
-        scaleTextField.setResponder(this::updateInfo);
+        scaleTextField.setResponder(text -> {
+            if (!trueSize) typedScale = text;
+            updateInfo(text);
+        });
 
         trueSizeButton = CycleButton.onOffBuilder(trueSize)
                 .create(rowLeft + TEXT_FIELD_WIDTH + RIVERS_GAP, top + 12, trueWidth, ROW_HEIGHT,
@@ -309,6 +317,8 @@ public final class WorldScaleSettingsScreen extends Screen {
         trueSizeButton.active = can;
         trueSizeButton.setTooltip(Tooltip.create(Component.translatable(MOD_ID + ".world_settings.true_size."
                 + (can ? "tooltip" : TallSwitch.ON ? "planets_only" : "switched_off"))));
+        setCentered(scaleHelpWidget, (trueSize ? Component.translatable(MOD_ID + ".world_settings.true_size.help") : SCALE_HELP).copy().withStyle(ChatFormatting.GRAY));
+        scaleTextField.setValue(trueSize ? "1:1" : typedScale);
         scaleTextField.setEditable(!trueSize);
         scaleTextField.active = !trueSize;
         updateInfo(scaleTextField.getValue());
@@ -337,8 +347,9 @@ public final class WorldScaleSettingsScreen extends Screen {
                 float mPerBlock = WorldPipelineModelConfig.nativeResolution() / scale;
                 int sea = HeightConverter.defaultSeaLevelForScale(scale);
                 int minY = trueSize ? WorldScaleManager.METRE_MIN_Y : scale > WorldScaleManager.MAX_STANDARD_SCALE ? sea - 128 : -64;
-                String text = String.format("%.2f m per block, sea level Y %d, world Y %d to %d",
-                        mPerBlock, sea, minY, HeightConverter.defaultMaxYForScale(scale));
+                // (1:1: short enough for the narrowest window, the switch says how large a block is)
+                String text = trueSize ? String.format("Sea level Y %d, world Y %d to %d", sea, minY, HeightConverter.defaultMaxYForScale(scale))
+                        : String.format("%.2f m per block, sea level Y %d, world Y %d to %d", mPerBlock, sea, minY, HeightConverter.defaultMaxYForScale(scale));
                 MutableComponent c = Component.literal(text).withStyle(ChatFormatting.GRAY);
                 if (trueSize) {
                     c.append(Component.literal("  (test)").withStyle(ChatFormatting.GOLD));
@@ -347,8 +358,8 @@ public final class WorldScaleSettingsScreen extends Screen {
                 }
                 if (planet && WorldPlanet.supports(continents) && WorldPlanet.fits(scale)) {
                     long around = (long) WorldPlanet.PERIOD_PX * scale, poles = (long) WorldPlanet.POLE_PX * scale;
-                    c.append(Component.literal(String.format(java.util.Locale.ROOT,
-                            "  Planet: %,d blocks around, poles at z %,d", around, poles))
+                    c.append(Component.literal(trueSize ? String.format(java.util.Locale.ROOT, "  Planet: %,d km around", around / 1000)
+                            : String.format(java.util.Locale.ROOT, "  Planet: %,d blocks around, poles at z %,d", around, poles))
                             .withStyle(ChatFormatting.AQUA));
                 }
                 info = c;
