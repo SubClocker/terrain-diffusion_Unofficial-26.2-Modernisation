@@ -6364,7 +6364,7 @@ const VIL_LIVES = { harbour: 'the harbour, fishing and fields' };
 const VIL_SITE = { 'mountain foot': 'where the plain meets the mountains', 'river bank': 'on a river', confluence: 'where two rivers meet', 'lake outlet': 'where a river leaves a lake', 'head of navigation': 'where a river becomes fit for boats',
   'river mouth': 'at the mouth of a river', harbour: 'in a sheltered bay' };
 /** What a house is for and what the ground is, on the map of a place: each colour with its name. */
-const VIL_USE = { home: ['Home', '#8a7260'], workshop: ['Craft or shop', '#c2352f'], farm: ['Farm building', '#d99a00'], church: ['Church', '#2f86e0'], public: ['Hall, inn, market', '#0b8a6a'], guard: ['Watch, light', '#5a34a6'], small: ['Shed, stall, well', '#d3c9b8'] };
+const VIL_USE = { home: ['Home', '#8a7260'], workshop: ['Craft or shop', '#c2352f'], farm: ['Farm building', '#d99a00'], church: ['Church, graveyard', '#2f86e0'], public: ['Hall, inn, market', '#0b8a6a'], guard: ['Watch, light', '#5a34a6'], small: ['Shed, stall, well', '#d3c9b8'] };
 /** Symbols on the houses people look for, so that they are told apart without their colour: a name, and a path on 16 x 16. */
 const VIL_MARK = {
   church: ['Church', 'M4.2.3 7.2 5v3.4L11 5l4.5 3.8v6.9H1.3V5zM9.8 11.2h2.6v4.5H9.8z'],   // a house with a tower: it stands for all regions
@@ -6815,9 +6815,9 @@ function vilLook(l) {
   el.innerHTML = `<div class="fc-kind">${lit ? 'Light for ships' : l.ruin ? 'Given up long ago' : keep ? (l.pillagers ? 'Take care: pillagers' : 'Stronghold') : 'House of monks'}</div><div class="fc-name">${escapeHtml(name)}${vilNear(l) && ' near ' + escapeHtml(near)}</div>` +
     (l.colour ? kv('Shows', vilShows(l)) + kv('Range at night', `${l.miles} nautical miles`) + kv('Light stands', `${l.height} blocks above the ground`) : '') +
     (keep ? (l.place ? kv('Stands', VIL_STANDS[l.place] || l.place) : '') + (l.watches && !l.ruin ? kv(l.pillagers ? 'Built to watch' : 'Watches', VIL_WATCH[l.watches] || l.watches) : '') : '') +
-    (lit || keep ? '' : kv('Buildings', l.about ? `about ${l.buildings}` : l.buildings) + (l.place ? kv('Stands', VIL_STANDS[l.place] || l.place) : '') + (l.lives && l.lives.length && !l.ruin ? kv('Lives from', l.lives.map(w => VIL_WORK[w] || w).join(', ')) : '')) +
+    (lit || keep ? '' : (l.place ? kv('Stands', VIL_STANDS[l.place] || l.place) : '') + (l.lives && l.lives.length && !l.ruin ? kv('Lives from', l.lives.map(w => VIL_WORK[w] || w).join(', ')) : '')) +
     kv(l.about ? 'Position, roughly' : 'Position', `x ${l.x} · z ${l.z}` + (l.about ? `<br>within ${l.about.toLocaleString('en-US')} blocks` : '')) +
-    (l.about ? `<div class="hint">${lit || keep ? '' : 'A monastery may stand here. '}` + 'The land here is not made yet. It decides the exact spot, ' + (lit ? 'how the light shows, or that there is no room for one' : keep ? 'how large it is, or that there is no room for one' : 'its name and how many buildings there are, or that there is no room for one') + '.</div>' : '') +
+    (l.about ? `<div class="hint">${lit || keep ? '' : 'A monastery may stand here. '}` + 'The land here is not made yet. It decides the exact spot, ' + (lit ? 'how the light shows, or that there is no room for one' : keep ? 'how large it is, or that there is no room for one' : 'its name and what belongs to it, or that there is no room for one') + '.</div>' : '') +
     (lit ? '' : '<div id="vil-houses" role="status"></div>') +
     `<div class="row rc-btns"><button data-v="go">Go there</button>${near ? `<button data-v="near">Show ${escapeHtml(near)}</button>` : ''}<button data-v="wp" ${state.wpAvailable ? '' : 'disabled title="Waypoints need an open world"'}>Make waypoint</button>` +
     `<button data-v="tp" ${state.canTeleport ? '' : `disabled title="${escapeHtml(state.tpReason || '')}"`}>Teleport</button><button data-v="close">Close</button></div>`;

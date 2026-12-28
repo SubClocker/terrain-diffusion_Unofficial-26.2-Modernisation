@@ -595,7 +595,7 @@ final class ExplorerSettlements {
      * {@code kind} (lighthouse, rock light, beacon; hermitage, monastery, abbey; watch tower, small castle, castle, large castle), {@code x}, {@code z}, {@code state} (certain,
      * or possible with {@code about}, the blocks round (x, z) within which it stands), and {@code near}: the settlement it
      * belongs to, unless {@code eyes} do not know it. A certain light says how it shows ({@link #show}); a monastery says
-     * its {@code buildings}, whether it is a {@code ruin}, and once it is certain its {@code radius} with its fields, how the
+     * whether it is a {@code ruin}, and once it is certain its {@code radius} with its fields, how the
      * ground lies ({@code place}) and what it {@code lives} from. A castle says whether it is a {@code ruin} or held by
      * {@code pillagers}, and once it is certain its {@code radius}, its {@code place} and what it {@code watches}. Both have a
      * {@code version} once there is a map of them ({@link #plan(long, Eyes)}), and a {@code name} if signposts
@@ -639,11 +639,10 @@ final class ExplorerSettlements {
         } else {
             Monasteries.Site s = Monasteries.peek(h);
             if (s == null ? Monasteries.decided(h) : s.rest()) return null;   // (the road there ends at a place to rest)
-            int size = s == null ? h.size() : s.gate().size();
+            int size = size(h);
             m.put("kind", size == 0 ? "hermitage" : size < 4 ? "monastery" : "abbey");
             m.put("x", s == null ? h.x() : s.x());
             m.put("z", s == null ? h.z() : s.z());
-            m.put("buildings", Monasteries.buildings(size));
             if (h.ruin()) m.put("ruin", true);
             about = s == null ? Monasteries.reach() : 0;
             if (s != null) {
@@ -692,16 +691,17 @@ final class ExplorerSettlements {
         SettlementIndex.Settlement s = listed(x, z);
         if (s == null || !eyes.see(s)) return null;
         Now now = Now.of(s);
-        return plan(id(s), now.book == null || now.empty() ? null : TownMap.of(s.id()), now.x(), now.z());
+        return plan(id(s), now.book == null || now.empty() ? null : TownMap.of(s.id()), now.x(), now.z(), true);
     }
 
     /** The same of a monastery or castle ({@link Sights}). Null: there is none with this id, or {@code eyes} do not know it. */
     static Map<String, Object> plan(long sight, Eyes eyes) {
         Map<String, Object> s = eyes.all || eyes.sights.contains(sight) ? json(sight, eyes) : null;
-        return s == null ? null : plan(Long.toHexString(sight), "certain".equals(s.get("state")) ? TownMap.of(sight) : null, ((Number) s.get("x")).intValue(), ((Number) s.get("z")).intValue());
+        return s == null ? null : plan(Long.toHexString(sight), "certain".equals(s.get("state")) ? TownMap.of(sight) : null, ((Number) s.get("x")).intValue(), ((Number) s.get("z")).intValue(), false);
     }
 
-    private static Map<String, Object> plan(String id, TownMap t, int x, int z) {
+    /** {@code town}: its houses are counted as the settlement itself does; else all but wells, sheds and stalls are. */
+    static Map<String, Object> plan(String id, TownMap t, int x, int z, boolean town) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", id);
         // (made with other settings, a map of the same number can show another place)
@@ -720,7 +720,7 @@ final class ExplorerSettlements {
                 y.put("name", b.label());
                 y.put("use", b.use() == null ? "small" : b.use().name().toLowerCase(Locale.ROOT));
                 if (b.mark() != null) y.put("mark", b.mark());
-                if (!b.counts()) y.put("counts", false);
+                if (town ? !b.counts() : b.use() == TownMap.Use.SMALL) y.put("counts", false);
                 names.add(y);
             }
             l.add(new int[]{n, b.x(), b.z(), b.sizeX(), b.sizeZ(), b.front()});
@@ -1009,7 +1009,7 @@ final class ExplorerSettlements {
     // =========================================================================
 
     /** What was found, as the page is told of it, {@code away} blocks from the searcher; {@code buildings} for the order by size. */
-    private record Found(Map<String, Object> json, double away, int buildings) {
+    private record Found(Map<String, Object> json, double away, int size) {
     }
 
     /** A place found: the settlement, what is known of it, how far its frame is from the searcher's, and how far away it is. */
@@ -1059,12 +1059,12 @@ final class ExplorerSettlements {
             if (r.places == null || what != null && sights == null) todo.add(new int[]{a, bw});
             else done++;
             if (what != null) {
-                if (sights != null) for (long id : sights) find(found, id, what, shift, x, z, radius, min, t, eyes);
+                if (sights != null) for (long id : sights) find(found, id, what, shift, x, z, radius, t, eyes);
             } else for (SettlementIndex.Settlement s : in) hit(hits, s, shift, x, z, radius, min, t);
         }
         if (!eyes.all) {
             int round = around * n;
-            if (what != null) for (long id : eyes.sights) find(found, id, what, round > 0 ? round : 0, x, z, radius, min, t, eyes);
+            if (what != null) for (long id : eyes.sights) find(found, id, what, round > 0 ? round : 0, x, z, radius, t, eyes);
             else for (SettlementIndex.Settlement s : theirs(eyes)) hit(hits, s, round > 0 ? (int) Math.rint((x - s.x()) / round) * round : 0, x, z, radius, min, t);
         }
         want(who, w, todo, false, what != null, List.of());
@@ -1072,7 +1072,7 @@ final class ExplorerSettlements {
         hits.sort(largest ? Comparator.comparingInt((Hit h) -> -h.buildings()).thenComparing(near) : near);
         List<Map<String, Object>> l = new ArrayList<>();
         Comparator<Found> close = Comparator.comparingDouble(Found::away);
-        found.sort(largest ? Comparator.comparingInt((Found h) -> -h.buildings).thenComparing(close) : close);
+        found.sort(largest ? Comparator.comparingInt((Found h) -> -h.size).thenComparing(close) : close);
         for (Found f : found.subList(0, Math.min(most, found.size()))) l.add(f.json);
         for (Hit h : hits.subList(0, Math.min(most, hits.size()))) {
             Map<String, Object> m = json(h.s, h.now);
@@ -1097,15 +1097,23 @@ final class ExplorerSettlements {
         return out;
     }
 
+    /** 0 (a hermitage) to 5 (a great abbey): as the ground allows, or until that is made as listed. */
+    private static int size(Monasteries.Monastery h) {
+        Monasteries.Site s = Monasteries.peek(h);
+        return s == null ? h.size() : s.gate().size();
+    }
+
     /** Adds a light, a monastery or a castle to what a search has found if it is what is looked for; a {@code shift} of a whole planet: the copy nearest to the searcher. */
-    private static void find(List<Found> found, long id, What what, int shift, double x, double z, double radius, int min, String text, Eyes eyes) {
+    private static void find(List<Found> found, long id, What what, int shift, double x, double z, double radius, String text, Eyes eyes) {
         if ((what == What.LIGHT ? Sights.light(id) : what == What.CASTLE ? Sights.castle(id) : Sights.monastery(id)) == null) return;
         Map<String, Object> m = json(id, eyes);
         if (m == null || text != null && !(m.get("name") + " " + m.get("kind")).toLowerCase(Locale.ROOT).contains(text)) return;
-        int n = m.get("buildings") instanceof Integer k ? k : 0, sx = (int) m.get("x") + (eyes.all ? shift : shift > 0 ? (int) Math.rint((x - (int) m.get("x")) / shift) * shift : 0);
+        int sx = (int) m.get("x") + (eyes.all ? shift : shift > 0 ? (int) Math.rint((x - (int) m.get("x")) / shift) * shift : 0);
         double d = Math.hypot(sx - x, (int) m.get("z") - z);
-        if (what == What.CASTLE) n = java.util.Arrays.asList(CASTLES).indexOf(m.get("kind"));   // (the larger first; the least number of houses says nothing here)
-        if (d > radius || n < min && what != What.CASTLE) return;
+        if (d > radius) return;
+        int n = 0;   // (how large it is; the least number of houses asked for says nothing here)
+        if (what == What.CASTLE) n = java.util.Arrays.asList(CASTLES).indexOf(m.get("kind"));
+        else if (what == What.MONASTERY) n = size(Sights.monastery(id));
         m.put("x", sx);
         m.put("away", Math.round(d));
         found.add(new Found(m, d, n));
