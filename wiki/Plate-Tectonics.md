@@ -237,7 +237,8 @@ How many deep passes stay open follows the tide.
 **The slope to the deep sea** follows Bikini, measured on 24 profiles and published in 1954. Down to 366 m it falls by 37.5 degrees on average, steeper in the lee than to
 windward and steepest off the points of the ring. Where the ring bends inwards on the windward side, a terrace some 15 m deep lies in front of the reef, up to 365 m wide at
 Bikini and at most 8 % of the ring's radius here. In the lee parts of the edge have slid off and left cliffs. Sand runs down in gullies 170 to 600 m wide and 3 to 30 m deep, as
-measured on another atoll, Xuande. Two parts are ours. How much the steepness changes from place to place is worked out from the mean and the steepest of the 24 profiles, since the paper does not say.
+measured on another atoll, Xuande. Two parts are ours. How much the steepness changes from place to place was worked out from the mean and the steepest of the 24 profiles, since the paper does not say; 23 profiles redrawn later from
+one of its figures spread by 8.8 degrees, ours by 7.6.
 How many gullies and slides there are, the ledges, and the slope of 30 degrees deeper than 366 m, until it meets the drowned volcano, are chosen by hand.
 The numbers are from Bikini, one atoll, and were tried on Rongelap (table below): on average ours are too steep for Rongelap, by a little more than they differ among themselves.
 
@@ -278,6 +279,7 @@ than 1 m to the surface.
 | The same, windward side | 33.5-37.8 degrees | Bikini 34.8; Rongelap 33.4 | set by Bikini; misses Rongelap by 0.1 |
 | The same, lee side | 37.1-40.9 degrees | Bikini 40.2; Rongelap 37.1 | set by Bikini; Rongelap at the edge |
 | Steepest 91 m of each profile, on average | 45.4-47.3 degrees | Bikini 49.2; Rongelap 46.3 | too even for Bikini; fits Rongelap |
+| Depth 500, 1,000 and 2,000 m out from where the steep slope begins, half of the cuts deeper | 420, 622 and 1,045 m | 414, 677 and 1,183 m on 23 profiles of Bikini | fits, 12 % too shallow at 2,000 m |
 | Slope at 0-457, 457-914, 914-1,372, 1,372-1,829 and 1,829-2,286 m | 30, 25, 17, 14 and 14 degrees | 32, 25, 20, 15 and 14 on six atolls | fits; none of these numbers was used |
 | The same, 2,286-2,743 and 2,743-3,200 m | 15 and 15 degrees | 10 and 5 | **misses**: our volcanoes stand in deeper water and have no wide foot |
 | Deep passes of Tetiaroa, Puka Puka, Tikehau and Hao | 0, 0, 1, 2 | 0, 0, 1, 1 | fits |

@@ -9,7 +9,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
  * points and in the lee; a front of 15 degrees above it; slides in the lee that took 8 to 60 m of the reef on a width of 8 to 150 m, with cliffs of more than 30 m. Gullies 170 to 600 m
  * wide and 3 to 30 m deep, below the parts of a rim that let sand through: Xuande Atoll, another paper (Frontiers in Marine Science 2025, 1563511).
  *
- * <p>Ours: how much the steepness spreads (worked out from the mean and the steepest of the 24), over what length it changes, how many gullies and scars there are and where, the ledges and
+ * <p>Ours: how much the steepness spreads (worked out from the mean and the steepest of the 24; 23 profiles redrawn later from the paper's figure 28 spread by 8.8 degrees), over what length it changes, how many gullies and scars there are and where, the ledges and
  * everything deeper than 366 m. Bikini is one atoll; Rongelap's 22 profiles in the same paper have 35.7 degrees on average, a little less than any of 20 atolls made here (36.1 to 38.3).
  * Deeper down, where the slope meets the drowned volcano, the two together were held against the paper's table 26 afterwards: 25, 17, 14 and 14 degrees for each 457 m down to 2,286 m,
  * six real atolls 25, 20, 15 and 14.
