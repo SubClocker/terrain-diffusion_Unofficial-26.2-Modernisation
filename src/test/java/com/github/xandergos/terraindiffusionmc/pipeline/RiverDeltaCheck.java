@@ -134,6 +134,7 @@ public final class RiverDeltaCheck {
 
         if (wants(name, "ground")) kept(p, name, all, d);
         if (wants(name, "ground")) rims(p, name, d);
+        if (wants(name, "ground")) widths(p, name, d);
 
         if (wants(name, "ground")) d = ground(p, name, sand, waves, tide, all, d);
 
@@ -324,6 +325,60 @@ public final class RiverDeltaCheck {
     private static boolean ends(float[] is, float[] was, int a, int b) {
         float x = Math.abs(is[a] - was[a]), y = Math.abs(is[b] - was[b]);
         return Math.min(x, y) < 0.01f && Math.max(x, y) > 0.3f && was[x < y ? a : b] < 0f;
+    }
+
+    /**
+     * The edges between the cells do not show: a river crossing one is as wide and as deep on both sides. Rivers with a mouth of their own
+     * and no delta are only counted: they widen towards the sea within their mouth's cell alone (known, see the wiki).
+     */
+    private static void widths(WorldPipeline p, String name, RiverDelta d) {
+        int cell = HydroNetwork.CELL, size = (int) (d.n * d.px), crossings = 0, alone = 0, wideI = 0, wideJ = 0, mouths = 0, wider = 0;
+        float width = 1f, depth = 1f, widest = 0f;
+        int a0 = Math.floorDiv(d.oi, cell) - 1, a1 = Math.floorDiv(d.oi + size, cell), b0 = Math.floorDiv(d.oj, cell) - 1, b1 = Math.floorDiv(d.oj + size, cell);
+        for (int a = a0; a <= a1; a++)
+            for (int b = b0; b <= b1; b++) {
+                RiverRouter.CellRivers c = p.rivers().cell(a, b);
+                for (int side = 0; side < 2; side++) {
+                    RiverRouter.CellRivers next = side == 0 ? p.rivers().cell(a + 1, b) : p.rivers().cell(a, b + 1);
+                    for (RiverRouter.Reach r : c.reaches)
+                        for (int e = 0; e < 2; e++) {
+                            int k = e == 0 ? 0 : r.n - 1;
+                            double i = r.i[k] + (double) c.oi, j = r.j[k] + (double) c.oj;
+                            if (r.kind == RiverRouter.OXBOW || r.detail[k] > 0f || Math.abs(side == 0 ? i - (a + 1) * cell : j - (b + 1) * cell) > 0.02) continue;
+                            float w = Float.MAX_VALUE, h = 0f, half = 0f;
+                            boolean mouth = false;
+                            for (RiverRouter.Reach o : next.reaches)
+                                for (int u = 0; u < o.n; u += Math.max(1, o.n - 1))
+                                    if (Math.hypot(o.i[u] + (double) next.oi - i, o.j[u] + (double) next.oj - j) < 0.05) {
+                                        float x = Math.max(o.halfWidth[u] / r.halfWidth[k], r.halfWidth[k] / o.halfWidth[u]);
+                                        if (x >= w) continue;
+                                        w = x;
+                                        mouth = r.mouth || o.mouth;
+                                        half = Math.max(o.halfWidth[u], r.halfWidth[k]);
+                                        h = Math.max(o.depth[u] / r.depth[k], r.depth[k] / o.depth[u]);
+                                    }
+                            if (w == Float.MAX_VALUE) {
+                                alone++;
+                                continue;
+                            }
+                            crossings++;
+                            depth = Math.max(depth, h);
+                            if (mouth) {
+                                mouths++;
+                                if (w > 1.05f) {
+                                    wider++;
+                                    widest = Math.max(widest, half);
+                                }
+                                continue;
+                            }
+                            if (w <= width) continue;
+                            width = w;
+                            wideI = (int) i;
+                            wideJ = (int) j;
+                        }
+                }
+            }
+        say(crossings > mouths && width <= 1.05f && depth <= 1.05f, "%s: %d rivers cross from one cell into the next, as wide on both sides to %.3f times (at %d %d) and as deep to %.3f times (at most 1.05); %d end on an edge; of %d with a mouth of their own near by %d are wider on one side, the largest of them %.1f m from its middle to its bank", name, crossings, width, wideI, wideJ, depth, alone, mouths, wider, widest);
     }
 
     /** Longest straight edge (native pixels, 300 m) and largest step (m) where a delta's ground ends. */
