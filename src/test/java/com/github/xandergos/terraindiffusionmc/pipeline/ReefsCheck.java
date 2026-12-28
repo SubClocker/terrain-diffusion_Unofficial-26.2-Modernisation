@@ -280,16 +280,20 @@ public final class ReefsCheck {
         PlanetMap map = p.planet();
         Random r = new Random(12);
         int[] land = null, sea = null;
-        for (int k = 0; k < 400_000 && land == null; k++) {   // (a map's cell is 7.7 km; land with the deep sea three cells away)
+        int looked = 0;
+        for (int k = 0; k < 2_000_000 && land == null && looked < 60; k++) {   // (a map's cell is 7.7 km; land with the deep sea four cells away)
             int c = r.nextInt(PlanetMap.NC), q = r.nextInt(1000) - 500;
-            if (map.elevation(map.field(c, q)) < 50) continue;
-            for (int[] w : new int[][]{{0, 3}, {3, 0}, {0, -3}, {-3, 0}})
-                if (map.elevation(map.field(c + w[1], q + w[0])) < -2500) {
-                    land = new int[]{q * CELL + CELL / 2, c * CELL + CELL / 2};
-                    sea = new int[]{land[0] + w[0] * CELL, land[1] + w[1] * CELL};
-                }
+            if (map.elevation(map.field(c, q)) < 200) continue;
+            for (int[] w : new int[][]{{0, 4}, {4, 0}, {0, -4}, {-4, 0}}) {
+                if (land != null || map.elevation(map.field(c + w[1], q + w[0])) > -3500) continue;
+                int[] l = {q * CELL + CELL / 2, c * CELL + CELL / 2}, o = {l[0] + w[0] * CELL, l[1] + w[1] * CELL};
+                looked++;   // (what counts is the finished ground, not the map)
+                if (ground(p, l[0], l[1], l[0] + 1, l[1] + 1)[0] < 20 || ground(p, o[0] - w[0] * 64, o[1] - w[1] * 64, o[0] - w[0] * 64 + 1, o[1] - w[1] * 64 + 1)[0] > -2200) continue;
+                land = l;
+                sea = o;
+            }
         }
-        is(land != null, "a coast with the deep sea beside it");
+        is(land != null, "a coast with the deep sea beside it, the %dth looked at", looked);
         if (land == null) return;
         Reefs.Site s = site(p), here = new Reefs.Site(s.volcano(), sea[0], sea[1], s.shape(), s.fate(), s.seed(), s.waves(), s.strong(), s.tide());
         Atoll a = Reefs.atoll(here);
@@ -333,7 +337,7 @@ public final class ReefsCheck {
                     off = Math.min(off, away);
                 }
             }
-        System.out.printf(Locale.ROOT, "     %d m of water where the atoll stands, the first land %.1f km from its ring%n", Math.round(-map.elevation(map.field((sea[1] - 128) / CELL, (sea[0] - 128) / CELL))), near / 1000);
+        System.out.printf(Locale.ROOT, "     %.0f m of water where the atoll stands, the first land %.1f km from its ring%n", -g[0][0][T * T / 2 + T / 2], near / 1000);
         is(dry > 1000 && shallow > 1000 && deep > 1000 && wrong == 0, "a coast beside an atoll: %d pixels of land and %d of sea down to 366 m, %d of them changed; %d raised from deeper down", dry, shallow, wrong, deep);
         int same = 0, rivers = 0, wet = 0;
         for (int k = 0; k < 5 && at >= 0; k++) {

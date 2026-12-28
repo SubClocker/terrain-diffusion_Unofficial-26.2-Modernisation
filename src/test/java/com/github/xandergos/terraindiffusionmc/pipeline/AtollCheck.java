@@ -96,10 +96,29 @@ public final class AtollCheck {
         is(wide <= 2, "none in the lee and off the points: at most %.0f m between 10 and 17 m deep, %d cuts with more than 40", most, wide);
     }
 
+    /** No place lies higher than the bound by which {@link Reefs} leaves out what cannot reach the ground, from the ring to the deepest floor. */
+    private static void bound() {
+        double over = -1e9;
+        int many = 0;
+        java.util.Random r = new java.util.Random(8);
+        for (int k = 0; k < 20; k++) {
+            Atoll t = ofThePlanet(k + 1);
+            for (int i = 0; i < 20_000; i++) {
+                double w = 2 * Math.PI * r.nextDouble(), out = 450 + 40_000 * Math.pow(r.nextDouble(), 2);
+                Atoll.Place p = t.place((t.radius() + out) * Math.cos(w), (t.radius() + out) * Math.sin(w));
+                if (p == null) continue;
+                many++;
+                over = Math.max(over, p.height() - t.most(out));
+            }
+        }
+        is(over <= 0, "no place outside a ring lies higher than its bound says: the nearest %.0f m below it, %d places", -over, many);
+    }
+
     /** The drowned volcano below the slope, on a flat floor without one: the means of six atolls (the paper's table 26), three degrees allowed, limit set before it was made. */
     private static void side() {
         double[] down = {0, 457, 914, 1372, 1829, 2286}, real = {32, 25, 20, 15, 14}, at = new double[down.length];
         int cuts = 0;
+        double sum = 0, square = 0;
         for (int k = 0; k < 20; k++) {
             Atoll t = ofThePlanet(k + 1);
             double[][] q = t.ring();
@@ -107,7 +126,16 @@ public final class AtollCheck {
             for (int c = 0; c < 24; c++, cuts++) {
                 int i = c * n / 24, m = 1;
                 double tx = q[0][(i + 1) % n] - q[0][(i + n - 1) % n], tz = q[1][(i + 1) % n] - q[1][(i + n - 1) % n], l = Math.hypot(tx, tz);
-                for (double o = 0; m < down.length; o += 10) while (m < down.length && t.place(q[0][i] + tz / l * o, q[1][i] - tx / l * o).height() < -down[m]) at[m++] += o;
+                double from = 0;
+                for (double o = 0; m < down.length; o += 10) while (m < down.length && t.place(q[0][i] + tz / l * o, q[1][i] - tx / l * o).height() < -down[m]) {
+                    if (m == 1) from = o;
+                    if (m == 3) {
+                        double steep = (down[3] - down[1]) / (o - from);
+                        sum += steep;
+                        square += steep * steep;
+                    }
+                    at[m++] += o;
+                }
             }
         }
         StringBuilder s = new StringBuilder();
@@ -117,6 +145,8 @@ public final class AtollCheck {
             worst = Math.max(worst, Math.abs(v - real[m - 1]));
             s.append(String.format(Locale.ROOT, "%.1f ", v));
         }
+        double middle = sum / cuts, spread = Math.sqrt(square / cuts - middle * middle) / middle;
+        is(spread > 0.13 && spread < 0.27, "from 457 to 1,372 m the side differs by %.0f %% of its slope from cut to cut; Bikini's 23 redrawn profiles by 19", 100 * spread);
         is(worst <= 3, "the volcano's side down to 2,286 m, %d cuts: %sdegrees for each 457 m; six real atolls 32 25 20 15 14", cuts, s);
     }
 
@@ -335,6 +365,7 @@ public final class AtollCheck {
         }
         is(cut == 0, "islets end in a beach: %d of %d places on them stand beside a wall", cut, land);
         side();
+        bound();
         int heads = 0, high = 0, off = 0;
         for (Atoll one : three)
             for (double[] h : one.heads()) {
