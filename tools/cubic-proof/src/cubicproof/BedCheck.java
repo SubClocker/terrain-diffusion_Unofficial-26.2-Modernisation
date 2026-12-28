@@ -14,7 +14,7 @@ import java.nio.file.Path;
  * Two states of the mod on the same tiles of a metre world: -Dtd.out=file writes down ground, water and speed of every column, -Dtd.before=file
  * compares with it. Of a change of the river's bed alone nothing may differ but the bed (and how fast the water runs).
  * -Dtd.places=x,z;x,z: corners of tiles, or @file: the tiles in that file, which is written first when it is not there yet, with tiles on rivers of all
- * sizes (by discharge). Lakes keep their depth, so a tile of nothing but a lake shows nothing. -Dtd.spoil=true plants a bank raised by a metre and a bed over its water.
+ * sizes (by discharge), or with -Dtd.big=true with tiles on ever larger rivers, followed downstream. Lakes keep their depth, so a tile of nothing but a lake shows nothing. -Dtd.spoil=true plants a bank raised by a metre and a bed over its water.
  */
 final class BedCheck {
     /** A metre world on the Earth, for checks without a game. */
@@ -38,7 +38,7 @@ final class BedCheck {
         String at = System.getProperty("td.places");
         if (at.startsWith("@")) {
             Path file = Path.of(at.substring(1));
-            if (!Files.exists(file)) Files.writeString(file, rivers());
+            if (!Files.exists(file)) Files.writeString(file, Boolean.getBoolean("td.big") ? big() : rivers());
             at = Files.readString(file);
         }
         String[] places = at.split(";");
@@ -142,5 +142,62 @@ final class BedCheck {
         System.out.printf("[bed] %d cells looked at, %d with rivers, by class of discharge %s%n", cells, wet, java.util.Arrays.toString(have));
         if (out.isEmpty()) throw new IllegalStateException("no river found");
         return out.toString();
+    }
+
+    /** Downstream from a few places: always on to the neighbouring cell with the most water, down to the mouth. One tile for every doubling above 60 m3/s. */
+    private static String big() throws Exception {
+        int cell = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.CELL * 30, cells = 0;
+        long end = System.nanoTime() + Long.getLong("td.search", 900) * 1_000_000_000L;
+        java.util.TreeMap<Integer, String> tiles = new java.util.TreeMap<>();
+        java.util.HashMap<Long, float[]> most = new java.util.HashMap<>(); // cell: discharge, x, z, width, depth of its largest reach
+        for (String n : System.getProperty("td.near", "2438400,4524032;-3000000,2000000;5000000,-3000000;-7000000,-2500000;900000,-5200000;8200000,3100000").split(";")) {
+            int cj = Math.floorDiv(Integer.parseInt(n.split(",")[0]), cell), ci = Math.floorDiv(Integer.parseInt(n.split(",")[1]), cell);
+            float q = 0;
+            int steps = 0, reach = 3; // (a first look round the place, then only the cells beside)
+            java.util.Set<Long> been = new java.util.HashSet<>();
+            while (System.nanoTime() < end && steps < 400) {
+                int bi = ci, bj = cj;
+                float best = 0;
+                for (int di = -reach; di <= reach; di++) for (int dj = -reach; dj <= reach && System.nanoTime() < end; dj++) {
+                    long key = (long) (ci + di) << 32 | cj + dj & 0xffffffffL;
+                    if (been.contains(key)) continue;
+                    float[] m = most.get(key);
+                    if (m == null) {
+                        cells++;
+                        most.put(key, m = new float[5]);
+                        var cr = LocalTerrainProvider.getRiverCells(ci + di, cj + dj, ci + di + 1, cj + dj + 1)[0];
+                        if (cr != null) for (var r : cr.reaches) if (r.discharge != null && r.n >= 6 && r.discharge[r.n / 2] > m[0]) {
+                            int k = r.n / 2;
+                            m[0] = r.discharge[k];
+                            m[1] = (float) Math.floorDiv((int) Math.floor((cr.oj + (double) r.j[k]) * 30), 256);
+                            m[2] = (float) Math.floorDiv((int) Math.floor((cr.oi + (double) r.i[k]) * 30), 256);
+                            m[3] = 2 * r.halfWidth[k];
+                            m[4] = r.depth[k];
+                        }
+                    }
+                    if (m[0] > best) {
+                        best = m[0];
+                        bi = ci + di;
+                        bj = cj + dj;
+                    }
+                    if (m[0] < 60) continue;
+                    int c = (int) Math.floor(Math.log(m[0] / 60) / Math.log(2));
+                    if (tiles.putIfAbsent(c, (int) m[1] * 256 + "," + (int) m[2] * 256) == null)
+                        System.out.printf("[bed] river of %.0f m3/s, %.0f m wide, reach depth %.2f m: tile %s%n", m[0], m[3], m[4], tiles.get(c));
+                }
+                // (a cell with a little less may lie on the way to one with more; the way ends where nothing near has two thirds of it)
+                if (best < q * 0.67f || best == 0) break;
+                q = Math.max(q, best);
+                been.add((long) bi << 32 | bj & 0xffffffffL);
+                ci = bi;
+                cj = bj;
+                reach = 1;
+                steps++;
+            }
+            System.out.printf("[bed] from %s: %d steps, most water %.0f m3/s%n", n, steps, q);
+        }
+        System.out.printf("[bed] %d cells looked at, %d classes above 60 m3/s%n", cells, tiles.size());
+        if (tiles.isEmpty()) throw new IllegalStateException("no river over 60 m3/s found");
+        return String.join(";", tiles.values());
     }
 }

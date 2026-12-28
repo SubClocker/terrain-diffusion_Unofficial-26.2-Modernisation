@@ -156,6 +156,7 @@ public final class SharedSection extends LevelChunkSection {
         if (s.maybeHas(o -> o != b)) return s;
         Holder<Biome> h = s.getNoiseBiome(0, 0, 0);
         if (!s.getBiomes().maybeHas(o -> o != h)) return of(biomes.factory, h).of(b);
+        if (biomes.one == null && biomes.same(s.getBiomes())) return of(b); // (what stood here had them already)
         // columns are filled from the bottom up
         if (below instanceof SharedSection q && q.biomes.same(s.getBiomes())) return q.of(b);
         return new Biomes(biomes.factory, s.getBiomes()).of(b);
