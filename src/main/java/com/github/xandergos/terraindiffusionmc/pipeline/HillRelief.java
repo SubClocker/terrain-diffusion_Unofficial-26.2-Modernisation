@@ -1318,7 +1318,7 @@ final class HillRelief {
                     float faces = smoothstep(0.85f, 1.8f, s) * Math.min(1f, 0.35f + rocks.show);
                     float k = land * share(rocks, slow.v[Slow.SIDE]);
                     float block = faces > 0f || k > 0f || measured && rocks.hillside > TALL ? joints.offset(rocks.along, rocks.across, slow.v) : 0f;
-                    float moved = 0.38f * land * faces * Math.min(s, 2.2f) * block;
+                    float moved = 0.38f * land * (1f - sheer) * faces * Math.min(s, 2.2f) * block;
                     e += moved;
                     // slides: on weak rock, from some 7 to 25 degrees, here and there; hummocks of till where ice has lain
                     float loose = till * smoothstep(0.05f, 0.12f, rocks.hillside) * smoothstep(0.45f, 0.3f, rocks.hillside);
@@ -1339,16 +1339,20 @@ final class HillRelief {
                         e += k * (1f - 0.8f * smoothstep(0.65f, 1f, rocks.hillside) * smoothstep(0.02f, 0.16f, hollow))
                                 * rocks.bench(e, smoothstep(0.1f, 0.3f, near), ahead);
                     }
-                    float massive = measured && s > 0.4f && rocks.hillside > TALL ? rocks.massive(e) : 0f;
+                    float massive = measured && s > 0.4f && rocks.hillside > TALL ? (1f - sheer) * rocks.massive(e) : 0f;
                     float great = massive > 0f ? land * bank(r, c, inside, told) * smoothstep(0.4f, 1f, s) * massive : 0f;
                     if (great > 0.01f) {
                         e += rocks.within(e, great * (float) WallFaces.move(
                                 rocks.along + 0.6 * slow.v[0], rocks.across + 0.6 * slow.v[1], rocks.ga, rocks.gb, block));
                     }
                 }
-                if (sheer > 0f) e += rocks.within(e, sheer * bank(r, c, inside, told) * WallLedges.move(z[q], mx, mz));
                 e = Math.max(Math.min(0f, e0), e);
-                if (inside) out[r * W2 + c] = e - e0;
+                if (inside) {
+                    // (cliffs between ledges come on top of the faces: a block that took half of its height from the middle of its
+                    // face would stand half way up the cliff)
+                    float cliff = sheer > 0f ? rocks.within(e, sheer * bank(r, c, true, told) * WallLedges.move(z[q], mx, mz)) : 0f;
+                    out[r * W2 + c] = e - e0 + cliff;
+                }
                 if (past == 0 || rocks.hillside < WALLS) continue;
                 int o = (r + past) * all + c + past;
                 if (ground == null) {

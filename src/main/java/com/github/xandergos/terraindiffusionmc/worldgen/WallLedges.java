@@ -19,7 +19,7 @@ public final class WallLedges {
     /** Height from one ledge to the next, by how much (share of it) each ledge lies off its place, and the longest way it wanders up or down. */
     private static final double RISE = 80, UNEVEN = 0.6, WANDER = 40;
     /** Length along the wall over which ledges wander, and over which they fade in and out. */
-    private static final double WAVE = 260, FADE_WAVE = 160;
+    private static final double WAVE = 260, FADE_WAVE = 200;
     /** The part of the wall that becomes the cliff, and how many times as steep it stands there as the wall as a whole; what is left of the height is the ledge. */
     private static final double PART = 0.25, STEEPER = 3;
     /** By how much this differs along the wall. */
