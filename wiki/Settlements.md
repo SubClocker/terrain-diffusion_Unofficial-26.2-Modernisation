@@ -250,6 +250,9 @@ up, with bends where the hill is steeper; to a watch tower it is a path.
   so no two are the same. The walls are three blocks thick with a sloping foot. The wall walk goes up and down in steps with
   the hill, and the battlements with it. Where one can come on level ground a ditch lies before the wall, filled with
   water in river country.
+- **Where a crest gets too narrow** for a yard of 8 blocks between the walls, a wall across it ends the castle. No yard has
+  a corner sharper than 50 degrees, so none runs out into a point. (In worlds made with preview 39 and later. Older worlds
+  keep the walls they have, a few of them pointed: `feature_versions` key `castles`.)
 - **The way up** climbs 1 in 6 or less, in bends if need be, so that wagons get up. Where the hill allows no such way the castle
   stays a watch tower with a stepped path, and where not even that finds a way there is none.
 - **By country.** Rubble with bands of brick, round, square and eight-sided towers, some with a crown on corbels, in the hills
