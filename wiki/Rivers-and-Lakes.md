@@ -667,7 +667,7 @@ this out again in the background, around each player and wherever frost would fr
   second below a three-block step) and is drawn out as it gets faster, for one block or for ten. It runs on round the
   corners of the blocks. Water poured from a bucket stays as the pack draws it.
   The blocks' corners are not seen: the sheet is drawn smooth, through the blocks of the curtain, rounded where the lip has a
-  corner, and its threads run on round it. From below, its upper edge is one level line; the river's small waves do not move
+  corner, and its threads run on round it. Where it turns away from the sun its light fades. From below, its upper edge is one level line; the river's small waves do not move
   it. In the gaps the ground behind the fall shows, dark under a film of water. At the lip itself, where the river's own deep
   water stands behind, the sheet is whole and has the river's colour. From the river above the lip the curtain is not seen:
   the water darkens over the last block, breaks white along the edge and runs over it out of sight.
