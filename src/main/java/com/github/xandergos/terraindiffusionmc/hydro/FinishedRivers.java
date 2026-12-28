@@ -151,7 +151,7 @@ public record FinishedRivers(int form, int ci, int cj, List<Course> courses, Lis
             float di = r.i[b] - r.i[a], dj = r.j[b] - r.j[a], l = di * di + dj * dj, most = 1f, way = 0f;
             for (int k = a + 1; k < b; k++) {
                 float t = l > 0f ? Math.max(0f, Math.min(1f, ((r.i[k] - r.i[a]) * di + (r.j[k] - r.j[a]) * dj) / l)) : 0f;
-                float off = (float) Math.hypot(r.i[a] + t * di - r.i[k], r.j[a] + t * dj - r.j[k]) / Math.min(ASIDE, r.halfWidth[k] / 60f + 0.05f);
+                float off = (float) Math.hypot(r.i[a] + t * di - r.i[k], r.j[a] + t * dj - r.j[k]) / aside(r, k);
                 way += (float) Math.hypot(r.i[k] - r.i[k - 1], r.j[k] - r.j[k - 1]);
                 if (off <= most) continue;
                 most = off;
@@ -163,10 +163,43 @@ public record FinishedRivers(int form, int ci, int cj, List<Course> courses, Lis
             open.push(new int[]{a, worst});
             open.push(new int[]{worst, b});
         }
+        corners(r, keep);
         int n = 0;
         int[] at = new int[r.n];
         for (int k = 0; k < r.n; k++) if (keep[k]) at[n++] = k;
         return Arrays.copyOf(at, n);
+    }
+
+    private static float aside(RiverRouter.Reach r, int k) {
+        return Math.min(ASIDE, r.halfWidth[k] / 60f + 0.05f);
+    }
+
+    /**
+     * The maps draw a curve through the middles between the points, and it cuts corners: a lot between two long straight pieces.
+     * There a point close before and one close after the corner are kept as well, so near that the curve stays as close to the
+     * river as the points do.
+     */
+    private static void corners(RiverRouter.Reach r, boolean[] keep) {
+        boolean[] is = keep.clone();
+        for (int a = 0, k = 1; k < r.n - 1; k++) {
+            if (!is[k]) continue;
+            int b = k + 1;
+            while (!is[b]) b++;
+            float ai = r.i[a] - r.i[k], aj = r.j[a] - r.j[k], bi = r.i[b] - r.i[k], bj = r.j[b] - r.j[k];
+            double la = Math.hypot(ai, aj), lb = Math.hypot(bi, bj);
+            if (la > 0 && lb > 0) {
+                // the curve at its nearest to the corner: nothing on a straight way, most at a hairpin
+                double turn = Math.hypot(ai / la + bi / lb, aj / la + bj / lb), root = Math.sqrt(la) + Math.sqrt(lb);
+                if (la * lb / (root * root) * turn / 2 > aside(r, k)) {
+                    double near = 8 * aside(r, k) / turn;
+                    int before = k - 1, after = k + 1;
+                    while (before - 1 > a && Math.hypot(r.i[before - 1] - r.i[k], r.j[before - 1] - r.j[k]) <= near) before--;
+                    while (after + 1 < b && Math.hypot(r.i[after + 1] - r.i[k], r.j[after + 1] - r.j[k]) <= near) after++;
+                    keep[before] = keep[after] = true;
+                }
+            }
+            a = k;
+        }
     }
 
     /** What the network has and the cell has not: its own river's way out, and the rivers the cells beside send in. */

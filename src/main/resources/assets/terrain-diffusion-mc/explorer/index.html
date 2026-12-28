@@ -691,7 +691,7 @@
           <label title="Names of frontiers, waypoints and the ruler, and the geographic names ticked below"><input type="checkbox" id="ex-names" checked> Names and symbols</label>
           <div class="ex-geo" id="ex-geo">
             <label title="Summits by prominence, with their heights (the highest of each continent with a gold dot)"><input type="checkbox" data-geo="peaks" checked><i>▲</i>Peaks</label>
-            <label title="Arc and rift volcanoes"><input type="checkbox" data-geo="volcanoes" checked><i>⏶</i>Volcanoes</label>
+            <label title="Volcanoes that stand as mountains in the finished land"><input type="checkbox" data-geo="volcanoes" checked><i>⏶</i>Volcanoes</label>
             <label title="Mountain ranges, in spaced capitals along their axis"><input type="checkbox" data-geo="ranges" checked><i>⋀</i>Ranges</label>
             <label title="Oceans and seas, in blue italic"><input type="checkbox" data-geo="oceans" checked><i>≈</i>Oceans, seas</label>
             <label title="Gulfs and bays"><input type="checkbox" data-geo="gulfs" checked><i>⌒</i>Gulfs, bays</label>
@@ -1007,7 +1007,7 @@ function decodeTile(kind, buf) {
 }
 
 function onTileLoaded(t) {
-  if (t.kind === 'c') { mosaicDirty = true; contourCoarseDirty = true; }
+  if (t.kind === 'c') { mosaicDirty = true; contourCoarseDirty = true; feat.newLand = true; }
   if (t.kind === 'm' && state.search) searchTileArrived(t);
   if (t.kind === 'm' && LAYER.biomes.on) legendDirty = true;
   draw();
@@ -4192,7 +4192,7 @@ function pointRows(key) {
   const on = id => LAYER[id] && LAYER[id].on && !whyOff(LAYER[id]);
   const w = d.weather || {};
   if (on('koppen') && d.koppen) rows.push(['Köppen', escapeHtml(d.koppen)]);
-  if (on('rock') && d.rock) rows.push(['Surface rock', escapeHtml(d.rock)]);
+  if (on('rock') && d.rock) rows.push([escapeHtml(LAYER.rock.name), escapeHtml(d.rock)]);
   if (on('ice')) rows.push(['Ice', d.ice || 'none']);
   if ((on('plates') || on('seafloor_age')) && d.tectonics) {
     const t = d.tectonics;
@@ -4941,6 +4941,24 @@ function prepFeatures(d) {
   d.continentSummits = new Set((d.continent_summits || []).map(x => x[0]));
   return d;
 }
+/** The volcanoes' signs follow the land as it gets made: a mountain has its name only once it is known to stand there. */
+function askVolcanoes() {
+  if (askVolcanoes.due || !feat.data.volcanoes.some(v => v.ground === 'unseen')) return;
+  askVolcanoes.due = true;
+  setTimeout(async () => {
+    const d = feat.data;
+    feat.newLand = false;
+    try {
+      const r = await (await fetch('/api/volcanoes')).json();
+      if (!r.available || !d || d !== feat.data) return;
+      for (const o of r.volcanoes) if (d.byId[o.id]) Object.assign(d.byId[o.id], o);
+      const open = feat.card && d.byId[feat.card];
+      if (open && open.group === 'volcanoes' && !feat.renaming) featCardRefresh();
+      draw(); drawWorld();
+    } catch (_) { feat.newLand = true; }   // (with the next picture)
+    finally { askVolcanoes.due = false; }
+  }, 1200);
+}
 function featureLayerOn(id) { return LAYER[id] && shownIn(LAYER[id]); }
 /** Screen positions of a place (on the block map: every copy round the planet in view). */
 function fScreens(lat, lon, pad = 60) {
@@ -5154,6 +5172,12 @@ function triangle(g, X, Y, r, fill, down) {
   g.beginPath(); g.moveTo(X, Y - d * r); g.lineTo(X + r * 0.9, Y + d * r * 0.6); g.lineTo(X - r * 0.9, Y + d * r * 0.6); g.closePath();
   g.fillStyle = fill; g.fill(); g.lineWidth = 1.1; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.stroke();
 }
+/** A small open triangle: a mark for what is there without a mountain of its own. */
+function hollow(g, X, Y, r, line) {
+  g.beginPath(); g.moveTo(X, Y - r); g.lineTo(X + r * 0.95, Y + r * 0.7); g.lineTo(X - r * 0.95, Y + r * 0.7); g.closePath();
+  g.lineWidth = 2.6; g.strokeStyle = 'rgba(255,255,255,0.75)'; g.stroke(); g.lineWidth = 1.2; g.strokeStyle = line; g.stroke();
+}
+const VOLCANO = { arc: '#c0392b', rift: '#e67e22', hotspot: '#a23fa8' };
 function star(g, X, Y, r, fill) {
   g.beginPath();
   for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.45 : r; g.lineTo(X + rr * Math.cos(a), Y + rr * Math.sin(a)); }
@@ -5290,8 +5314,10 @@ function drawFeatures(g, layer) {
     }
     case 'hazards': {
       if (!names) break;
-      for (const v of d.volcanoes || []) for (const [X, Y] of fScreens(v.at.lat, v.at.lon)) {
-        const sym = gg => triangle(gg, X, Y, 4.5, v.kind === 'arc' ? '#c0392b' : '#e67e22');
+      if (feat.newLand) askVolcanoes();
+      for (const v of d.volcanoes || []) if (v.ground !== 'mountain') for (const [X, Y] of fScreens(v.at.lat, v.at.lon)) hollow(g, X, Y, 3.2, VOLCANO[v.kind]);
+      for (const v of d.volcanoes || []) if (v.ground === 'mountain') for (const [X, Y] of fScreens(v.at.lat, v.at.lon)) {
+        const sym = gg => triangle(gg, X, Y, 4.5, VOLCANO[v.kind]);
         if (km > 12 * (0.3 + feat.density)) { sym(g); continue; }
         addLabel({ o: v, text: v.name, x: X, y: Y, size: 9.5, prio: 200, symR: 4.5, sym, symAlways: true, ...LBL.volcano });
       }
@@ -5355,7 +5381,7 @@ function openRiverCard(o) {
   $('fc-go').onclick = () => rivCentre({ x: mid[0], z: mid[1], w: mid[2] }, true);
 }
 function featKindName(o) {
-  return { landmasses: o.kind === 'continent' ? 'Continent' : 'Island', summits: 'Summit', basins: 'Ocean basin', watersheds: o.endorheic ? 'Endorheic basin' : 'Watershed', rivers: 'River', volcanoes: o.kind === 'arc' ? 'Arc volcano' : 'Rift volcano',
+  return { landmasses: o.kind === 'continent' ? 'Continent' : 'Island', summits: 'Summit', basins: 'Ocean basin', watersheds: o.endorheic ? 'Endorheic basin' : 'Watershed', rivers: 'River', volcanoes: o.ground === 'mountain' ? 'Volcano' : o.sea ? 'Volcanic sea floor' : 'Volcanic ground',
     ranges: 'Mountain range', lakes: o.closed ? 'Closed lake' : 'Lake', gulfs: o.kind === 'sea' ? 'Sea' : o.kind === 'gulf' ? 'Gulf' : 'Bay' }[o.group] || 'Feature';
 }
 function placeText(p) { return `${fmtLatLon(p.lon, p.lat)} · x ${p.x} z ${p.z}`; }
@@ -5417,7 +5443,12 @@ function featCardRefresh() {
         `<div class="hint">Water mostly ringed by land that passes the semicircle test for a bay. ${placeText(o.at)}</div>`;
       break;
     case 'volcanoes':
-      h += kv('Height', fmtElev(o.at.elev)) + `<div class="hint">${o.kind === 'arc' ? 'Above a subduction zone, on the overriding plate.' : 'On a spreading ridge that reaches above the sea.'} ${placeText(o.at)}</div>`;
+      if (o.ground === 'mountain') h += kv('Height', fmtElev(o.elev)) + kv('Above the land around', fmtElev(o.over_m));
+      h += `<div class="hint">${{ arc: 'Over a plate that sinks below its neighbour.', rift: 'On a rift, where the land is pulled apart.', hotspot: 'Over a hotspot, a rising plume of hot rock.' }[o.kind]} ` +
+        (o.sea ? '' : 'Volcanic rock lies around it, often with black sand and hot springs. ') +
+        (o.ground === 'mountain' ? 'The heights are means of squares of 7.7 km: the very top stands higher.'
+          : o.ground === 'none' ? (o.sea ? 'It does not reach the surface.' : 'The land has no mountain of its own here.')
+          : 'Whether a mountain stands here is not known yet: the land is made when the flat map shows it.') + ` ${placeText(o.at)}</div>`;
       break;
   }
   const at = o.peak || o.at || o.deepest || o.outlet || o.mouth;

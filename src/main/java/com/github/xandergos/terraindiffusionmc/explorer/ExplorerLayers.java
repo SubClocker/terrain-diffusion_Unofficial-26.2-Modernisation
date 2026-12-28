@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.explorer;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.PlanetMap;
 import com.github.xandergos.terraindiffusionmc.weather.GlobalWeatherField;
+import com.github.xandergos.terraindiffusionmc.world.WorldRock;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -107,7 +108,7 @@ final class ExplorerLayers {
             new Layer("timezones", "Time zones", "Weather now", "Nautical time zones of 15° (UTC−12 to UTC+12, offset = round(longitude / 15) h), the date line at ±180°, each zone's clock now, and the day, twilights and night of the moment.",
                     "server", "server", "raster", SUN | LA, false, 0.9, true),
             // ---- Geology
-            new Layer("rock", "Surface rock", "Geology", "Rock province at the surface, which the biomes go by. Where the rock has a history (worldgen.rock_history), other rock can lie there.",
+            new Layer("rock", "Surface rock", "Geology", "Rock province at the surface (the strata the world generator lays).",
                     "server", "server", "raster", T | R, false, 0.65, false),
             new Layer("ice", "Ice & sea ice", "Geology", "Ice sheets, ice shelves and sea ice.",
                     "server", "server", "raster", T | B, false, 0.9, false),
@@ -115,7 +116,7 @@ final class ExplorerLayers {
                     "server", "server", "raster", TE, false, 0.6, false),
             new Layer("seafloor_age", "Ocean-floor age", "Geology", "Age of the oceanic crust, young at the ridges.",
                     "server", "server", "raster", TE, false, 0.85, false),
-            new Layer("hazards", "Volcanoes & seismic hazard", "Geology", "Arc volcanoes over subduction zones, rift volcanoes on land ridges, and a seismic hazard index from the distance to plate boundaries and their rates (a heuristic).",
+            new Layer("hazards", "Volcanoes & seismic hazard", "Geology", "The game's volcanoes, a full sign with a name where the land really has a mountain and a hollow one elsewhere, and a seismic hazard index from the distance to plate boundaries and their rates (a heuristic).",
                     "server", "server", "raster", TE | FE, false, 0.75, false),
             // ---- Human
             new Layer("villages", "Villages and roads", "Human", "The world's settlements, larger signs for larger places, the roads between them, lighthouses and beacons on the coasts, monasteries and castles. Also where nobody has been: that land is surveyed while you look at it (hatched until then), and a place there is possible, not certain.",
@@ -142,7 +143,20 @@ final class ExplorerLayers {
     }
 
     static Layer get(String id) {
-        return BY_ID.get(id);
+        return named(BY_ID.get(id));
+    }
+
+    /**
+     * The layer "rock" in worlds whose rock has a history ({@link WorldRock}): it draws the provinces there too, but it is the biomes that go by
+     * them. So it has another name, and nobody takes it for the rock.
+     */
+    private static final String REAL_ROCK = "The real rock lies in layers under it.";
+    private static final Layer ROUGH_ROCK = new Layer("rock", "Rock provinces (rough)", "Geology", "The regions the biomes go by. " + REAL_ROCK,
+            "server", "server", "raster", T | R, false, 0.65, false);
+
+    /** The layer as it is called in the world that is open. */
+    private static Layer named(Layer l) {
+        return l != null && l.id.equals(ROUGH_ROCK.id) && WorldRock.history() ? ROUGH_ROCK : l;
     }
 
     /** Whether this world has plates to show. */
@@ -283,7 +297,8 @@ final class ExplorerLayers {
             case "rock" -> {
                 String[][] p = new String[ExplorerPaint.PROVINCE.length][];
                 for (int i = 0; i < p.length; i++) p[i] = new String[]{ExplorerPaint.PROVINCE[i][1], ExplorerPaint.PROVINCE[i][2]};
-                classes(m, "Surface rock (province)", p);
+                classes(m, WorldRock.history() ? ROUGH_ROCK.name : "Surface rock (province)", p);
+                if (WorldRock.history()) m.put("note", REAL_ROCK);
             }
             case "ice" -> classes(m, "Ice", new String[][]{{"Ice sheet", hex(ExplorerPaint.ICE_SHEET_RGB)},
                     {"Ice shelf", hex(ExplorerPaint.ICE_SHELF_RGB)}, {"Sea ice (pack)", hex(ExplorerPaint.SEA_ICE_RGB)}});
@@ -327,8 +342,9 @@ final class ExplorerLayers {
                     : "The thicker the line, the wider the river: the game's own rivers, worked out for the areas you look at.");
             case "hazards" -> {
                 ramp(m, "Seismic hazard index", ExplorerPaint.HAZARD, 0, 1, new double[]{0, 0.5, 1}, "");
-                m.put("items", new Object[]{new String[]{"▲ Arc volcano", "#c0392b"}, new String[]{"▲ Rift volcano", "#e67e22"}});
-                m.put("note", "A heuristic from the distance to plate boundaries and their rates, not a hazard model.");
+                m.put("items", new Object[]{new String[]{"▲ Arc volcano", "#c0392b"}, new String[]{"▲ Rift volcano", "#e67e22"},
+                        new String[]{"▲ Hotspot volcano", "#a23fa8"}});
+                m.put("note", "△ Volcanic ground: no mountain there, or its land has not been looked at yet. The hazard index is a heuristic from the distance to plate boundaries and their rates, not a hazard model.");
             }
             default -> { return null; }
         }
@@ -381,7 +397,8 @@ final class ExplorerLayers {
     /** The registry for the page: every layer with its groups, views, availability and legend. */
     static Map<String, Object> json(ExplorerPaint.Options o) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Layer l : LAYERS) {
+        for (Layer listed : LAYERS) {
+            Layer l = named(listed);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", l.id);
             m.put("name", l.name);
