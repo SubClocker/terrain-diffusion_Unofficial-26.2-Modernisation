@@ -125,6 +125,7 @@ final class OrderCheck {
         }
         System.out.printf("[order] scale %d: %d columns asked, %d with rows that may move, %d changed by a cliff; with another block %d columns (%.3f of 1,000 changed ones), %d blocks, %d chunks; %d of these columns within 24 blocks of a border of two provinces (of all with rows: %.1f %%); another last digit in %d%n",
                 scale, all, cliff, moved, columns, moved == 0 ? 0 : 1000.0 * columns / moved, blocks, chunks, near, cliff == 0 ? 0 : 100.0 * nearAll / cliff, digits);
+        if (System.getProperty("td.replay") != null) replay(System.getProperty("td.places").substring(1));
         Proof.compared(moved, Long.getLong("td.least", 1), "columns that a cliff changes");
         System.out.println("[order] RESULT " + (columns == 0 && moved > 0 ? "pass" : "FAIL"));
     }
@@ -136,6 +137,71 @@ final class OrderCheck {
     }
 
     /** Way 0 from the north-west, 1 from the south-east, 2 and 3 mixed. The columns of one chunk always come in the game's own order. */
+    /**
+     * -Dtd.replay=file: the steps of chunks as a real game did them (Trace), thread by thread, on the ground of the first place: the middle of
+     * that game's land lies in the middle of the first square. Every step asks for all rows of its chunk that may move. What it costs, and what
+     * the caches threw out and made again; the same steps chunk by chunk beside it.
+     */
+    private static void replay(String places) throws Exception {
+        String[] p = Files.readString(Path.of(places)).trim().split(";")[0].split(",");
+        int x0 = (Integer.parseInt(p[0]) & ~15) + 128, z0 = (Integer.parseInt(p[1]) & ~15) + 128;
+        java.util.Map<String, List<long[]>> threads = new java.util.TreeMap<>();
+        long sx = 0, sz = 0, n = 0;
+        for (String l : Files.readAllLines(Path.of(System.getProperty("td.replay")))) {
+            String[] q = l.split(",");
+            if (q.length != 6 || q[0].equals("thread")) continue;
+            long[] v = {Long.parseLong(q[1]), q[3].equals("fill") ? 1 : 0, Long.parseLong(q[4]), Long.parseLong(q[5])};
+            threads.computeIfAbsent(q[0], k -> new ArrayList<>()).add(v);
+            sx += v[2];
+            sz += v[3];
+            n++;
+        }
+        Proof.compared(n, 100, "steps of chunks in the record");
+        long mx = Math.round((double) sx / n), mz = Math.round((double) sz / n), steps = n;
+        for (List<long[]> l : threads.values()) l.sort(java.util.Comparator.comparingLong(v -> v[0]));
+        int[] r = new int[3];
+        for (List<long[]> l : threads.values()) for (long[] v : l) TerrainDiffusionDensityFunction.column(x0 + (int) (v[2] - mx) * 16, z0 + (int) (v[3] - mz) * 16, r); // (the tiles are there)
+        for (int way = 0; way < 2; way++) {
+            java.util.Map<String, List<long[]>> of = threads;
+            if (way == 1) {
+                List<long[]> all = new ArrayList<>();
+                threads.values().forEach(all::addAll);
+                all.sort(java.util.Comparator.<long[]>comparingLong(v -> 1 - v[1]).thenComparingLong(v -> v[2]).thenComparingLong(v -> v[3]));
+                of = java.util.Map.of("one", all);
+            }
+            cubicproof.trace.Trace.reset();
+            long[] sum = new long[4];
+            for (List<long[]> l : of.values()) {
+                Thread t = new Thread(() -> {
+                    var cpu = java.lang.management.ManagementFactory.getThreadMXBean();
+                    for (long[] v : l) {
+                        long c = cpu.getCurrentThreadCpuTime();
+                        chunk(x0 + (int) (v[2] - mx) * 16, z0 + (int) (v[3] - mz) * 16);
+                        c = cpu.getCurrentThreadCpuTime() - c;
+                        int k = v[1] == 1 ? 0 : 2;
+                        sum[k] += c;
+                        sum[k + 1] = Math.max(sum[k + 1], c);
+                    }
+                });
+                t.start();
+                t.join();
+            }
+            long fills = of.values().stream().flatMap(List::stream).filter(v -> v[1] == 1).count();
+            System.out.printf("[order] replay, %s: %d threads, %d chunks filled, %.1f ms of a core each, the slowest %.0f; %d later steps, %.1f ms each, the slowest %.0f; %s%n", way == 0 ? "as the game did it" : "row by row", of.size(),
+                    fills, sum[0] / 1e6 / Math.max(1, fills), sum[1] / 1e6, steps - fills, sum[2] / 1e6 / Math.max(1, steps - fills), sum[3] / 1e6, cubicproof.trace.Trace.ON ? cubicproof.trace.Trace.write() : "no record");
+        }
+    }
+
+    private static void chunk(int x, int z) {
+        var land = new TerrainDiffusionDensityFunction();
+        int[] r = new int[3];
+        for (int i = 0; i < 256; i++) {
+            int px = x + (i >> 6) * 4 + (i >> 2 & 3), pz = z + (i >> 4 & 3) * 4 + (i & 3);
+            TerrainDiffusionDensityFunction.column(px, pz, r);
+            for (int y = r[2]; y >= r[1]; y--) land.compute(new DensityFunction.SinglePointContext(px, y, pz));
+        }
+    }
+
     private static Asked walk(int x0, int z0, int way) {
         var land = new TerrainDiffusionDensityFunction();
         int n = SIDE * 16;

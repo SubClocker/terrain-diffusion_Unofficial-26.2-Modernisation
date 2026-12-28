@@ -253,6 +253,9 @@ Smoky Mountains walked from end to end, terrain model not counted). A tile holds
   level). Part of them comes from the joint blocks, the rest has a cause not found yet.
 - A real wall of some 500 m that stands directly in water was not tested. On made-up ground of that kind the water keeps its
   place, but the wall above it moves by up to 127 m, since old ledges are broken up into slopes.
+- In metre worlds (1 block = 1 metre, not released yet) the cliffs of the first test version depended, very rarely, on which part of them
+  was asked for first. On a saved test coast that left five blocks of calcite that did not belong there, out of 29,795 looked at. Four of
+  them are explained by that fault, which has been repaired; one is not explained.
 - Slides are drawn as the ground they leave, not run as events: nothing is dammed or buried by them.
 
 ## References
