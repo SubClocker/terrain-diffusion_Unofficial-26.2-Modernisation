@@ -474,7 +474,9 @@ public final class SurfManager {
                 MESH.nearFirst = !vanilla;   // (the own shader draws the depth first)
                 MESH.build(TRAIN, at, eye.x, eye.y, eye.z, still, far, foam);
                 if (r != null && vanilla) MESH.rivers(r, eye.x, eye.z, RIVER_RADIUS);
-                if (r != null) MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS);
+                // (a pack that knows the rivers draws a high fall on the game's own falling water, which stands before this
+                // sheet; over a step of one block none stands there)
+                if (r != null) MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS, vanilla ? Double.MAX_VALUE : 1.6);
                 into.swimHeight = f == null ? Float.NaN : MESH.water(TRAIN, at, bx, bz, into.swim);
                 into.heard = f == null ? null : MESH.heard;
                 into.impacts = MESH.impacts.isEmpty() ? List.of() : new ArrayList<>(MESH.impacts);
@@ -595,7 +597,7 @@ public final class SurfManager {
     /** What stands in the river: its waves, foam and slack ({@link Wakes}), wherever a shader pack shows the river's surface. */
     private static void wakes(ClientLevel level, Entity eye) {
         RiverSurface r = river;
-        if (r == null || !ClientSettings.riverWakes() || !SurfRenderer.packKnows()) return;
+        if (r == null || ClientSettings.riverWakes() == ClientSettings.RiverWakes.OFF || !SurfRenderer.packKnows()) return;
         Wakes.prepare();
         if (!r.rivers) return;
         float strength = Math.max(0.3f, RiverWater.isActive() ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength());
@@ -617,6 +619,12 @@ public final class SurfManager {
     public static float[] riverTexels() {
         RiverSurface r = river;
         return r == null ? null : r.texels;
+    }
+
+    /** Its falls ({@link RiverSurface#lips}); from the same call's array. */
+    public static float[] riverLips(float[] texels) {
+        RiverSurface r = river;
+        return r == null || r.texels != texels ? null : r.lips;
     }
 
     /** What the sea does in the same columns ({@link RiverSurface#sea}); from the same call's array. */

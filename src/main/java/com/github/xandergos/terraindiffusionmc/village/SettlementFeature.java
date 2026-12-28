@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.village.building.Signs;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
@@ -53,7 +54,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         try {
             SettlementVeto.ready(minX, minZ);
         } catch (RuntimeException e) {
-            LOG.warn("Settlement planning failed at chunk {}, {}", minX >> 4, minZ >> 4, e);
+            if (!LocalTerrainProvider.letGo()) LOG.warn("Settlement planning failed at chunk {}, {}", minX >> 4, minZ >> 4, e);
         }
     }
 

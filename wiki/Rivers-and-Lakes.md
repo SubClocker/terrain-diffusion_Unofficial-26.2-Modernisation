@@ -661,6 +661,16 @@ this out again in the background, around each player and wherever frost would fr
   walls](#wakes-behind-rocks-piers-and-walls).
 - **Falling water.** Where the surface drops by one or more blocks, a sheet of water curves over the edge and falls, white
   as the river above it at first and whiter as it falls.
+  With Photon the upright sides of the falling water are a curtain too: clear at the lip, with a few white threads, closed
+  but for gaps further down, all froth where it goes into the pool. What the river carries over the lip in one moment stays
+  together on its way down, so the pattern falls as a body falls (after h blocks at the root of v0² + 2 g h, 7.7 blocks a
+  second below a three-block step) and is drawn out as it gets faster, for one block or for ten. It runs on round the
+  corners of the blocks. Water poured from a bucket stays as the pack draws it.
+  The blocks' corners are not seen: the sheet is drawn smooth, through the blocks of the curtain, rounded where the lip has a
+  corner, and its threads run on round it. Where it turns away from the sun its light fades. From below, its upper edge is one level line; the river's small waves do not move
+  it. In the gaps the ground behind the fall shows, dark under a film of water. At the lip itself, where the river's own deep
+  water stands behind, the sheet is whole and has the river's colour. From the river above the lip the curtain is not seen:
+  the water darkens over the last block, breaks white along the edge and runs over it out of sight.
 - With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
   shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
   *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.
@@ -700,18 +710,23 @@ How it is worked out:
 - **The mod's own rapids** count too: the bare rock that parts the water there and the boulders piled in it.
 - **A wall across the whole river** piles the water up and leaves it slow and without foam below.
 
-Wakes are shown up to about 56 blocks from you, for the nearest 400 things. They fade in, nearest first, and when the river
+Wakes are shown up to 28 blocks from you, or up to 38 or 56 if you choose so, for the nearest 400 things. They fade in, nearest first, and when the river
 rises or you build in it they run into their new shape. Eddies too small to be seen from where you stand are left out.
 
-*Wakes in Rivers* in **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves** (config key `river_wakes`,
-on by default) turns them off. The current is weaker behind things either way: that belongs to the world, not to the picture.
+*Wakes in Rivers* in **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves** (config key `river_wakes`)
+says how far they are drawn: Near 28 blocks (the default), Medium 38, Far 56, fading out over the last fifth; Off draws none.
+In a river full of rocks a shorter reach is cheaper. The current is weaker behind things either way: that belongs to the
+world, not to the picture.
 Without a shader pack there are none yet. Boats, players and animals make none, and lakes and the sea have none: there the
 water does not run.
 
 **What it costs.** They are worked out on a thread of their own, some tenths of a second to a few seconds of work for a river
 full of rocks each time you come to a new stretch. On the graphics card they should take some tenths of a millisecond a frame at
 full HD where wakes fill the view, and nothing where nothing stands near; that is an estimate from a software renderer, not
-measured on a card.
+measured on a card. In the game itself, tested without a graphics card in a river with 400 rocks, a frame took this much more
+processor time than without wakes (the range of the median in brackets): Near about 4 % (3.5 to 5.4), Medium 5.3 % (3.9 to
+6.0), Far 6.1 % (5.6 to 7.4). The aim was no more than 5 %: Far is over it, for Medium that is not decided, and for Near it is
+not proven either. How it is on a real card is not known.
 
 ## Trees and riverside forest
 

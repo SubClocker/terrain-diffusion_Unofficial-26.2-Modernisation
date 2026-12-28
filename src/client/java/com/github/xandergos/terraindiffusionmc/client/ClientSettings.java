@@ -557,8 +557,19 @@ public final class ClientSettings {
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
     private static boolean wavesPlayerScale = true;
-    /** Waves, foam and eddies round what stands in a river. */
-    private static boolean riverWakes = true;
+    /** Waves, foam and eddies round what stands in a river, in a patched Photon: up to how far from the eye (blocks) they are drawn. */
+    public enum RiverWakes {
+        OFF(0), NEAR(28), MEDIUM(37.5f), FAR(56);
+
+        /** They fade out over the last fifth of the way. */
+        public final float reach;
+
+        RiverWakes(float reach) {
+            this.reach = reach;
+        }
+    }
+
+    private static RiverWakes riverWakes = RiverWakes.NEAR;
     private static boolean cloudShadows = true;
     /** In a patched Photon, the weather's clouds replace Photon's own while the weather is on. */
     private static boolean cloudReplacePack = true;
@@ -634,12 +645,12 @@ public final class ClientSettings {
         save();
     }
 
-    public static boolean riverWakes() {
+    public static RiverWakes riverWakes() {
         return riverWakes;
     }
 
-    public static void setRiverWakes(boolean on) {
-        riverWakes = on;
+    public static void setRiverWakes(RiverWakes r) {
+        riverWakes = r;
         save();
     }
 

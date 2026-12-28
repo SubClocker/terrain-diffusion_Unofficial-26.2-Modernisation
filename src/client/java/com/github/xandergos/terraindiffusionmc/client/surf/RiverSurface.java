@@ -39,6 +39,16 @@ final class RiverSurface {
      * rock at the edge, of what was built or dug there, or of water that went another way.
      */
     final float[] fallTop, fallFoot;
+    /**
+     * For each column by a fall (its lip, the curtain before it and the columns beside these): the block y of the water it
+     * falls from and of the water it falls to, each less a multiple of {@link #TURN}, the speed (blocks/s) at which the
+     * river brings it to the lip, and 1 more than the y of the highest water in it, the curtain's too, again less a multiple
+     * of {@link #TURN}. The river's other columns: only this last one, the speed 0; no river: zeros (null: there is no fall).
+     * The packs tell the falling water's sides by it (td_photon_fall.glsl).
+     */
+    final float[] lips;
+    /** (half floats hold whole numbers up to 2048) */
+    static final int TURN = 1024;
     /** Goes up when {@link #look} finds a fall changed. */
     int looks;
     private int next;
@@ -82,6 +92,7 @@ final class RiverSurface {
         rivers = any;
         if (any) drops(white, metre);
         for (int k = 0; k < white.length; k++) texels[k * 4 + 2] = white[k];
+        lips = falls.isEmpty() ? null : lips();
         fallTop = new float[falls.size()];
         fallFoot = new float[falls.size()];
         java.util.Arrays.fill(fallTop, Float.NaN);
@@ -94,6 +105,37 @@ final class RiverSurface {
             cover(surf, reach, seaTop);
             lee(surf);
         }
+    }
+
+    private float[] lips() {
+        float[] lips = new float[N * N * 4];
+        int[] high = new int[N * N];
+        java.util.Arrays.fill(high, Integer.MIN_VALUE);
+        // (how high the river stands is told everywhere: what is seen through its surface is told by it)
+        for (int k = 0; k < level.length; k++) if (level[k] != Integer.MIN_VALUE) lips[k * 4 + 3] = 1f + Math.floorMod(level[k], TURN);
+        for (int[] f : falls) {
+            int q = f[1] * N + f[0], top = f[4], foot = top - f[5];
+            float speed = (float) Math.hypot(texels[q * 4], texels[q * 4 + 1]);
+            // (the curtain of falling water stands in the column before the lip; one more all round for its corners)
+            for (int z = Math.min(f[1], f[1] + f[3]) - 1; z <= Math.max(f[1], f[1] + f[3]) + 1; z++) {
+                for (int x = Math.min(f[0], f[0] + f[2]) - 1; x <= Math.max(f[0], f[0] + f[2]) + 1; x++) {
+                    if (x < 0 || z < 0 || x >= N || z >= N) continue;
+                    int k = z * N + x;
+                    if (level[k] == Integer.MIN_VALUE || level[k] > top || high[k] > top || high[k] == top && lips[k * 4 + 2] >= speed) continue;
+                    high[k] = top;
+                    lips[k * 4] = Math.floorMod(top, TURN);
+                    lips[k * 4 + 1] = Math.floorMod(foot, TURN);
+                    lips[k * 4 + 2] = Math.max(speed, 0.01f);
+                }
+            }
+        }
+        // (up to where each of them holds water: the curtain's column up to the lip; below a step of one block there is none)
+        for (int[] f : falls) {
+            if (f[5] < 2) continue;
+            int x = f[0] + f[2], z = f[1] + f[3], k = z * N + x;
+            if (x >= 0 && z >= 0 && x < N && z < N && high[k] >= f[4]) lips[k * 4 + 3] = 1f + Math.floorMod(high[k], TURN);
+        }
+        return lips;
     }
 
     /** Looks at the blocks of the next {@code count} falls, round and round (client thread). */

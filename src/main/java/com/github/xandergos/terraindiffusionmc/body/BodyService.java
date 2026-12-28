@@ -9,6 +9,7 @@ import com.github.xandergos.terraindiffusionmc.body.core.FeltShown;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherRuntime;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
@@ -190,6 +191,7 @@ public final class BodyService {
                 continue;
             }
             rt.sentOff = false;
+            if (!Loaded.at(p.level(), p.blockPosition())) continue;   // nothing to feel yet where his land is not finished
             try {
                 update(p, rt, tick);
             } catch (RuntimeException e) {
