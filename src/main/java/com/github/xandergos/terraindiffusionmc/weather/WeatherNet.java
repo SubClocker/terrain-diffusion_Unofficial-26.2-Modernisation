@@ -124,7 +124,9 @@ public final class WeatherNet {
         // the legacy column stands on the ground under the player (the heightmap, as the shader's cloud base), not on the
         // player's feet: climbing or flying must not speed up the clouds
         int bx = net.minecraft.util.Mth.floor(x), bz = net.minecraft.util.Mth.floor(z);
-        int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, bx, bz);
+        // (where his land is not finished yet, as after a teleport, his feet have to do: the height would hold the server)
+        int top = com.github.xandergos.terraindiffusionmc.world.Loaded.at(level, bx, bz)
+                ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, bx, bz) : p.getBlockY();
         float groundAsl = (float) ((top - sea) * mpb);
         column(x * mpb, z * mpb, level.getGameTime(), groundAsl, a.tempC(), d.dewPointC(), v);
         return new WeatherPayload2(level.getGameTime(), (float) mpb, sea, d.source(), d.generation(), v);

@@ -346,7 +346,7 @@ public final class IndoorClimate {
         RoomScanner.Outdoors why = RoomScanner.Outdoors.NOT_PASSABLE;
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
             BlockPos n = feet.relative(d);
-            if (!props.passable(Block.getId(level.getBlockState(n)))) continue;
+            if (!Loaded.at(level, n) || !props.passable(Block.getId(level.getBlockState(n)))) continue;
             Reading r = readingAt(level, n, true);
             if (r != null) return r;
             if (lastOutdoors != null) why = lastOutdoors;

@@ -369,7 +369,7 @@ The legend shows the depth scale and the ground-cover key (or the height scale).
 
 **Teleport.** The right-click menu, the search results and the waypoint list can teleport you. It works like `/tp`: you need operator rights (permission level 2), or cheats enabled in single player. The explorer only teleports the player whose `/td-explore` link is open, on the server thread, to the ground (or water surface) at the chosen x/z. Without the right, the buttons are greyed out and the right-click menu still offers **Copy /tp command**.
 
-Land that nobody has seen has to be made first, after a `/tp` as well. Until it is there you hang in the air where you were sent, unharmed, and the world goes on for everybody else. If it takes longer than two minutes, as it can on a processor, the game stands still until it is done. The first trip through a portal into such land always holds the game up, because the game itself looks there for a place for the exit.
+Land that nobody has seen has to be made first, after a `/tp` as well. Until it is there you hang in the air where you were sent, unharmed, and the world goes on for everybody else, however long it takes. The first trip through a portal into such land always holds the game up, because the game itself looks there for a place for the exit.
 
 **Frontiers (MapFrontiers).** With [MapFrontiers](https://modrinth.com/mod/mapfrontiers) installed, the overworld's frontiers are drawn like countries on a political wall map, on the main map, the world maps and the globe alike:
 

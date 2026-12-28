@@ -2,12 +2,14 @@ package com.github.xandergos.terraindiffusionmc.world;
 
 import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.entity.Relative;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.LoggerFactory;
@@ -23,8 +25,11 @@ import org.slf4j.LoggerFactory;
  * is there he is told once more where he stands. One who flies by himself does not sink and may go on.
  */
 public final class PlayerWaits {
-    /** After this time (ns) the game may wait for the chunk in its own way, in case nobody makes it. */
-    private static final long LONGEST = 120_000_000_000L;
+    /**
+     * After so many ticks in which nobody was making his land the game waits for it in its own way, which has it made. As long
+     * as somebody is making it he waits, however long that takes: the game would only wait for the same.
+     */
+    static final int NOBODY = 200;
 
     /** What every player has. */
     public interface Waiting {
@@ -32,11 +37,28 @@ public final class PlayerWaits {
     }
 
     public static final class State {
-        /** When the wait began (System.nanoTime), if it goes on. */
-        private long since;
         private boolean waits, tooLong;
+        /** For how many ticks in a row nobody has been making his land. */
+        private int nobody;
         /** Where his own game last said that he goes, if the land there is not finished. */
         private AABB towards;
+
+        /** His land is not finished in this tick either. @return false when the game is to wait for it in its own way */
+        boolean goesOn(boolean beingMade) {
+            nobody = beingMade ? 0 : nobody + 1;
+            tooLong = nobody >= NOBODY;
+            waits = !tooLong;
+            return waits;
+        }
+
+        /** His land is there. @return whether he has waited for it */
+        boolean over() {
+            boolean waited = waits || tooLong;
+            waits = tooLong = false;
+            nobody = 0;
+            towards = null;
+            return waited;
+        }
     }
 
     private PlayerWaits() {
@@ -60,13 +82,7 @@ public final class PlayerWaits {
         AABB there = moved.getBoundingBox().move(dx, 0, dz);
         if (finished(p.level(), there)) return;
         s.towards = there;
-        begin(s);
-    }
-
-    private static void begin(State s) {
-        if (s.waits) return;
         s.waits = true;
-        s.since = System.nanoTime();
     }
 
     /**
@@ -89,18 +105,12 @@ public final class PlayerWaits {
     public static void look(ServerPlayer p) {
         State s = of(p);
         if (finished(p.level(), p.getBoundingBox()) && (s.towards == null || finished(p.level(), s.towards))) {
-            boolean waited = s.waits || s.tooLong;
-            s.waits = s.tooLong = false;
-            s.towards = null;
-            if (waited) goOn(p);
+            if (s.over()) goOn(p);
             return;
         }
         if (s.tooLong) return;
-        begin(s);
-        if (System.nanoTime() - s.since > LONGEST) {
-            s.waits = false;
-            s.tooLong = true;
-            LoggerFactory.getLogger(PlayerWaits.class).info("The land at {} {} is not finished after two minutes; the game now waits for it", p.getBlockX(), p.getBlockZ());
+        if (!s.goesOn(beingMade(p.level(), p.getBoundingBox()) || s.towards != null && beingMade(p.level(), s.towards))) {
+            LoggerFactory.getLogger(PlayerWaits.class).info("Nobody is making the land at {} {}; the game now waits for it", p.getBlockX(), p.getBlockZ());
             return;
         }
         // (he hangs in the air, but nobody is to take him for one who flies without being allowed to)
@@ -110,6 +120,19 @@ public final class PlayerWaits {
     /** Whether every chunk that a body in this place would touch is finished, with a block to spare. */
     private static boolean finished(ServerLevel level, AABB body) {
         return Loaded.land(level, Mth.floor(body.minX - 1), Mth.floor(body.minZ - 1), Mth.floor(body.maxX + 1), Mth.floor(body.maxZ + 1));
+    }
+
+    /** Whether one of the chunks that a body in this place would touch is under way: wanted as a finished one, and not finished yet. */
+    private static boolean beingMade(ServerLevel level, AABB body) {
+        for (int x = Mth.floor(body.minX - 1) >> 4; x <= Mth.floor(body.maxX + 1) >> 4; x++)
+            for (int z = Mth.floor(body.minZ - 1) >> 4; z <= Mth.floor(body.maxZ + 1) >> 4; z++)
+                if (underWay(level.getChunkSource().chunkMap.getUpdatingChunkIfPresent(ChunkPos.pack(x, z)))) return true;
+        return false;
+    }
+
+    /** What the game keeps of a chunk (null: nothing) says that it is wanted, and its work neither done nor given up. */
+    static boolean underWay(ChunkHolder chunk) {
+        return chunk != null && !chunk.getFullChunkFuture().isDone();
     }
 
     /**
