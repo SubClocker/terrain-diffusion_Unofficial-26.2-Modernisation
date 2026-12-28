@@ -209,7 +209,7 @@ public final class SettlementPlanner {
             furnish(n, tr);
             finish(n);
             land(n);
-            p.trades = Trades.guards(p, ways, l, trades(), p.placedBuildings);
+            p.trades = Trades.guards(p, ways, l, trades(), p.placedBuildings, watch(p.placedBuildings));
             return p;
         }
 
@@ -250,7 +250,7 @@ public final class SettlementPlanner {
             for (Way w : ways) if (w.carts()) l.carts(w.r);
             l.emit();
             for (Plot q : plots) if (!q.gone && q.type == BuildingType.GATEHOUSE)
-                for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.o.under(q.wx(lx, lz), q.wz(lx, lz), q.gy + 3);
+                for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.o.under(q.wx(lx, lz), q.wz(lx, lz), q.gy + 4);
             p.gx0 = t.x0;
             p.gz0 = t.z0;
             p.gw = t.w;
@@ -294,20 +294,127 @@ public final class SettlementPlanner {
                     while (q.at(e + 1)) e++;
                     for (int c = a; c <= e; c++) age = Math.max(age, q.built[c - q.a0] - 1);
                     if (e - a >= 5) {
-                        int k = e - a + 1;
-                        double[] x = new double[k], z = new double[k], y = new double[k];
                         int[] row = rows(q, a, e);
-                        for (int c = 0; c < k; c++) {
-                            int w = row[c];
-                            x[c] = q.px(a + c, w) + 0.5;
-                            z[c] = q.pz(a + c, w) + 0.5;
-                            y[c] = l.lv[t.near(q.px(a + c, w), q.pz(a + c, w))] / 2.0;
+                        List<int[]> way = new ArrayList<>();
+                        for (int c = 0; c < row.length; c++) {
+                            // where the front springs back or forward the way turns a corner, on the side that is open, and does not cut across it
+                            int shift = c == 0 ? 0 : Math.abs(row[c] - row[c - 1]);
+                            if (shift > 0) {
+                                int here = across(q, a + c, row[c - 1], row[c]), before = across(q, a + c - 1, row[c - 1], row[c]);
+                                if (shift > 1 && Math.min(here, before) >= 60) {   // no way on: another one begins behind it
+                                    along(way, age);
+                                    way = new ArrayList<>();
+                                } else if (shift > 1 || here != before) way.add(here <= before ? new int[]{q.px(a + c, row[c - 1]), q.pz(a + c, row[c - 1])} : new int[]{q.px(a + c - 1, row[c]), q.pz(a + c - 1, row[c])});
+                            }
+                            way.add(new int[]{q.px(a + c, row[c]), q.pz(a + c, row[c])});
                         }
-                        p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
+                        along(way, age);
                     }
                     a = e;
                 }
             return p;
+        }
+
+        /**
+         * A way along a quay or a terrace, through the middle of its columns. Where the ramp of a bridge lies across it, it
+         * goes round before the ramp; where that is not possible, one way ends there and another begins behind.
+         */
+        private void along(List<int[]> way, int age) {
+            for (int c = 0; c + 1 < way.size(); c++) {
+                if (goes(way.get(c), way.get(c + 1))) continue;
+                int a = c, b = c + 1;
+                while (a > 0 && l.at(way.get(a)[0], way.get(a)[1]) == Layout.BRIDGE) a--;
+                while (b < way.size() - 1 && l.at(way.get(b)[0], way.get(b)[1]) == Layout.BRIDGE) b++;
+                List<int[]> round = round(way.get(a), way.get(b)), rest = way.subList(b, way.size());
+                if (round == null) {
+                    straight(way.subList(0, a + 1), age);
+                    along(new ArrayList<>(rest), age);
+                    return;
+                }
+                List<int[]> all = new ArrayList<>(way.subList(0, a));
+                all.addAll(round);
+                c = all.size() - 2;
+                all.addAll(rest.subList(1, rest.size()));
+                way = all;
+            }
+            straight(way, age);
+        }
+
+        /** Whether one walks from a column into the one beside it: no more than half a block up or down, and nothing in the way. */
+        private boolean goes(int[] a, int[] b) {
+            return Math.abs(tread(a[0], a[1]) - tread(b[0], b[1])) <= 1;
+        }
+
+        /** The level in half blocks on which one stands in a column; far away where nobody can. */
+        private int tread(int x, int z) {
+            if (!t.in(x, z)) return 1 << 20;
+            if (l.at(x, z) == Layout.NONE) return t.wy[t.i(x, z)] == Terrain.DRY ? 2 * t.ground(x, z) : 1 << 20;
+            return l.walkable(x, z) && !stands(x, z) ? l.lv[t.i(x, z)] : 1 << 20;
+        }
+
+        /** The shortest way on foot from one column to another round what lies between them, both included; null without one of 40 steps. */
+        private List<int[]> round(int[] a, int[] b) {
+            final int R = 26, W = 2 * R + 1;
+            int ox = (a[0] + b[0] >> 1) - R, oz = (a[1] + b[1] >> 1) - R, to = (b[1] - oz) * W + b[0] - ox;
+            if (Math.abs(a[0] - b[0]) >= 2 * R - 8 || Math.abs(a[1] - b[1]) >= 2 * R - 8) return null;
+            int[] from = new int[W * W], line = new int[W * W];
+            java.util.Arrays.fill(from, -1);
+            int n = 1, step = 0;
+            line[0] = (a[1] - oz) * W + a[0] - ox;
+            from[line[0]] = line[0];
+            for (int e = 0, end = 1; e < n && from[to] < 0; e++) {
+                if (e == end) {
+                    end = n;
+                    if (++step >= 40) return null;
+                }
+                int i = line[e], x = i % W, z = i / W, y = tread(ox + x, oz + z);
+                for (Direction d : Direction.Plane.HORIZONTAL) {
+                    int nx = x + d.getStepX(), nz = z + d.getStepZ(), j = nz * W + nx;
+                    if (nx < 0 || nz < 0 || nx >= W || nz >= W || from[j] >= 0 || Math.abs(tread(ox + nx, oz + nz) - y) > 1) continue;
+                    from[j] = i;
+                    line[n++] = j;
+                }
+            }
+            if (from[to] < 0) return null;
+            List<int[]> way = new ArrayList<>();
+            for (int i = to; ; i = from[i]) {
+                way.add(0, new int[]{ox + i % W, oz + i / W});
+                if (from[i] == i) return way;
+            }
+        }
+
+        private void straight(List<int[]> way, int age) {
+            int k = way.size();
+            if (k < 3) return;
+            double[] x = new double[k], z = new double[k], y = new double[k];
+            for (int c = 0; c < k; c++) {
+                int cx = way.get(c)[0], cz = way.get(c)[1];
+                x[c] = cx + 0.5;
+                z[c] = cz + 0.5;
+                y[c] = l.at(cx, cz) == Layout.NONE ? t.ground(cx, cz) : l.lv[t.near(cx, cz)] / 2.0;
+            }
+            p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
+        }
+
+        /** What is in the way of who crosses a quay or a terrace at {@code a} from one row to another: 60 and more where nobody gets through. */
+        private int across(Quay q, int a, int from, int to) {
+            int all = 0, y = Integer.MIN_VALUE;
+            for (int w = from, s = Integer.signum(to - from); ; w += s) {
+                int x = q.px(a, w), z = q.pz(a, w);
+                if (!t.in(x, z)) return 60;
+                boolean bare = l.at(x, z) == Layout.NONE && t.wy[t.i(x, z)] == Terrain.DRY, wall = !bare && stands(x, z);
+                int g = 2 * t.ground(x, z), h = bare ? g : l.lv[t.i(x, z)];
+                if (!bare && !l.walkable(x, z) || wall || y != Integer.MIN_VALUE && Math.abs(h - y) > 2) return 60;
+                all += (bare ? 2 : l.taken(x, z) || pier(x, z) ? 20 : 0) + (y != Integer.MIN_VALUE && Math.abs(h - y) == 2 ? 10 : 0);
+                y = h;
+                if (w == to) return Math.min(all, 59);
+            }
+        }
+
+        /** Whether something stands in a column of the paving that one does not step over. */
+        private boolean stands(int x, int z) {
+            net.minecraft.world.level.block.state.BlockState b = l.o.get(x, l.lv[t.i(x, z)] + 1 >> 1, z);
+            return b != null && b.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).max(Direction.Axis.Y) > 0.6;
         }
 
         /** Whether the parapet of a bridge or something on it stands in a column. */

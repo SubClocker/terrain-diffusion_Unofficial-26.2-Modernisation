@@ -75,6 +75,30 @@ public final class RoadNetwork {
         public final float tAnn, hi;
         /** Set where it is known that no village stands at that end: the road runs to a crossroads there. */
         boolean bareA, bareB;
+        /** Up to where from its beginning, and from where to its end, the road runs to a place whose ground is known; the lengths of {@link #cum}. */
+        private double knownA = -1, knownB = Double.POSITIVE_INFINITY;
+
+        /** Blocks on foot from a point of the road to its beginning or its end, as it runs. */
+        double left(boolean toA, double arc) {
+            double sum = 0;
+            for (int i = 1; i < xs.length; i++) {
+                double d = Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]), span = cum[i] - cum[i - 1];
+                double past = span <= 0 ? arc >= cum[i] ? 1 : 0 : Math.max(0, Math.min(1, (arc - cum[i - 1]) / span));
+                sum += d * (toA ? past : 1 - past);
+            }
+            return sum;
+        }
+
+        /**
+         * Within how many blocks {@link #left} is true: 0 on the last stretch before a place that is known, else as far as the
+         * place may stand from where it is listed, as a round number. The same for everybody who asks at one point of the road.
+         */
+        double about(boolean toA, double arc) {
+            if (toA ? arc <= knownA : arc >= knownB) return 0;
+            int r = reach(toA ? a : b), n = 100;
+            while (n < 0.9 * r) n *= n == 100 || n == 1000 || n == 10_000 ? 5 : 2;
+            return n;
+        }
 
         /** Whether villages stand at both of its ends, as far as is known. */
         public boolean joins() {
@@ -611,6 +635,8 @@ public final class RoadNetwork {
             cum[i] = p.get(i)[2];
         }
         Link q = new Link(l.key, l.a, l.b, l.bShift, l.cls, l.width, l.traffic, xs, zs, cum, l.tAnn, l.hi);
+        if (atA) q.knownA = l.cum[ia];
+        if (atB) q.knownB = l.cum[ib];
         q.bareA = atA && a == null;
         q.bareB = atB && b == null;
         return q;
@@ -673,15 +699,15 @@ public final class RoadNetwork {
         short[] dw = t.waterDistance();
         int bx = xi, bz = zi;
         double best = Double.MAX_VALUE;
-        // between two arms of a river nothing lies far from water: then nearer to it, or further off
-        for (int k = 0; k < 4 && best == Double.MAX_VALUE; k++) {
-            int far = k < 2 ? 28 : k == 2 ? 80 : T;
+        // between two arms of a river nothing lies far from water: then nearer to it, or further off; the waterline comes last
+        for (int k = 0; k < 6 && best == Double.MAX_VALUE; k++) {
+            int far = k < 2 ? 28 : k == 2 ? 80 : T, dry = k == 0 || k == 3 ? 10 : k < 5 ? 4 : 1;
             for (int dz = -far; dz <= far; dz += 2)
                 for (int dx = -far; dx <= far; dx += 2) {
                     int x = xi + dx, z = zi + dz;
                     if (!t.in(x - 10, z - 10) || !t.in(x + 10, z + 10)) continue;
                     int w = dw[t.i(x, z)];
-                    if (w <= (k == 0 ? 10 : k < 3 ? 4 : 1)) continue;
+                    if (w <= dry) continue;
                     double steep = Math.max(Math.abs(t.ground(x + 3, z) - t.ground(x - 3, z)), Math.abs(t.ground(x, z + 3) - t.ground(x, z - 3)));
                     double c = Math.hypot(dx, dz) + 4 * Math.max(0, steep - 2) + (w < 20 ? 6 : 0);
                     if (c < best) {

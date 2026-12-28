@@ -44,7 +44,7 @@ final class Outwork {
         this.d = k.d;
         this.left = k.roll(510) < 0.5;
         this.wood = g.wood;
-        this.turf = l.p.arid() ? "coarse_dirt" : "grass_block";
+        this.turf = l.t == Tradition.DESERT ? "sand" : l.p.arid() ? "coarse_dirt" : "grass_block";
     }
 
     static void draw(BuildingSite s, BuildingCanvas c) {
@@ -123,23 +123,45 @@ final class Outwork {
         return (edge - r) * Math.min(rx, rz);
     }
 
-    /** A pit with benches where blocks were split off, a ramp down one side; crane, stacks and a mason's shelter on the edge. */
+    /**
+     * Quarries, all with a ramp down one side, a crane or a sledge and the masons' place at the edge: an uneven pit with benches; steps
+     * cut dead straight along two sides, as for squared blocks; a long trench beside its heap of waste; a small new pit beside an old one
+     * that has filled with water and grown green; and a shallow bowl where loose stone is dug by hand.
+     */
     private void quarry() {
         g.trodden(0, 0, w - 1, 3);
         int big = Math.min(w, d), bench = k.roll(514) < 0.5 ? 2 : 3, deep = Math.min(big >= 15 ? 6 : 4, 3 + (int) (5 * k.roll(515)));
         if (deep < 3) deep = 3;
-        double cx = w * 0.56, cz = (d + 4) / 2.0, rx = w / 2.0 - 1.3, rz = (d - 4) / 2.0 - 0.4, step = 1.3 + 1.2 * k.roll(516);
+        double form = k.roll(560);
+        boolean steps = form >= 0.28 && form < 0.52, trench = form >= 0.52 && form < 0.7 && w >= 15, twin = form >= 0.7 && form < 0.88 && w >= 15, bowl = form >= 0.88 || form >= 0.7 && w < 15;
+        if (bowl) deep = 3;
+        int half = w / 2 + (k.roll(561) < 0.5 ? 0 : 1), wide = k.roll(562) < 0.5 ? 2 : 3;
+        double cx = twin ? 1 + half / 2.0 : w * 0.56, cz = (d + 4) / 2.0, rx = twin ? half / 2.0 : w / 2.0 - 1.3, rz = (d - 4) / 2.0 - 0.4, step = 1.3 + 1.2 * k.roll(516);
+        double ox = half + (w - half) / 2.0 + 0.4, oz = d - 1 - (d - 5) * 0.4, or = Math.min((w - half) / 2.0 - 0.6, (d - 5) * 0.4);   // the old pit
         int[][] low = new int[w][d];   // depth of each cell, a counted from the side of the ramp
+        boolean[][] old = new boolean[w][d];
         for (int a = 0; a < w; a++) for (int z = 0; z < d; z++) {
             boolean rim = a == 0 || a == w - 1 || z == d - 1 || z < 4;
             double t = inside(a / 2 * 2 + 1, z / 2 * 2, cx, cz, rx, rz) + 0.7 * (k.h(a / 2, 3, z / 2) - 0.5);   // split off in blocks two wide
-            if (!rim && t > 0) low[a][z] = Math.min(deep, bench * (1 + (int) (t / step)));
-            if (!rim && a >= 1 && a <= 3) low[a][z] = z - 4 <= deep ? Math.max(1, Math.min(deep, z - 4)) : z <= 6 + deep ? deep : low[a][z];
-            if (!rim && a > 3 && a < w / 2 + 1 && z >= 4 + deep && z <= 6 + deep) low[a][z] = deep;   // from the ramp to the floor
+            if (rim) continue;
+            if (steps) low[a][z] = Math.min(deep, bench * (1 + Math.min(w - 2 - a, d - 2 - z) / wide));
+            else if (trench) low[a][z] = a > 3 && a <= half ? Math.min(deep, bench * (1 + (d - 2 - z) / wide)) : 0;
+            else if (bowl) low[a][z] = Math.max(0, Math.min(deep, (int) Math.ceil(inside(a, z, cx, cz, rx, rz))));
+            else if (t > 0 && (!twin || a < half)) low[a][z] = Math.min(deep, bench * (1 + (int) (t / step)));
+            if (a >= 1 && a <= 3) low[a][z] = z - 4 <= deep ? Math.max(1, Math.min(deep, z - 4)) : z <= 6 + deep ? deep : low[a][z];
+            if (a > 3 && a < (twin ? half : w / 2 + 1) && z >= 4 + deep && z <= 6 + deep) low[a][z] = deep;   // from the ramp to the floor
+            double q = twin && a > half + 1 ? inside(a, z, ox, oz, or, or) : 0;
+            if (q > 0) { old[a][z] = true; low[a][z] = Math.min(4, (int) Math.ceil(q)); }
         }
-        for (int a = 0; a < w; a++) for (int z = 0; z < d; z++) for (int y = -deep - 1; y <= -1; y++) {
+        for (int a = 0; a < w; a++) for (int z = 0; z < d; z++) for (int y = -(twin ? Math.max(4, deep) : deep) - 1; y <= -1; y++) {
             if (z < 4 && y == -1) continue;
             boolean air = y >= -low[a][z], floor = y == -low[a][z] - 1, way = a >= 1 && a <= 3 && z >= 4;
+            if (old[a][z] || bowl && floor && !way && low[a][z] > 0) {   // the old pit, filled with water and green; loose ground in the bowl
+                double q = k.h(a, 4, z);
+                k.set(x(a), y, z, air ? y < -2 ? B("water") : Frame.AIR : !floor ? g.face(a, y, z) : bowl ? B(q < 0.45 ? "gravel" : q < 0.7 ? l.p.arid() ? "sand" : "coarse_dirt" : "cobblestone") : B(l.p.arid() ? q < 0.5 ? "sand" : "gravel" : low[a][z] > 2 ? "gravel" : q < 0.6 ? "moss_block" : turf));
+                if (old[a][z] && floor && low[a][z] < 3 && !l.p.arid() && q < 0.45) k.put(x(a), y + 1, z, B(q < 0.12 ? "azalea" : q < 0.28 ? "fern" : "short_grass"));
+                continue;
+            }
             k.set(x(a), y, z, air ? Frame.AIR : y == -1 ? B(turf) : floor && way ? B(k.h(a, y, z) < 0.6 ? "gravel" : "packed_mud") : floor && k.h(a, y, z) < 0.3 ? B("gravel") : g.face(a, y, z));
         }
         BlockState cut = l.p.dressed();
@@ -148,18 +170,18 @@ final class Outwork {
         // blocks split off, on the floor
         for (int j = 0; j < 7; j++) {
             int a = 4 + (int) ((w - 6) * k.h(j, 21, 1)), z = 6 + (int) ((d - 8) * k.h(j, 22, 1));
-            if (low[a][z] != deep || low[Math.min(w - 1, a + 1)][z] != deep || low[a][z - 1] != deep || z >= 4 + deep && z <= 6 + deep) continue;
+            if (old[a][z] || low[a][z] != deep || low[Math.min(w - 1, a + 1)][z] != deep || low[a][z - 1] != deep || z >= 4 + deep && z <= 6 + deep) continue;
             g.lay(x(a), -deep, z, k.h(j, 23, 1) < 0.7 ? cut : l.p.dressedSlab());
             if (k.h(j, 24, 1) < 0.35) g.lay(x(a), -deep + 1, z, l.p.dressedSlab());
         }
         for (int a = 5; a < w; a += 5) for (int z = 6; z < d; z += 5) for (int o = 0; o < 9; o++) {   // light on every level
             int b = Math.min(w - 1, a + o % 3), e = Math.min(d - 1, z + o / 3);
-            if (low[b][e] > 0) { g.lantern(x(b), -low[b][e], e); break; }
+            if (low[b][e] > 0 && !old[b][e]) { g.lantern(x(b), -low[b][e], e); break; }
         }
         for (int z = 5; z < d - 1; z += 5) if (low[1][z] > 0) g.lantern(x(1), -low[1][z], z);
         // the crane
-        double q = k.roll(517);
-        int c = w >= 15 ? Math.max(6, Math.min((int) cx, w - 8)) : Math.max(6, (int) cx), top = 4;
+        double q = bowl ? 1 : k.roll(517);
+        int c = trench || twin ? Math.max(6, half - 1) : w >= 15 ? Math.max(6, Math.min((int) cx, w - 8)) : Math.max(6, (int) cx), top = 4;
         if (q < 0.4) {   // a jib on a post, a stone as counterweight
             for (int y = 0; y <= top; y++) k.set(x(c), y, 2, y == 0 ? cut : Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.Y));
             for (int z = 1; z < 8; z++) if (z != 2) k.set(x(c), top, z, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.Z));
@@ -184,8 +206,13 @@ final class Outwork {
             g.lay(x(c + 1), 1, 1, cut);
         }
         for (int a = 0; a < w; a++) if (low[a][4] > 0 && a > 3) g.lay(x(a), 0, 3, B(wood + "_fence"));
+        if (trench) {   // the waste, thrown up beside the cut
+            double hr = Math.min((w - half) / 2.0, 4.6);
+            g.heap(x(0) < x(1) ? w - 1 - hr : hr, d - 2 - hr, hr, 3.4, (i, y, z) -> k.h(i, y, z) < 0.45 ? l.p.rubble() : B(k.h(i, y, z) < 0.7 ? "gravel" : turf), l.p.rubbleSlab());
+        }
+        if (bowl) for (int j = 0; j < 2; j++) g.heap(x(w - 3 - 4 * j), 2, 1.9, 2.2 - 0.7 * j, Frame.plain(B(l.p.arid() && j == 0 ? "sand" : "gravel")), null);
         // the masons' shelter
-        if (w >= 15 && k.roll(518) < 0.6) {
+        if (w >= 15 && !bowl && k.roll(518) < 0.6) {
             Box b = m(w - 5, 0, w - 2, 2);
             shed(b, 3, true, Shell.GABLE);
             job(w - 4, 1, facing(B("stonecutter"), Direction.NORTH), "mason");
@@ -353,14 +380,21 @@ final class Outwork {
 
     // ================================================================================================= charcoal and peat
 
-    /** A round stack smoking under earth, on large plots a second one, stacked and not yet covered or raked out; the burners' hut of logs, sods or poles. */
+    /**
+     * Wood that smoulders under earth: round stacks, one to three of them, some not yet covered or raked out, a long clamp, or an oven of
+     * stone; the burners' hut of logs, sods or poles before or behind the wood for the next stack.
+     */
     private void charcoal() {
         double q = k.roll(512);
         int kind = q < 0.4 && l.single != Wall.LIME && l.single != Wall.MUD ? 2 : q < 0.6 && !l.p.arid() ? 1 : 0;   // logs or walls; sods; poles
-        int n = w >= 16 ? 2 : 1;
+        double form = k.roll(516);
+        boolean clamp = form >= 0.4 && form < 0.62, oven = form >= 0.86, front = k.roll(517) < 0.45;
+        int n = clamp || oven && w < 16 ? 0 : w >= 16 || form >= 0.62 && !oven ? 2 : 1;
         for (int i = 0; i < w; i++) for (int z = 0; z < d; z++) k.set(i, -1, z, B(turf));
         BlockState earth = B("coarse_dirt");
-        for (int j = 0; j < n; j++) {
+        if (clamp) clamp(w - 7, 2, w - 3, Math.min(d - 3, 10));
+        if (oven) oven(w - 4 - (w > 13 ? 1 : 0), w >= 16 ? d - 4 : 4);
+        for (int j = 0; j < (oven ? Math.min(n, 1) : n); j++) {
             double r = j == 0 && w >= 16 ? 3.2 : 2.3;   // the hut keeps a few blocks away from the fire
             int cx = w - 1 - (r > 3 ? 3 : 2) - (w > 13 ? 1 : 0), cz = j == 0 ? r > 3 ? 4 : 3 : d - 4;
             int state = j == 0 ? 0 : k.h(j, 31, 1) < 0.6 ? 1 : 2;
@@ -385,9 +419,9 @@ final class Outwork {
             }
             k.set(x(cx), top - 1, cz, B("campfire").trySetValue(BlockStateProperties.SIGNAL_FIRE, false));
         }
-        if (kind == 0) hut(m(1, d - 6, 5, d - 2), Direction.NORTH, l.single == Wall.LIME || l.single == Wall.MUD ? l.single : Wall.LOGS, 3, Shell.GABLE, true);
+        if (kind == 0) hut(front ? m(1, 1, 5, 5) : m(1, d - 6, 5, d - 2), front ? near() : Direction.NORTH, l.single == Wall.LIME || l.single == Wall.MUD ? l.single : Wall.LOGS, 3, Shell.GABLE, true);
         else {   // a round hut of poles, under sods or bark
-            int cx = 3, cz = d - 4, px = x(cx);
+            int cx = 3, cz = front ? 3 : d - 4, px = x(cx);
             BlockState sod = B("rooted_dirt"), bark = B("stripped_spruce_wood");
             Paint skin = kind == 1 ? f.mix("rooted_dirt", "coarse_dirt", 40) : f.mix("stripped_spruce_wood", "spruce_planks", 30);
             Frame.Cover cone = kind == 1 ? new Frame.Cover(Frame.plain(bottom(B("mud_brick_slab"))), Frame.plain(B("mud_brick_stairs")), Frame.plain(sod), sod)
@@ -408,18 +442,65 @@ final class Outwork {
             r.lamp(x(cx), cz);
         }
         // wood for the next stack, the place where the coal is bagged
-        for (int i = 0; i < 3; i++) for (int y = 0; y < (i == 2 ? 1 : 2); y++) for (int z = 1; z < 3; z++) k.put(x(1 + i), y, z, Frame.log(B(wood + "_log"), Direction.Axis.Z));
+        int z0 = front ? d - 3 : 1;
+        if (k.roll(518) < 0.5) { for (int i = 0; i < 3; i++) for (int y = 0; y < (i == 2 ? 1 : 2); y++) for (int z = z0; z < z0 + 2; z++) k.put(x(1 + i), y, z, Frame.log(B(wood + "_log"), Direction.Axis.Z)); }
+        else for (int i = 0; i < 4; i++) for (int y = 0; y < (i % 3 == 0 ? 1 : 2); y++) k.put(x(1 + i), y, front ? d - 2 : 1, Frame.log(B(wood + "_log"), Direction.Axis.Z));
         job(w / 2 - 1, 1, facing(B("fletching_table"), Direction.NORTH), "fletcher");
         for (int z : new int[]{0, d - 2}) for (int i : new int[]{w / 2 + 2, w / 2 - 2, w / 2 + 3}) if (k.free(x(i), 0, z) && k.free(x(i), 2, z)) { g.lampPost(x(i), z); break; }   // beside the way in
         k.doorAt(w / 2, 0, BuildingCatalogue.DOOR_FRONT);
     }
 
-    /** One to three trenches in steps, the turves in rows, rings or beehive stacks, a hut or a sledge. */
+    /** A long clamp: billets laid across under earth, open at the end that is still being stacked. */
+    private void clamp(int a0, int z0, int a1, int z1) {
+        for (int z = z0; z <= z1; z++) for (int y = 0; y < 3; y++) for (int a = a0 + y; a <= a1 - y; a++) {
+            boolean bare = z < z0 + 2, skin = y == 2 || a == a0 + y || a == a1 - y;
+            if (z == z1 && y > 0 || z == z1 - 1 && y == 2) continue;   // it slopes down to the back
+            k.set(x(a), y, z, bare || !skin ? Frame.log(B(wood + "_log"), Direction.Axis.Z) : !l.p.arid() && y > 0 && k.h(a, 36, z) < 0.6 ? B("grass_block") : B("coarse_dirt"));
+        }
+        for (int z = z0 + 3; z < z1 - 1; z += 3) k.set(x((a0 + a1) / 2), 2, z, B("campfire").trySetValue(BlockStateProperties.SIGNAL_FIRE, false));
+        for (int z = z0; z <= z1; z++) for (int a = a0 - 1; a <= a1 + 1; a++) k.set(x(a), -1, z, B("coarse_dirt"));
+    }
+
+    /** An oven of rough stone like a beehive, its mouth walled up with bricks while it burns. */
+    private void oven(int a, int z) {
+        for (int i = -3; i <= 3; i++) for (int j = -3; j <= 3; j++) {
+            double e = Math.hypot(i, j);
+            if (e > 3.3 || a + i >= w || z + j >= d) continue;
+            k.set(x(a + i), -1, z + j, B("coarse_dirt"));
+            for (int y = 0; y < 4; y++) {
+                double r = y < 2 ? 2.6 : y < 3 ? 2.1 : 1.1;
+                if (e <= r) k.set(x(a + i), y, z + j, l.stone.at(x(a + i), y, z + j));
+            }
+        }
+        k.set(x(a), 0, z - 2, B("bricks"));
+        k.set(x(a), 1, z - 2, B("bricks"));
+        k.set(x(a), 3, z, B("campfire").trySetValue(BlockStateProperties.SIGNAL_FIRE, false));
+        for (int i = -1; i <= 1; i += 2) k.set(x(a + i), 0, z - 3, bottom(B("blackstone_slab")));
+    }
+
+    /** One or two trenches in steps, narrow ribs side by side or an old pit full of water; the turves in rows, rings or beehive stacks, a hut or a sledge. */
     private void peat() {
         for (int i = 0; i < w; i++) for (int z = 0; z < d; z++) { double q = k.h(i, 1, z); k.set(i, -1, z, B(q < 0.5 ? "grass_block" : q < 0.8 ? "podzol" : "moss_block")); }
         boolean hut = w >= 15 && k.roll(511) < 0.7;
         int n = k.roll(512) < 0.45 ? 1 : 2, x1 = hut ? w - 7 : w - 2;
-        for (int j = 0; j < n; j++) {
+        double form = k.roll(516);
+        if (form < 0.3) {   // narrow cuts from side to side, a bank left between them for the barrow
+            for (int z = 4; z < d - 1; z += 3) for (int a = 1; a <= x1; a++) for (int j = 0; j < 2 && z + j < d - 1; j++) {
+                int deep = Math.min(2, Math.min(a, x1 + 1 - a)) - (j == 0 && a % 4 == 0 ? 1 : 0);
+                for (int y = -4; y < 0; y++) k.set(x(a), y, z + j, y >= -deep ? Frame.AIR : y == -deep - 1 && k.h(a, 2, z + j) < 0.3 ? B("mud") : B("packed_mud"));
+            }
+        } else if (form < 0.55) {   // the old pit has filled: open water between rushes, one fresh cut at its edge
+            double cx = (x1 + 1) / 2.0, cz = (d + 3) / 2.0, rx = (x1 - 1) / 2.0 + 0.4, rz = (d - 6) / 2.0 + 0.6;
+            for (int a = 1; a <= x1; a++) for (int z = 4; z < d - 1; z++) {
+                double e = Math.pow((a - cx) / rx, 2) + Math.pow((z - cz) / rz, 2) + 0.35 * (k.h(a / 2, 44, z / 2) - 0.5);
+                if (e >= 1) continue;
+                k.set(x(a), -3, z, B("packed_mud"));
+                k.set(x(a), -2, z, e > 0.7 ? B("mud") : B("water"));
+                k.set(x(a), -1, z, Frame.AIR);
+                if (e <= 0.7 && k.h(a, 45, z) < 0.2) k.set(x(a), -1, z, B("lily_pad"));
+            }
+            for (int a = 1; a <= x1; a++) for (int z = 4; z < d - 1; z++) if (k.free(x(a), -1, z) && !k.free(x(a), -2, z) && Look.name(k.at(x(a), -2, z)).equals("mud") && k.h(a, 46, z) < 0.35) k.set(x(a), -1, z, B(k.h(a, 47, z) < 0.5 ? "fern" : "short_grass"));
+        } else for (int j = 0; j < n; j++) {
             int a0 = n == 1 ? 1 : 1 + j * (x1 / 2 + 1), a1 = n == 1 ? x1 : a0 + x1 / 2 - 2, z0 = 4 + (n > 1 && (j == 1) == k.roll(513) < 0.5 ? 1 : 0), z1 = d - 2;
             boolean wet = k.h(j, 41, 1) < 0.5;
             for (int a = a0; a <= a1; a++) for (int z = z0; z <= z1; z++) {

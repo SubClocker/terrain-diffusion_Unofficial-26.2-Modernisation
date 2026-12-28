@@ -545,6 +545,9 @@ final class CastleSearch {
         return k;
     }
 
+    /** Blocks from its middle at which the road to a castle of a size ends: clear of the outermost gate, with room for the way down from it. */
+    private static final int[] OUT = {46, 64, 104, 156};
+
     /**
      * Where the way to the town, or to the road it lies above, leaves the hill: on the easiest line of the 30 m ground, which
      * climbs along the slope, some blocks outside the walls.
@@ -603,7 +606,7 @@ final class CastleSearch {
             }
         }
         if (goal >= 0 && cost[goal] == Float.MAX_VALUE) goal = -1;
-        double out = Castles.walls(most) + 26;
+        double out = OUT[most];
         if (goal < 0) {   // the neck at least
             int r = (int) Math.round(out / s), i = Math.max(0, Math.min(n - 1, (int) Math.round(k / n + r * sin[neck]))), j = Math.max(0, Math.min(n - 1, (int) Math.round(k % n + r * cos[neck])));
             int o = i * n + j;

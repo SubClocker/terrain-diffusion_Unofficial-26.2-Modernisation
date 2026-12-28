@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
 import com.github.xandergos.terraindiffusionmc.village.Way.Front;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
@@ -92,6 +93,8 @@ abstract class PlanGrowth extends PlanReach {
     private int founded;
     /** Frontage of the quays, kept for what faces them. */
     private boolean[] strand;
+    /** Two houses in three stand: what the quay has not used of its frontage in the middle of the town goes to whoever wants it. */
+    private boolean late;
 
     PlanGrowth(SettlementIndex.Settlement s) {
         super(s);
@@ -123,6 +126,8 @@ abstract class PlanGrowth extends PlanReach {
     void grow(int n, int size, Tradition tr) {
         this.tr = tr;
         this.founded = n;
+        Castles.Site c = Castles.ofTown(s);
+        lord = c == null ? null : c.ground();
         parcel = new short[t.w * t.h];
         double order = 0.55 + 0.42 * rand();
         draws = (int) Math.max(8, Math.min(80, Math.round(Math.log(1 - order) / Math.log(1 - 0.05))));
@@ -140,6 +145,7 @@ abstract class PlanGrowth extends PlanReach {
         }
         if (closed) for (Way w : List.copyOf(ways)) if (w.rank == 0) accesses(w);
         hold();
+        castle();
         // nobody builds across the end of a road: it goes on into the country
         for (Way w : ways) {
             if (w.rank != 0 || p.form == Form.PLANNED && w.link == null || w.link == null && w.joined) continue;
@@ -155,11 +161,14 @@ abstract class PlanGrowth extends PlanReach {
         idle = 0;
         Present now = null;
         boolean lit = false;   // the light of a port, once all stands that it was founded with
+        boolean quay = harbour != null && Apart.quayChapel(this);   // its chapel on the quay, as long as there is room in the rows
         while (true) {
             int k = count();
+            if (quay && k >= 8) quay = k < 24 && !quayChapel(k);
             if (now == null && !lit && (k >= n || h > 3 * n || idle >= 24)) {
                 lit = true;
                 HarbourLight.place(this);
+                Apart.place(this, k);
             }
             if (now == null && (size > 0 ? h >= size : k >= n || h > 3 * n) || now == null && idle >= 24) {
                 now = new Present();
@@ -174,6 +183,7 @@ abstract class PlanGrowth extends PlanReach {
                 country();
             }
             l.now = h + 1;
+            late = 3 * k > 2 * n;
             rng = SettlementIndex.mix(s.seed() ^ 0x2545F4914F6CDD1DL, h, idle);
             terraces.look(k);
             embank(k);
@@ -270,10 +280,13 @@ abstract class PlanGrowth extends PlanReach {
         void back() {
             Layout then = PlanGrowth.this.l;
             for (Plot q : PlanGrowth.this.plots) if (!q.gone && !plots.contains(q)) later.add(q);
+            soon = new boolean[l.t.w * l.t.h];
             for (int z = l.t.z0; z < l.t.z0 + l.t.h; z++)
                 for (int x = l.t.x0; x < l.t.x0 + l.t.w; x++) {
                     int i = l.t.i(x, z), j = then.t.i(x, z);
-                    if (then.reserved[j] || l.kind[i] == Layout.NONE && then.kind[j] != Layout.NONE) l.reserved[i] = true;
+                    boolean later = l.kind[i] == Layout.NONE && then.kind[j] != Layout.NONE;
+                    soon[i] = later && !l.reserved[i] && !then.reserved[j];
+                    if (then.reserved[j] || later) l.reserved[i] = true;
                 }
             PlanGrowth.this.l = l;
             t = l.t;
@@ -341,6 +354,7 @@ abstract class PlanGrowth extends PlanReach {
         reach();
         strands();
         hold();
+        castle();
         if (ground != null) ground = ground.on(t);
     }
 
@@ -477,6 +491,14 @@ abstract class PlanGrowth extends PlanReach {
                     if (way ? Math.abs(l.lv[j] - 2 * gy) > (lz >= 0 && lz < q.d ? 1 : 2) : !open) return null;
                 } else if (lz > 0 && lz < q.d - 1 && (!way && l.kind[j] != Layout.NONE && l.kind[j] != Layout.VERGE || t.wy[j] != Terrain.DRY || Math.abs(t.g[j] - gy) > 2)) return null;
             }
+        // a road that joins this one just here has given it its ground, but still comes in from the side
+        IntOpenHashSet walls = new IntOpenHashSet();
+        for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) if (Math.abs(lx - c) > 2) walls.add(t.i(q.wx(lx, lz), q.wz(lx, lz)));
+        for (Way o : ways)
+            for (int k = 0; k < o.r.n && o.rank >= -2; k++) {
+                int a = (int) Math.floor(o.r.x[k]), b = (int) Math.floor(o.r.z[k]);
+                if (t.in(a, b) && walls.contains(t.i(a, b))) return null;
+            }
         return q;
     }
 
@@ -581,7 +603,7 @@ abstract class PlanGrowth extends PlanReach {
 
     int count() {
         int c = 0;
-        for (Plot q : plots) if (!q.gone && q.type.counts()) c++;
+        for (Plot q : plots) if (!q.gone && q.type.counts() && !Apart.of(q.type)) c++;
         return c;
     }
 
@@ -730,6 +752,12 @@ abstract class PlanGrowth extends PlanReach {
         return water != Terrain.DRY && height < water + dry;
     }
 
+    /** Whether the ground there lies above the floods of the river and the high water of the harbour. */
+    boolean high(int x, int z) {
+        int g = t.ground(x, z);
+        return (river == null || !low(t.i(x, z), g)) && (harbour == null || g > harbour.waterY);
+    }
+
     /**
      * How high the floods come: two blocks at a river, one at a stream. Where that would leave less than half of the ground
      * round the middle, the whole country lies as low as its banks; the water spreads there and people live with it, on
@@ -818,7 +846,7 @@ abstract class PlanGrowth extends PlanReach {
     private double[] outer() {
         if (outerOf == plots.size() * 1000 + count()) return outer;
         outerOf = plots.size() * 1000 + count();
-        outer = plots.stream().filter(q -> !q.gone && q.type.counts() && !Trades.outlying(q.type)).mapToDouble(q -> way(q.midX(), q.midZ())).sorted().toArray();
+        outer = plots.stream().filter(q -> !q.gone && q.type.counts() && !Trades.outlying(q.type) && !Apart.of(q.type)).mapToDouble(q -> way(q.midX(), q.midZ())).sorted().toArray();
         return outer.length == 0 ? outer = new double[]{14} : outer;
     }
 
@@ -851,6 +879,10 @@ abstract class PlanGrowth extends PlanReach {
             if (open(w, BuildingType.HOUSE, 0, k)) return true;
         }
         if (beads(k)) return true;
+        // the wall of a terrace was built for the houses behind it
+        List<Way> up = new ArrayList<>();
+        for (Way w : lines) if (w.hill) up.add(w);
+        if (!up.isEmpty() && rand() < 0.45 && above(up, k)) return true;
         if (rand() < town(k)) backLane(k);
         // the water front is the best address of a port, and a good one beside a bridge
         if (waterside() && k >= 5 && rand() < (harbour != null ? 0.5 : k < 14 ? 0.15 : 0.32)) {
@@ -878,6 +910,31 @@ abstract class PlanGrowth extends PlanReach {
             }
         }
         return false;
+    }
+
+    /** The rows that are asked for room, null for all that there are. */
+    private List<Way> asked;
+
+    /** A house on one of the terraces: the rows behind a retaining wall. */
+    boolean above(List<Way> rows, int k) {
+        asked = rows;
+        int[] h = dwelling(0.3, k);
+        boolean done = inRow(k, BuildingType.values()[h[0]], h[1], false) || inRow(k, inRows(0.3, k) ? narrow() : BuildingType.COTTAGE, 0, false);
+        asked = null;
+        return done;
+    }
+
+    /** Gives the ground of a building back. */
+    abstract void unbuild(Plot q);
+
+    /** Takes back the lines from {@code from} on and the plots from {@code had} on: a terrace that came to nothing. */
+    void forget(int from, int had) {
+        while (plots.size() > had) {
+            unbuild(plots.get(plots.size() - 1));
+            plots.remove(plots.size() - 1);
+        }
+        while (lines.size() > from) lines.remove(lines.size() - 1);
+        spent.keySet().removeIf(e -> e >> 24 >= 30000 + from);
     }
 
     /** A public building, workshop or farm building. */
@@ -997,7 +1054,7 @@ abstract class PlanGrowth extends PlanReach {
     }
 
     /** Looks for ground for a building along the streets, the best places first. */
-    private boolean seat(BuildingType b, int v, int k) {
+    boolean seat(BuildingType b, int v, int k) {
         for (int round = 0; round < 3; round++) {
             int most = 0;
             for (Spot o : seeds(b, k, round)) {
@@ -1107,8 +1164,9 @@ abstract class PlanGrowth extends PlanReach {
         double heart = heart(k);
         List<End> ends = new ArrayList<>();
         List<Way> all = new ArrayList<>();
-        for (Way w : lines) if (w.rank == -2 && !w.hill || !water) all.add(w);
-        if (!water) for (Way w : ways) if (w.rank == 0 || w.rank == 1) all.add(w);
+        if (asked != null) all.addAll(asked);
+        else for (Way w : lines) if (w.rank == -2 && !w.hill || !water) all.add(w);
+        if (!water && asked == null) for (Way w : ways) if (w.rank == 0 || w.rank == 1) all.add(w);
         for (Way w : all)
             for (int side = -1; side <= 1; side += 2) {
                 if (w.only != 0 && w.only != side) continue;
@@ -1202,6 +1260,25 @@ abstract class PlanGrowth extends PlanReach {
         if (whole && water) for (Way w : all) for (int i = 3 + (int) (3 * rand()); i < w.r.n - 3; i += 3)
             if (standing(w, i) && plot(new Cursor(w, w.only != 0 ? w.only : 1, 1, i, null), want, v, 0, 0)) return true;
         return false;
+    }
+
+    /** The small chapel of a harbour town, its front to the water. */
+    boolean quayChapel(int k) {
+        whole = true;   // only this one: the other chapels turn their long side to the quay
+        boolean done = inRow(k, BuildingType.CHAPEL, 3, true);
+        whole = false;
+        return done;
+    }
+
+    /** Starts the row of random numbers of one thing that is placed once. */
+    void begin(int group) {
+        rng = SettlementIndex.mix(s.seed() ^ 0x632BE59BD9B4E019L, group, 0);
+    }
+
+    /** The way from the middle to the outer houses, but for the farthest ones. */
+    double edge() {
+        double[] w = outer();
+        return w[(int) (0.93 * (w.length - 1))];
     }
 
     /** Set while only the size drawn for a building will do. */
@@ -1747,7 +1824,7 @@ abstract class PlanGrowth extends PlanReach {
         return null;
     }
 
-    private double[] nearest(double x, double z) {
+    double[] nearest(double x, double z) {
         double bd = 70;
         double[] b = null;
         for (Way w : ways)
@@ -2113,7 +2190,7 @@ abstract class PlanGrowth extends PlanReach {
 
     /** Free ground, and not the frontage of a quay unless the plot faces it. */
     private boolean open(Plot q, int x, int z) {
-        return l.free(x, z) && (held == null || !held[t.i(x, z)]) && (q.way != null && q.way.rank == -2 || strand == null || !strand[t.i(x, z)]);
+        return l.free(x, z) && (held == null || !held[t.i(x, z)]) && (q.way != null && q.way.rank == -2 || strand == null || !strand[t.i(x, z)] || late && inHeart(x, z, founded));
     }
 
     /** A gap in the fronts of a street, through which people drive to the fields behind: a sample and a side. */
@@ -2164,6 +2241,19 @@ abstract class PlanGrowth extends PlanReach {
         }
     }
 
+    /** The ground of the castle that the place runs; it is found without asking for this plan. */
+    private Monasteries.Ground lord;
+
+    /** Nobody builds where the castle of the place stands or may still grow to. */
+    private void castle() {
+        if (lord == null) return;
+        for (int i = 0; i < lord.rows(); i++)
+            for (int j = 0; j < lord.columns(); j++) {
+                if (lord.use()[i * lord.columns() + j] != 2) continue;
+                for (int dz = 0; dz < lord.step(); dz++) for (int dx = 0; dx < lord.step(); dx++) keep(lord.x0() + j * lord.step() + dx, lord.z0() + i * lord.step() + dz, true);
+            }
+    }
+
     /** Marks the first dozen blocks behind the quays, as far as those will reach at the founding size. */
     private void strands() {
         strand = null;
@@ -2178,6 +2268,22 @@ abstract class PlanGrowth extends PlanReach {
         }
     }
 
+    /** A guard's post on each waterfront where boats land: on the free strip by the landing, looking out over the water. */
+    List<Trades.Post> watch(int n) {
+        List<Trades.Post> out = new ArrayList<>();
+        if (n < 13) return out;
+        for (Quay q : quays) {
+            if (q.land || q.kind == Quay.Kind.BANK || q.length() < 12) continue;
+            for (int k = 0; k < 24; k++) {
+                int a = landing(q) + ((k & 1) == 0 ? k / 2 : -(k + 1) / 2), d = q.mid(a), x = q.px(a, d), z = q.pz(a, d);
+                if (!q.at(a) || !t.in(x, z) || !l.walkable(x, z) || l.taken(x, z)) continue;
+                out.add(new Trades.Post("quay", x + 0.5, q.lvAt(a) / 2.0, z + 0.5, Math.atan2(q.sea.getStepZ(), q.sea.getStepX())));
+                break;
+            }
+        }
+        return out;
+    }
+
     /** Where a quay began. */
     private int landing(Quay q) {
         return q.river ? 0 : q.first;
@@ -2189,7 +2295,7 @@ abstract class PlanGrowth extends PlanReach {
         if (q.land) {   // a terrace goes on when what there is has filled with houses
             double full = 0;
             for (Way w : lines) if (w.hill) for (Front f : w.fronts) if (Math.abs(q.along(w.r.x[0], w.r.z[0]) - q.a0) < 12 && q.along(f.plot.midX(), f.plot.midZ()) >= q.a0 - 6 && q.along(f.plot.midX(), f.plot.midZ()) <= q.a1 + 6 && Math.abs(f.plot.gy - q.y) < 2) full += f.a1 - f.a0;
-            return 17 + 1.6 * full;
+            return 13 + full;   // and room for the next one
         }
         return !q.river ? 34 + 2.4 * k : b == 0 || b == 2 ? 18 + 1.4 * k : farShare <= 0 ? 0 : 16 + 0.8 * k;
     }
@@ -2376,7 +2482,10 @@ abstract class PlanGrowth extends PlanReach {
         int id = plots.size();
         plots.add(q);
         for (int lz = 0; lz < q.d; lz++)
-            for (int lx = 0; lx < q.w; lx++) l.claim(q.wx(lx, lz), q.wz(lx, lz), Layout.PLOT, 2 * q.gy, 1000 + id);
+            for (int lx = 0; lx < q.w; lx++) {
+                int x = q.wx(lx, lz), z = q.wz(lx, lz);
+                l.claim(x, z, Layout.PLOT, 2 * (q.type == BuildingType.HILL_CHAPEL ? t.ground(x, z) : q.gy), 1000 + id);   // (a hill is not levelled)
+            }
         return id;
     }
 
@@ -2426,7 +2535,11 @@ abstract class PlanGrowth extends PlanReach {
 
     /** Gives a plot as many rows of garden as there is room for. */
     void garden(Plot q, int id, double here) {
-        int want = inHeart(q.midX(), q.midZ(), count()) ? 0 : Math.min(q.type.gardenMax, closed && here < 0.5 ? 4 + (int) (rand() * 5) : 6 + (int) (rand() * 8)), g = 0;
+        beds(q, id, inHeart(q.midX(), q.midZ(), count()) ? 0 : Math.min(q.type.gardenMax, closed && here < 0.5 ? 4 + (int) (rand() * 5) : 6 + (int) (rand() * 8)));
+    }
+
+    private void beds(Plot q, int id, int want) {
+        int g = 0;
         Direction back = q.facing.getOpposite();
         rows:
         for (; g < want; g++) {
@@ -2533,27 +2646,120 @@ abstract class PlanGrowth extends PlanReach {
         parcel[c] = 0;
     }
 
+    /** Ground that is open today and built on by an entry of the history still to come. */
+    private boolean[] soon;
+
+    /** How far back and to the side a yard of the closed middle reaches. */
+    private static final double YARD = 15;
+
     /**
-     * The ground between the backs of the houses in the closed middle: no gardens there but courts, cobbled where carts
-     * stand and people work, of gravel and trodden earth beyond, with grass left in the corners.
+     * The ground behind the fronts of the closed middle. Nothing there is nobody's: as long as the place grows it stays
+     * open for the next house of the row, but at any moment the houses that stand have divided it among themselves. Each
+     * takes what lies nearest behind its back and beside it, measured along its own walls, so the yards come out
+     * four-sided and end where the neighbour's begins; the wall round them ({@link Boundaries}) closes the gaps in the
+     * rows. Stone lies close to the house, where people work and carts are unloaded; behind it are garden and grass.
      */
     private void courts() {
         double heart = heart(count());
         if (heart == 0) return;
-        boolean[] near = new boolean[t.w * t.h];
-        for (Plot q : plots) if (!q.gone && way(q.midX(), q.midZ()) < heart + 6)
-            for (int z = q.minZ - 9; z < q.minZ + q.sizeZ() + 9; z++) for (int x = q.minX - 9; x < q.minX + q.sizeX() + 9; x++) if (t.in(x, z)) near[t.i(x, z)] = true;
-        for (int i = 0; i < near.length; i++) {
-            if (!near[i] || t.wy[i] != Terrain.DRY || l.kind[i] != Layout.NONE && (l.kind[i] != Layout.YARD || l.top[i] != null)) continue;
-            int x = t.x0 + i % t.w, z = t.z0 + i / t.w;
-            if (way(x, z) > heart + 4) continue;
-            if (l.kind[i] == Layout.NONE) {
-                if (l.reserved[i]) continue;
-                l.claim(x, z, Layout.YARD, 2 * t.g[i], 0);
-            }
-            double n = 0.65 * Layout.noise(x, z, 7, s.seed() ^ 0x33) + 0.35 * Layout.noise(x, z, 2.6, s.seed() ^ 0x77), good = paved ? 0.3 + 0.3 * wealth : 0.12;
-            l.surface(x, z, n < good ? stones.sett() : n < good + 0.12 ? Things.s(Blocks.GRAVEL) : n < 0.62 ? Things.s(Blocks.COARSE_DIRT) : n < 0.74 ? Things.s(Blocks.DIRT_PATH) : Things.s(Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
+        int w = t.w;
+        List<Integer> of = new ArrayList<>();
+        for (int id = 0; id < plots.size(); id++) {
+            Plot q = plots.get(id);
+            if (q.gone || q.water != 0 || !q.type.counts() || q.type == BuildingType.MARKET_HALL || q.type.ownGround() || way(q.midX(), q.midZ()) > heart + 6) continue;
+            of.add(id);
+            long h = SettlementIndex.mix(q.seed, 41, 7);
+            if (q.type.dwelling() && q.garden == 0 && !q.kept && SettlementIndex.unit(h) < 0.4) beds(q, id, Math.min(q.type.gardenMax, 4 + (int) (h & 3)));
         }
+        double[] cost = new double[w * t.h];
+        int[] own = new int[w * t.h];
+        Arrays.fill(cost, 1e9);
+        java.util.PriorityQueue<double[]> open = new java.util.PriorityQueue<>(Comparator.<double[]>comparingDouble(c -> c[0]).thenComparingDouble(c -> c[1]).thenComparingDouble(c -> c[2]));
+        for (int id : of) {
+            Plot q = plots.get(id);
+            for (int lz = 0; lz < q.d + q.garden; lz++) for (int lx = 0; lx < q.w; lx++) if (t.in(q.wx(lx, lz), q.wz(lx, lz))) {
+                int i = t.i(q.wx(lx, lz), q.wz(lx, lz));
+                cost[i] = 0;
+                own[i] = id + 1;
+                open.add(new double[]{0, id + 1, i});
+            }
+        }
+        while (!open.isEmpty()) {
+            double[] c = open.poll();
+            int i = (int) c[2], id = (int) c[1];
+            if (own[i] != id || c[0] > cost[i]) continue;
+            Plot q = plots.get(id - 1);
+            for (int s : new int[]{1, -1, w, -w}) {
+                int j = i + s;
+                if (j < 0 || j >= cost.length || Math.abs(j % w - i % w) > 1 || cost[j] == 0) continue;
+                boolean mine = parcel[j] == id && l.kind[j] == Layout.YARD;
+                if (!mine && (l.kind[j] != Layout.NONE || t.wy[j] != Terrain.DRY || l.reserved[j] && !(soon != null && soon[j]) || held != null && held[j])) continue;
+                double far = beside(q, t.x0 + j % w, t.z0 + j / w), climb = t.g[j] - (cost[i] == 0 ? q.gy : t.g[i]), v = mine ? c[0] : Math.max(c[0], far) + 0.4 * climb * climb;
+                if (far < 0 || v > YARD || v > cost[j] || v == cost[j] && id >= own[j]) continue;
+                cost[j] = v;
+                own[j] = id;
+                open.add(new double[]{v, id, j});
+            }
+        }
+        // no tongues
+        for (int round = 0; round < 3; round++)
+            for (int i = w; i < cost.length - w; i++) {
+                if (own[i] == 0 || l.kind[i] != Layout.NONE) continue;
+                if ((own[i + 1] == own[i] || own[i - 1] == own[i]) && (own[i + w] == own[i] || own[i - w] == own[i])) continue;
+                own[i] = 0;
+            }
+        double good = paved ? 0.3 + 0.3 * wealth : 0.12;
+        for (int i = 0; i < own.length; i++) {
+            if (own[i] == 0 || l.kind[i] != Layout.NONE && (l.kind[i] != Layout.YARD || l.top[i] != null)) continue;
+            int x = t.x0 + i % w, z = t.z0 + i / w;
+            Plot q = plots.get(own[i] - 1);
+            parcel[i] = (short) own[i];
+            if (l.kind[i] == Layout.NONE) l.claim(x, z, Layout.YARD, 2 * t.g[i], 999 + own[i]);
+            if (beside(q, x, z) <= (q.type.dwelling() ? 2 + (q.seed & 1) : 5)) trodden(x, z, good);
+        }
+        pockets(heart, good);
+    }
+
+    /** Blocks from the walls and beds of a plot, along its own axes; those to the side count more. Below 0 before its front. */
+    private static double beside(Plot q, int x, int z) {
+        int dx = x - q.wx(0, 0), dz = z - q.wz(0, 0), lz = -(dx * q.facing.getStepX() + dz * q.facing.getStepZ());
+        int lx = dx * (q.wx(1, 0) - q.wx(0, 0)) + dz * (q.wz(1, 0) - q.wz(0, 0)), a = lx < 0 ? -lx : Math.max(0, lx - q.w + 1);
+        return lz < 0 ? -1 : Math.max(1.4 * a, lz - q.d - q.garden + 1);
+    }
+
+    /** Ground people work on: setts where the place is paved, worn to gravel and earth. */
+    private void trodden(int x, int z, double good) {
+        double n = 0.65 * Layout.noise(x, z, 7, s.seed() ^ 0x33) + 0.35 * Layout.noise(x, z, 2.6, s.seed() ^ 0x77);
+        l.surface(x, z, n < good ? stones.sett() : n < good + 0.12 ? Things.s(Blocks.GRAVEL) : n < 0.62 ? Things.s(Blocks.COARSE_DIRT) : n < 0.74 ? Things.s(Blocks.DIRT_PATH) : Things.s(Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
+    }
+
+    /** Corners of the middle too small to be anybody's yard go with the street they open on. */
+    private void pockets(double heart, double good) {
+        int w = t.w;
+        boolean[] seen = new boolean[w * t.h];
+        for (int from = 0; from < seen.length; from++) {
+            if (!pocket(from, heart) || seen[from]) continue;
+            List<Integer> c = new ArrayList<>(List.of(from));
+            seen[from] = true;
+            boolean street = false;
+            for (int k = 0; k < c.size() && c.size() < 400; k++) for (int s : new int[]{1, -1, w, -w}) {
+                int j = c.get(k) + s;
+                if (j < 0 || j >= seen.length) continue;
+                street |= Layout.walk(l.kind[j]);
+                if (seen[j] || !pocket(j, heart + 12)) continue;
+                seen[j] = true;
+                c.add(j);
+            }
+            if (!street || c.size() > 26) continue;
+            for (int i : c) {
+                l.claim(t.x0 + i % w, t.z0 + i / w, Layout.YARD, 2 * t.g[i], 0);
+                trodden(t.x0 + i % w, t.z0 + i / w, good);
+            }
+        }
+    }
+
+    private boolean pocket(int i, double heart) {
+        return l.kind[i] == Layout.NONE && t.wy[i] == Terrain.DRY && !l.reserved[i] && way(t.x0 + i % t.w, t.z0 + i / t.w) < heart;
     }
 
     /** As a town grows together the ground beside the houses of its middle is given up: there the next ones of the row will stand. */
@@ -2698,14 +2904,21 @@ abstract class PlanGrowth extends PlanReach {
         List<Double> rank = new ArrayList<>();
         double[] w0 = outer();
         double most = w0[w0.length - 1] + 70 + (trade ? 30 : 0);
+        // the stretch where the street along the water will run belongs to the houses
+        double[] mid = new double[quays.size()], kept = new double[quays.size()];
+        for (int q = 0; q < mid.length; q++) {
+            mid[q] = landing(quays.get(q));
+            kept[q] = founded >= 14 ? wanted(q, founded) / 2 + 4 : 0;
+        }
         for (int z = t.z0 + 24; z < t.z0 + t.h - 24; z += 3)
             for (int x = t.x0 + 24; x < t.x0 + t.w - 24; x += 3) {
                 int f = df[t.i(x, z)];
+                if (f < 2 || f > 7 || !l.free(x, z) || bank != null && bankAt(x, z) != 1) continue;
                 double k = way(x, z) + SettlementIndex.unit(SettlementIndex.mix(s.seed() + b.ordinal(), x, z)) * 24;
-                // the stretch where the street along the water will run belongs to the houses
-                for (int q = 0; q < quays.size(); q++) if (Math.abs(quays.get(q).along(x, z) - landing(quays.get(q))) < wanted(q, founded) / 2 + 4) k += founded >= 14 ? 1000 : 0;
-                if (trade && f >= 2 && f <= 7) k += 70 * (1 - ground.worth(b, x, z, way(x, z)));
-                if (f < 2 || f > 7 || k > most || !l.free(x, z) || bank != null && bankAt(x, z) != 1) continue;
+                for (int q = 0; q < mid.length && k <= most; q++) if (Math.abs(quays.get(q).along(x, z) - mid[q]) < kept[q]) k += 1000;
+                if (k > most) continue;
+                if (trade) k += 70 * (1 - ground.worth(b, x, z, way(x, z)));
+                if (k > most) continue;
                 for (Direction w : Direction.Plane.HORIZONTAL) {
                     int e = 1;   // blocks to the water that way
                     while (e < 5 && !t.wet(x + w.getStepX() * e, z + w.getStepZ() * e)) e++;
@@ -2828,7 +3041,7 @@ abstract class PlanGrowth extends PlanReach {
     }
 
     /** Enters a building away from the streets, with a path from its front to the nearest street or quay; false where no path can be laid. */
-    private boolean withPath(Plot q) {
+    boolean withPath(Plot q) {
         double fx = q.wx(q.w / 2, -2) + 0.5, fz = q.wz(q.w / 2, -2) + 0.5, h = Math.atan2(q.facing.getStepZ(), q.facing.getStepX());
         int id = add(q);
         if (l.walkable((int) Math.floor(fx), (int) Math.floor(fz))) return true;
