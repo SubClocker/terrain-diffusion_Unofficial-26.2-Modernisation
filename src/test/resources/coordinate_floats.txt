@@ -36,6 +36,9 @@ hydro/BendShaper.java | leave | 2 | counted from the corner of a square of 16 ce
 hydro/BendShaper.java | rebuild | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/EndLake.java | shaped | 8 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/HydroNetwork.java | roughness | 2 | a wave of 2.3 cells of 256 pixels
+hydro/PondWays.java | add | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/PondWays.java | guides | 6 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/PondWays.java | reach | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | <init> | 8 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | aroundHills | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | bendStreams | 6 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples

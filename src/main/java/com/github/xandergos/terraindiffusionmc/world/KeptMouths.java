@@ -82,7 +82,8 @@ public final class KeptMouths {
                     try {
                         int form = Integer.parseInt(w[3]);
                         if (form < 1 || !w[2].equals("old") && !w[2].equals("new")) throw new NumberFormatException();
-                        forms.putIfAbsent(key(Integer.parseInt(w[0]), Integer.parseInt(w[1])), w[2].equals("old") ? 0 : form);
+                        // (the last one counts: what stands before it was cut off, and got its end with the line after it)
+                        forms.put(key(Integer.parseInt(w[0]), Integer.parseInt(w[1])), w[2].equals("old") ? 0 : form);
                     } catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
                         LOGGER.warn("Terrain Diffusion: a line of {} is damaged and left out", file);
                     }
@@ -104,25 +105,26 @@ public final class KeptMouths {
     }
 
     /**
-     * Whether the mouth in a cell keeps its older form. Reads and writes files at the first question for a mouth. Rivers are
+     * Which form the mouth in a cell has. Reads and writes files at the first question for a mouth. Rivers are
      * laid on the terrain's own thread only, so that it is never the server's that asks.
      *
+     * @return 0 where it keeps its older form, else the number of the form its delta has ({@link WorldDeltas#version})
      * @param seed  of the land that is asked about (the explorer may show another world's)
      * @param cj    its column, on a planet within the first turn
      * @param reach the blocks {x0, z0, x1, z1} within which its delta could change anything; null: it gets none
      */
-    public static boolean old(long seed, int ci, int cj, Supplier<int[]> reach) {
+    public static int form(long seed, int ci, int cj, Supplier<int[]> reach) {
         World w = open;
-        if (w == null || w.seed != seed || w.forms == null) return true;
+        if (w == null || w.seed != seed || w.forms == null) return 0;
         long key = key(ci, cj);
         synchronized (w) {
             Integer form = w.forms.get(key);
-            if (form != null) return form == 0;
+            if (form != null) return form;
         }
         int[] r = reach.get();   // (not under the lock: it lays rivers)
         synchronized (w) {
             Integer form = w.forms.get(key);
-            if (form != null) return form == 0;
+            if (form != null) return form;
             String why = "no delta";
             if (r != null) {
                 why = null;
@@ -148,7 +150,7 @@ public final class KeptMouths {
                 old = true;
             }
             w.forms.put(key, old ? 0 : WorldDeltas.FORM);
-            return old;
+            return old ? 0 : WorldDeltas.FORM;
         }
     }
 

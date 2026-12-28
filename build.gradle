@@ -371,6 +371,17 @@ def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
 }
 check.dependsOn finishedRiversCheck
 
+// The surf's sheet along 28 shapes of shore, each under one sea; without the argument under thirty, which takes ten minutes (half a minute; see the class).
+def surfShoreCheck = tasks.register('surfShoreCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the surf lies in two sheets or leaves water open: at a corner of the shore, or between two of its parts.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.surf.SurfShoreCheck'
+    args 'short'
+    maxHeapSize = '400m'
+}
+check.dependsOn surfShoreCheck
+
 // The maps of settlements: every kind of building has a use and a name, and no damaged file is taken for a map (a few seconds; see the class).
 def townMapCheck = tasks.register('townMapCheck', JavaExec) {
     group = 'verification'
@@ -461,6 +472,26 @@ def keptDeltasCheck = tasks.register('keptDeltasCheck', JavaExec) {
     maxHeapSize = '256m'
 }
 check.dependsOn keptDeltasCheck
+
+// The channels of brooks through ponds too shallow to stand in blocks (made-up ponds; ten seconds; see the class).
+def pondWaysCheck = tasks.register('pondWaysCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a brook ends at a shallow pond, or its channel leaves the pond.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.PondWaysCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn pondWaysCheck
+
+// Narrow brooks in blocks run on without a break, on land and through ponds, near the middle and far out (half a minute; see the class).
+def brooksRunOnCheck = tasks.register('brooksRunOnCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the water of a narrow brook is broken by a block.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.BrooksRunOnCheck'
+    maxHeapSize = '384m'
+}
+check.dependsOn brooksRunOnCheck
 
 // The short way of numbering a section's blocks for the file against the game's own (a second or two; see the class).
 def sectionIdsCheck = tasks.register('sectionIdsCheck', JavaExec) {

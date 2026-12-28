@@ -143,7 +143,7 @@ public final class KeptMouthsCheck {
         String before = Files.exists(file) ? Files.readString(file) : "";
         // a new world: every mouth has its delta, and nothing is asked
         KeptMouths.open(one, regions, SEED);
-        WorldDeltas.set(WorldDeltas.ALL);
+        WorldDeltas.set(WorldDeltas.BENDS);
         fresh();
         RiverDelta d = all.delta(m[0], m[1]);
         if (d == null) throw new IllegalStateException("no delta at the river mouth " + Arrays.toString(m) + ": another one is needed");
@@ -219,7 +219,7 @@ public final class KeptMouthsCheck {
         room("without deltas");
 
         // a new world
-        WorldDeltas.set(WorldDeltas.ALL);
+        WorldDeltas.set(WorldDeltas.BENDS);
         KeptMouths.open(one, regions, SEED);
         fresh();
         Map<Long, short[][]> grown = tiles(every);

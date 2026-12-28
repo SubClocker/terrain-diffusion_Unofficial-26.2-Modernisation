@@ -32,6 +32,8 @@ import java.util.Map;
  *   <li>in a metre world, where a cell counts its rivers from the corner of a square of cells, every arm lies in the cell it
  *       runs through and holds water in the finished tile;</li>
  *   <li>a river that meets the sea just inside the mouth's cell, with two points of its course there, has its delta as well;</li>
+ *   <li>the river comes to its first fork without a corner, the brooks that run on over the new land wind, and what rivers raise
+ *       beside them ends in no step at the edges between the cells;</li>
  *   <li>round its first fork the river, its arms and the brooks that join them all run: no still water lies beside a current.</li>
  * </ul>
  */
@@ -40,6 +42,11 @@ public final class RiverDeltaCheck {
     private static int ci = 127, cj = 39;
     private static long seed = 7L;
     private static int bad;
+    static {
+        // (the deltas' older form, to see that the checks of the later one tell them apart)
+        Integer form = Integer.getInteger("deltaForm");
+        if (form != null) com.github.xandergos.terraindiffusionmc.world.WorldDeltas.set(form);
+    }
     private static List<String> only = List.of();
     private static int told;
 
@@ -135,6 +142,8 @@ public final class RiverDeltaCheck {
         if (wants(name, "ground")) kept(p, name, all, d);
         if (wants(name, "ground")) rims(p, name, d);
         if (wants(name, "ground")) widths(p, name, d);
+        if (wants(name, "ground")) raised(p, name, d);
+        if (wants(name, "ground")) courses(p, name, d);
 
         if (wants(name, "ground")) d = ground(p, name, sand, waves, tide, all, d);
 
@@ -379,6 +388,113 @@ public final class RiverDeltaCheck {
                 }
             }
         say(crossings > mouths && width <= 1.05f && depth <= 1.05f, "%s: %d rivers cross from one cell into the next, as wide on both sides to %.3f times (at %d %d) and as deep to %.3f times (at most 1.05); %d end on an edge; of %d with a mouth of their own near by %d are wider on one side, the largest of them %.1f m from its middle to its bank", name, crossings, width, wideI, wideJ, depth, alone, mouths, wider, widest);
+    }
+
+    /** What rivers raise of the low ground beside them ends on neither side of an edge between two cells in a step. */
+    private static void raised(WorldPipeline p, String name, RiverDelta d) {
+        int cell = HydroNetwork.CELL, size = (int) (d.n * d.px), s = 2, columns = 0, stepI = 0, stepJ = 0;
+        float step = 0f;
+        int a0 = Math.floorDiv(d.oi, cell) - 1, a1 = Math.floorDiv(d.oi + size, cell), b0 = Math.floorDiv(d.oj, cell) - 1, b1 = Math.floorDiv(d.oj + size, cell);
+        for (int a = a0; a <= a1; a++)
+            for (int b = b0; b <= b1; b++)
+                for (int side = 0; side < 2; side++) {
+                    // two blocks to the native pixel, one on either side of the edge
+                    int H = side == 0 ? 2 : cell * s, W = side == 0 ? cell * s : 2, i0 = side == 0 ? (a + 1) * cell * s - 1 : a * cell * s, j0 = side == 0 ? b * cell * s : (b + 1) * cell * s - 1;
+                    int ni = Math.floorDiv(i0, s), nj = Math.floorDiv(j0, s), nh = Math.floorDiv(i0 + H - 1, s) - ni + 1, nw = Math.floorDiv(j0 + W - 1, s) - nj + 1;
+                    float[] own = p.getFineElevation(ni, nj, ni + nh, nj + nw), was = new float[H * W];
+                    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) was[y * W + x] = own[(Math.floorDiv(i0 + y, s) - ni) * nw + Math.floorDiv(j0 + x, s) - nj];
+                    float[] is = was.clone();
+                    RiverCarver.carve(is, H, W, i0, j0, s, p.rivers());
+                    for (int t = 0; t < cell * s; t++) {
+                        int q = side == 0 ? t : t * W, o = side == 0 ? t + W : t * W + 1;
+                        if (!(was[q] >= 0f && was[o] >= 0f && was[q] < 3f && was[o] < 3f && is[q] >= 0f && is[o] >= 0f)) continue;
+                        columns++;
+                        float x = Math.abs(Math.max(0f, is[q] - was[q]) - Math.max(0f, is[o] - was[o]));
+                        if (x <= step) continue;
+                        step = x;
+                        stepI = side == 0 ? (a + 1) * cell : a * cell + t / s;
+                        stepJ = side == 0 ? b * cell + t / s : (b + 1) * cell;
+                    }
+                }
+        say(columns > 0 && step <= 1f, "%s: on %d columns of low land by the cells' edges what a river has raised ends in a step of %.2f m at most (at %d %d; at most 1)", name, columns, step, stepI, stepJ);
+    }
+
+    /** Sharpest turn (degrees) of a river over half its width: a bend about one width in radius, tighter than those of rivers. */
+    private static final float SHARPEST = 30f;
+    /** Longest straight stretch (blocks of 3.75 m) of a brook on level ground (see {@code StreamBends.Look#blocks}). */
+    private static final float STRAIGHTEST = 28f;
+
+    /** The river comes to its first fork without a corner, and the brooks that run on over the new land to its arms wind. */
+    private static void courses(WorldPipeline p, String name, RiverDelta d) {
+        RiverRouter.CellRivers is = p.rivers().cell(ci, cj), was = p.rivers().bare(ci, cj);
+        RiverRouter.Reach arm = d.arms.get(0), river = null;
+        for (RiverRouter.Reach r : is.reaches)
+            if (r.kind != RiverDelta.ARM && Math.hypot(r.i[r.n - 1] + (double) is.oi - arm.i[0] - was.oi, r.j[r.n - 1] + (double) is.oj - arm.j[0] - was.oj) < 0.02) river = r;
+        if (river == null) {
+            float y = arm.i[0] + was.oi - ci * HydroNetwork.CELL, x = arm.j[0] + was.oj - cj * HydroNetwork.CELL;
+            say(Math.min(Math.min(y, x), HydroNetwork.CELL - Math.max(y, x)) < 0.02f, "%s: the first arm begins where the river enters the cell", name);
+        } else {
+            float w = 2f * river.halfWidth[river.n - 1], reach = river.along[river.n - 1] - river.along[0];
+            float[] i = new float[river.n + arm.n - 1], j = new float[i.length];
+            for (int k = 0; k < i.length; k++) {
+                i[k] = k < river.n ? river.i[k] : arm.i[k - river.n + 1];
+                j[k] = k < river.n ? river.j[k] : arm.j[k - river.n + 1];
+            }
+            float t = turn(i, j, w, reach + 3f * w);
+            say(t <= SHARPEST, "%s: the river runs %.0f m from its cell's edge to the first fork, %.0f m wide; its sharpest turn over half a width down to three widths below it %.0f degrees (at most %.0f)", name, reach, w, t, SHARPEST);
+        }
+        int ends = 0, brooks = 0, straight = 0;
+        float longest = 0f, on = 0f;
+        for (int di = -1; di <= 1; di++)
+            for (int dj = -1; dj <= 1; dj++) {
+                RiverRouter.CellRivers now = p.rivers().cell(ci + di, cj + dj), old = p.rivers().bare(ci + di, cj + dj);
+                for (RiverRouter.Reach r : now.reaches) {
+                    if (r.kind == RiverDelta.ARM || !r.mouth) continue;
+                    for (RiverRouter.Reach o : old.reaches) {
+                        if (!o.mouth || r.i[0] + now.oi != o.i[0] + old.oi || r.j[0] + now.oj != o.j[0] + old.oj) continue;
+                        ends++;
+                        if (r.along[r.n - 1] < o.along[o.n - 1] + 30f) continue;
+                        // from its old mouth on
+                        int from = r.n - 1;
+                        while (from > 0 && r.along[from] > o.along[o.n - 1]) from--;
+                        float l = straight(r, from);
+                        brooks++;
+                        on += r.along[r.n - 1] - r.along[from];
+                        if (l > STRAIGHTEST) straight++;
+                        longest = Math.max(longest, l);
+                    }
+                }
+            }
+        say(straight == 0, "%s: of %d streams that reach the sea in the nine cells %d run on over the new land, %.0f m in all; their longest straight stretch %.0f blocks, %d over %.0f", name, ends, brooks, on, longest, straight, STRAIGHTEST);
+    }
+
+    /** The largest turn (degrees) of a course over half of {@code w}, in its first {@code most} metres. */
+    private static float turn(float[] i, float[] j, float w, float most) {
+        List<Double> ways = new java.util.ArrayList<>();
+        double left = 0, step = w / 12.0 / 30.0, gone = 0;
+        for (int k = 1; k < i.length && gone * 30.0 < most; k++) {
+            double y = i[k] - i[k - 1], x = j[k] - j[k - 1], l = Math.hypot(y, x);
+            for (left += l; left >= step; left -= step) ways.add(Math.atan2(y, x));
+            gone += l;
+        }
+        double turn = 0;
+        for (int k = 6; k < ways.size(); k++) turn = Math.max(turn, Math.abs(Math.IEEEremainder(ways.get(k) - ways.get(k - 6), 2 * Math.PI)));
+        return (float) Math.toDegrees(turn);
+    }
+
+    /** The longest stretch (blocks at scale 8) of a reach, from a vertex on, that lies within half a block of a straight line. */
+    private static float straight(RiverRouter.Reach r, int from) {
+        float longest = 0f;
+        for (int a = from; a < r.n - 1; a++) {
+            int b = a + 1;
+            for (; b < r.n; b++) {
+                float y = r.i[b] - r.i[a], x = r.j[b] - r.j[a], l = (float) Math.hypot(y, x), off = 0f;
+                for (int k = a + 1; k < b && l > 0f; k++) off = Math.max(off, Math.abs((r.i[k] - r.i[a]) * x - (r.j[k] - r.j[a]) * y) / l);
+                if (off * 8f > 0.5f) break;
+                longest = Math.max(longest, l * 8f);
+            }
+        }
+        return longest;
     }
 
     /** Longest straight edge (native pixels, 300 m) and largest step (m) where a delta's ground ends. */
