@@ -199,4 +199,6 @@ worldgen/flora/FloraFields.java | groundM | 1 | no place: a height read from the
 worldgen/periglacial/PatternedGround.java | patch | 2 | no place: a chance from the hash of a patch number
 worldgen/periglacial/TileTerrain.java | climate | 2 | no place: a height read from the tile, or a place within it
 worldgen/periglacial/TileTerrain.java | heightM | 1 | no place: a height read from the tile, or a place within it
+worldgen/rock/RockHistory.java | home | 5 | no place: age, height above a bed's base, and a direction of length 1, worked out in double
+worldgen/rock/RockHistory.java | point | 2 | no place: distance to a fault (up to 500 m) and how broken the rock is, worked out in double
 worldgen/soil/SoilInputs.java | heightM | 1 | no place: a height read from the tile, or a place within it

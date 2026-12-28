@@ -26,6 +26,7 @@ public final class RockHistoryCheck {
         say("four threads in four orders, one emptying the caches", () -> order(h));
         say("faults: there and back", () -> faults(h, 1, 0));
         say("folds: there and back", () -> back(h, false));
+        say("folds: the nearest place on the leading bed is the nearest", () -> nearest(h, 0));
         say("folds keep the thickness of a bed", () -> thickness(h, false));
         say("folds keep the volume of a bed", () -> volume(h, false));
         say("across a fault a bed stands apart by the slip", () -> apart(h, 1));
@@ -43,6 +44,7 @@ public final class RockHistoryCheck {
         say("a fault whose way back is a thousandth too short is found", () -> !faults(h, 0.999, 0));
         say("a fault that swells the rock by three parts in a million is found", () -> !faults(h, 1, 3e-6));
         say("a way back through folds one part in ten thousand off is found", () -> !back(h, true));
+        say("a place 20 m too far off is found", () -> !nearest(h, 20));
         say("folds that only shift the ground up and down are found by thickness", () -> !thickness(h, true));
         say("and by volume", () -> !volume(h, true));
         say("a slip two parts in a hundred off is found", () -> !apart(h, 1.02));
@@ -246,6 +248,36 @@ public final class RockHistoryCheck {
         }
         line("%d places in %d belts: back within %.2e m (limit 1e-3)", n, belts, worst);
         return n > 1000 && worst < 1e-3;
+    }
+
+    /** The distance from the leading bed against that to 7,000 points of it, from 6 km below it to 6 km above. Limit: 1 m. */
+    private static boolean nearest(RockHistory h, double more) {
+        Random r = new Random(15);
+        double[] o = new double[5];
+        double worst = 0;
+        int n = 0, off = 0;
+        for (RockFolds f : some(h, RockFolds.class, 60).values()) {
+            double[] cut = f.cut((int) (r.nextDouble() * f.halfLength * 2 / RockFolds.STEP));
+            int m = (int) ((f.last - f.first) / 10);
+            double[] y = new double[m];
+            for (int i = 0; i < m; i++) y[i] = -shifted(f, cut, f.first + 10 * i, 0);
+            for (int i = 0; i < 400; i++) {
+                // (half of them near the ends of the belt)
+                double u = f.first + r.nextDouble() * (f.last - f.first), v = 12_000 * (r.nextDouble() - 0.5), best = 1e18;
+                if (i % 4 == 0) u = f.first + 6000 * r.nextDouble();
+                if (i % 4 == 1) u = f.last - 6000 * r.nextDouble();
+                for (int k = 0; k < m; k++) best = Math.min(best, sq(f.first + 10 * k - u) + sq(y[k] - v));
+                best = Math.sqrt(best);
+                if (best < 100) continue;   // (points 10 m apart are too coarse for that)
+                f.nearest(cut, u, v, o, false);
+                double e = Math.abs(Math.abs(o[0]) + more - best);
+                worst = Math.max(worst, e);
+                if (e > 1) off++;
+                n++;
+            }
+        }
+        line("%d places up to 6 km from the leading bed: %d more than 1 m wrong, worst %.2f m", n, off, worst);
+        return n > 3000 && off == 0;
     }
 
     /** How far it is across a bed of 40 m in the folded ground, in all three directions. */

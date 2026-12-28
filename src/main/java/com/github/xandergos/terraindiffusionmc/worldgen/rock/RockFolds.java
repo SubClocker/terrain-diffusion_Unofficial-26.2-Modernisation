@@ -164,6 +164,10 @@ final class RockFolds extends RockEvent {
         double s0 = near[0], p0 = near[1], a0 = near[2], b0 = near[3], c0 = near[4];
         nearest(cut(node + 1), u, y, near, w.keep);
         double s = s0 + at * (near[0] - s0), p = p0 + at * (near[1] - p0);
+        // In the core of a fold the nearest place may be on one limb in one cut and on the other limb in the next: no place
+        // between them is meant, so the nearer cut's holds.
+        boolean apart = Math.abs(near[1] - p0) > 0.2 * longest, second = at >= 0.5;
+        if (apart) p = second ? near[1] : p0;
         if (w.keep) {
             double[] k = w.kept;
             int o = w.moves * 8;
@@ -174,6 +178,11 @@ final class RockFolds extends RockEvent {
             k[o + 3] = c0 * b0 + at * (near[4] * near[3] - c0 * b0);
             k[o + 4] = -c0 * a0 - at * (near[4] * near[2] - c0 * a0);
             k[o + 5] = (near[1] - p0) / STEP;
+            if (apart) {
+                k[o + 3] = second ? near[4] * near[3] : c0 * b0;
+                k[o + 4] = second ? -near[4] * near[2] : -c0 * a0;
+                k[o + 5] = 0;
+            }
         }
         w.moved[w.moves++] = this;
         double go = p - u;
@@ -203,11 +212,13 @@ final class RockFolds extends RockEvent {
         for (int step = 0; step < 7; step++) {
             int h = i + ((step & 1) == 0 ? step >> 1 : -(step + 1 >> 1));   // 0, -1, 1, -2, 2, -3, 3
             if (h < -1 || h > n) continue;
-            if (h == -1 || h == n) {   // the flat ground beside the belt
-                double e = h < 0 ? u - c[A] : c[(n - 1) * W + B] - u;
-                if (e <= 0 && Math.abs(y) < best) {
-                    best = Math.abs(y);
-                    s = y;
+            if (h == -1 || h == n) {
+                // The flat ground beside the belt. The outermost limb meets it at a slight angle, not in an arc: over or under that
+                // corner it is the corner that is nearest.
+                double e = Math.max(0, h < 0 ? u - c[A] : c[(n - 1) * W + B] - u), d = e == 0 ? Math.abs(y) : Math.sqrt(e * e + y * y);
+                if (d < best) {
+                    best = d;
+                    s = y < 0 ? -d : d;
                     which = h;
                 }
                 continue;
@@ -250,10 +261,10 @@ final class RockFolds extends RockEvent {
         }
         out[0] = s;
         if (which == -1 || which == n) {
-            out[1] = u;
+            out[1] = which < 0 ? Math.min(u, c[A]) : Math.max(u, c[(n - 1) * W + B]);
             if (planes) {
-                out[2] = 0;
-                out[3] = 1;
+                out[2] = s == 0 ? 0 : (u - out[1]) / s;
+                out[3] = s == 0 ? 1 : y / s;
                 out[4] = 1;
             }
             return;

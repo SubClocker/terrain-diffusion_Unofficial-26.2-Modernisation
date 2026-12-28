@@ -161,7 +161,7 @@ public final class RockHistory implements RockField {
         for (int i = 0; i < n; i++) {
             RockDice f = new RockDice(d.bits());
             double x = (cx + f.next()) * FAULTS, z = (cz + f.next()) * FAULTS;
-            double length = Math.min(44_000, 2500 * Math.pow(1 - f.next(), -1 / 1.6)), part = Math.min(0.07, Math.max(0.006, 0.024 * Math.exp(0.5 * f.bell())));
+            double length = Math.min(44_000, 2500 * Math.pow(1 - f.next(), -1 / 1.6)), part = Math.min(0.06, Math.max(0.006, 0.023 * Math.exp(0.45 * f.bell())));
             double when = f.next();
             int stage = when < 0.65 ? calendar.first[2] + 1 + (int) (f.next() * (calendar.stages - calendar.first[2] - 1))
                     : calendar.first[1] + 1 + (int) (f.next() * (calendar.first[2] - calendar.first[1] - 1));
@@ -215,7 +215,7 @@ public final class RockHistory implements RockField {
             RockDice t = new RockDice(more.bits());
             double steep = f.steep(k);
             if (t.next() >= RockSource.ramp(0.45, 1.1, steep)) continue;
-            double slip = 250 + 2300 * Math.pow(t.next(), 2), length = Math.min(44_000, slip / t.between(0.025, 0.06)), v = t.between(-0.6, 0.6) * f.halfLength;
+            double slip = 250 + 2300 * Math.pow(t.next(), 2), length = Math.min(44_000, slip / t.between(0.022, 0.05)), v = t.between(-0.6, 0.6) * f.halfLength;
             double u = f.turning(k), px = f.cx + u * f.ux + v * f.vx, pz = f.cz + u * f.uz + v * f.vz;
             // (a fault falls to the right of its strike: here against u)
             double strike = Math.atan2(-f.ux, f.uz) + Math.PI;

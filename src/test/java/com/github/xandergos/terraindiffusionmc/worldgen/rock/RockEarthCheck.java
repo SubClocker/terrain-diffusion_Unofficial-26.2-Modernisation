@@ -11,7 +11,7 @@ import java.util.TreeMap;
  * length, how steep faults, thrusts and beds are, how wide and long folds are. The limits were fixed before the first run. No
  * game, no model; ground made up, with the heights of Earth's land.
  *
- * <pre>java ... RockEarthCheck [seed ...]      (default 11 12 13; the constants were fitted on 1 2 3)</pre>
+ * <pre>java ... RockEarthCheck [seed ...]      (default 21 22 23; the constants were fitted on 1 2 3, and once more after 11 12 13)</pre>
  */
 public final class RockEarthCheck {
     /** Heights (m) below which these parts of Earth's land lie (general knowledge). */
@@ -24,11 +24,12 @@ public final class RockEarthCheck {
                 heights = new ArrayList<>();
         TreeMap<RockKind, Integer> kinds = new TreeMap<>();
         int points = 0;
-        String[] seeds = a.length > 0 ? a : new String[]{"11", "12", "13"};
+        String[] seeds = a.length > 0 ? a : new String[]{"21", "22", "23"};
         for (String seed : seeds) {
             RockHistory h = land(Long.parseLong(seed));
             Random rnd = new Random(Long.parseLong(seed) * 77);
             Rock r = new Rock();
+            RockWalk walk = new RockWalk(h);
             java.util.Set<Long> seen = new java.util.HashSet<>();
             for (int c = 0; c < 1500; c++) {
                 double cx = (rnd.nextDouble() - 0.5) * 6e6, cz = (rnd.nextDouble() - 0.5) * 6e6;
@@ -67,8 +68,12 @@ public final class RockEarthCheck {
                         for (int i = 0; i < line.length; i += 2) {
                             double y = RockPicture.ground(h, line[i], line[i + 1]) - 1;
                             double[] at = f.trace(y);
-                            h.at(at[i], y, at[i + 1], RockField.FAULT, r);
-                            if (r.fault != null && r.fault.equals(f)) {
+                            // (it breaks the rock here unless younger beds lie over it; another fault may be nearer)
+                            RockEvent[] there = h.events(at[i], at[i + 1]);
+                            RockHistory.walk(there, there.length, walk.start(at[i], y, at[i + 1], false));
+                            boolean cuts = false;
+                            for (int j = 0; j < walk.moves; j++) cuts |= walk.moved[j].id == f.id;
+                            if (cuts) {
                                 shown++;
                                 double q = f.along(at[i], at[i + 1]);
                                 most = Math.max(most, f.slip * (1 - q * q) * (1 - q * q));
