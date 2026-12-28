@@ -96,6 +96,14 @@ public final class PlanetSource implements RockSource {
         return Math.atan2(-nx, nz);
     }
 
+    /** The line of the rift, with its floor to the right; where nothing is torn, {@link #strike}. */
+    @Override
+    public double strikeTorn(double x, double z) {
+        double other = strike(x, z), c = plates.at(PlateHistory.TORN_X, x, z) + 0.05 * Math.cos(2 * other), s = plates.at(PlateHistory.TORN_Z, x, z) + 0.05 * Math.sin(2 * other);
+        double line = 0.5 * Math.atan2(s, c);
+        return Math.cos(line) * plates.at(PlateHistory.CORE_Z, x, z) - Math.sin(line) * plates.at(PlateHistory.CORE_X, x, z) < 0 ? line + Math.PI : line;
+    }
+
     @Override
     public boolean sided() {
         return true;

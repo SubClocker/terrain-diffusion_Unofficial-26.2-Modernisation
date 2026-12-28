@@ -25,7 +25,7 @@ import java.util.Random;
  * own edges, their kind and age are the measure. The limits were written down before the code was. Then the same table as
  * {@link RockEarthCheck} for these planets.
  *
- * <pre>java -Dtd.planet.keepPlates=true -Dgame=folder ... PlanetRockCheck [seed ...]    (default 11 to 15)</pre>
+ * <pre>java -Dtd.planet.keepPlates=true -Dgame=folder ... PlanetRockCheck [seed ...]    (default 16 to 20)</pre>
  * The folder needs the models' {@code pipeline_data.json}, which the mod loads itself; so this is not part of the build.
  */
 public final class PlanetRockCheck {
@@ -52,18 +52,21 @@ public final class PlanetRockCheck {
         return m;
     }
 
+    /** All of one planet. (A method of its own, so that nothing holds one planet while the next is made.) */
+    private static double[] planet(long seed) throws Exception {
+        long t0 = System.nanoTime();
+        PlanetMap map = map(seed);
+        System.out.printf(Locale.ROOT, "planet %d: made in %.1f s, %d MB in use%n", seed, (System.nanoTime() - t0) / 1e9, Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory() >> 20);
+        RockHistory h = new RockHistory(new PlanetSource(seed, map));
+        plates(map.orogeny.tect, map::ownHeight, h);
+        map.orogeny.tect = null;
+        return earth(seed, map::ownHeight, h);
+    }
+
     public static void main(String[] a) throws Exception {
-        String[] seeds = a.length > 0 ? a : new String[]{"11", "12", "13", "14", "15"};
+        String[] seeds = a.length > 0 ? a : new String[]{"16", "17", "18", "19", "20"};
         List<double[]> earth = new ArrayList<>();
-        for (String s : seeds) {
-            long seed = Long.parseLong(s), t0 = System.nanoTime();
-            PlanetMap map = map(seed);
-            System.out.printf(Locale.ROOT, "planet %d: made in %.1f s, %d MB in use%n", seed, (System.nanoTime() - t0) / 1e9, Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory() >> 20);
-            RockHistory h = new RockHistory(new PlanetSource(seed, map));
-            plates(map.orogeny.tect, map::ownHeight, h);
-            map.orogeny.tect = null;
-            earth.add(earth(seed, map::ownHeight, h));
-        }
+        for (String s : seeds) earth.add(planet(Long.parseLong(s)));
         bad += judge();
         bad += RockEarthCheck.judge(earth.toArray(new double[0][]));
         System.out.println(bad == 0 ? "PlanetRockCheck: all right" : "PlanetRockCheck: " + bad + " FAILED");

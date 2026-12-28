@@ -36,6 +36,11 @@ public interface RockSource {
         return strike(x, z);
     }
 
+    /** Direction of faults and dykes where the ground is torn. */
+    default double strikeTorn(double x, double z) {
+        return strike(x, z);
+    }
+
     /** Whether the core of a belt, or the floor of a rift, always lies to the right of its {@link #strike}. */
     default boolean sided() {
         return false;

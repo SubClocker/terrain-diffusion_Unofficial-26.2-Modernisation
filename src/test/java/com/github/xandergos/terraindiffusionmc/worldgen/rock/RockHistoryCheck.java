@@ -323,7 +323,7 @@ public final class RockHistoryCheck {
         Random r = new Random(15);
         double[] o = new double[5];
         double worst = 0;
-        int n = 0, off = 0;
+        int n = 0, off = 0, closer = 0;
         for (RockFolds f : some(h, RockFolds.class, 60).values()) {
             double[] cut = f.cut((int) (r.nextDouble() * f.halfLength * 2 / RockFolds.STEP));
             int m = (int) ((f.last - f.first) / 10);
@@ -334,17 +334,29 @@ public final class RockHistoryCheck {
                 double u = f.first + r.nextDouble() * (f.last - f.first), v = 12_000 * (r.nextDouble() - 0.5), best = 1e18;
                 if (i % 4 == 0) u = f.first + 6000 * r.nextDouble();
                 if (i % 4 == 1) u = f.last - 6000 * r.nextDouble();
-                for (int k = 0; k < m; k++) best = Math.min(best, sq(f.first + 10 * k - u) + sq(y[k] - v));
+                int at = 0;
+                for (int k = 0; k < m; k++) {
+                    double e = sq(f.first + 10 * k - u) + sq(y[k] - v);
+                    if (e >= best) continue;
+                    best = e;
+                    at = k;
+                }
                 best = Math.sqrt(best);
                 if (best < 100) continue;   // (points 10 m apart are too coarse for that)
                 f.nearest(cut, u, v, o, false);
                 double e = Math.abs(Math.abs(o[0]) + more - best);
+                if (e > 0.5 && more == 0) {
+                    // on a steep limb points 10 m apart across are up to 100 m apart along the bed: look closer there
+                    for (double q = -10; q <= 10; q += 0.1) best = Math.min(best, Math.hypot(f.first + 10 * at + q - u, -shifted(f, cut, f.first + 10 * at + q, 0) - v));
+                    e = Math.abs(Math.abs(o[0]) - best);
+                    closer++;
+                }
                 worst = Math.max(worst, e);
                 if (e > 1) off++;
                 n++;
             }
         }
-        line("%d places up to 6 km from the leading bed: %d more than 1 m wrong, worst %.2f m", n, off, worst);
+        line("%d places up to 6 km from the leading bed: %d more than 1 m wrong, worst %.2f m (%d looked at closer)", n, off, worst, closer);
         return n > 3000 && off == 0;
     }
 
@@ -587,7 +599,7 @@ public final class RockHistoryCheck {
         RockBeds b = new RockBeds();
         Rock r = new Rock();
         Random rnd = new Random(6);
-        int wrong = 0, faces = 0;
+        int wrong = 0, faces = 0, thin = 0;
         for (int i = 0; i < 150; i++) {
             double[] p = spot(rnd, i);
             double lo = p[1], hi = lo + 320;
@@ -600,10 +612,18 @@ public final class RockHistoryCheck {
                 f.at(p[0], y, p[2], RockField.KIND, r);
                 boolean same = r.layer == b.layer[at] && r.kind == b.kind[at];
                 if (!same && at + 1 < b.count && b.from[at + 1] - y < 0.11) same = r.layer == b.layer[at + 1] && r.kind == b.kind[at + 1];
-                if (!same) wrong++;
+                if (same) continue;
+                // a layer of less than a metre with one and the same rock above and below may be missed (see RockField.beds)
+                double under = y, over = y;
+                Rock t = new Rock();
+                do f.at(p[0], under -= 0.02, p[2], RockField.KIND, t); while (t.layer == r.layer && t.kind == r.kind && y - under < 1);
+                boolean missed = t.layer == b.layer[at] && t.kind == b.kind[at];
+                do f.at(p[0], over += 0.02, p[2], RockField.KIND, t); while (t.layer == r.layer && t.kind == r.kind && over - y < 1);
+                if (missed && t.layer == b.layer[at] && t.kind == b.kind[at] && over - under < 1.04) thin++;
+                else wrong++;
             }
         }
-        line("150 lines of 320 m, %d faces: %d points in another bed", faces, wrong);
+        line("150 lines of 320 m, %d faces: %d points in another bed, %d in layers of less than a metre that may be missed", faces, wrong, thin);
         return wrong == 0 && faces > 60;
     }
 

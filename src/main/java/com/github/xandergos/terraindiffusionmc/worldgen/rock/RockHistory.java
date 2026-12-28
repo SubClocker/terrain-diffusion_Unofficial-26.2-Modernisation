@@ -178,7 +178,7 @@ public final class RockHistory implements RockField {
             double age = when < 0.2 ? 0 : calendar.from[stage];
             boolean thrust = source.pressed(mx, mz) > 0.35 && f.next() < 0.7;
             // (known plates: thrusts fall back to the core of their belt, but for one in ten, and most faults of a rift to its floor)
-            double strike = source.strike(x, z) + Math.toRadians(14) * f.bell() + (f.next() < (source.sided() ? thrust ? 0.1 : 0.35 : 0.5) ? Math.PI : 0);
+            double strike = (thrust ? source.strike(x, z) : source.strikeTorn(x, z)) + Math.toRadians(14) * f.bell() + (f.next() < (source.sided() ? thrust ? 0.1 : 0.35 : 0.5) ? Math.PI : 0);
             double ago = thrust ? source.pressedSince(x, z) : source.stretchedAgo(x, z);
             if (thrust ? ago >= 0 : ago >= 0 && pulled > 0.1) age = ago < 6 || when < 0.2 && ago < 60 ? 0 : calendar.near(ago * f.between(thrust ? 0.15 : 0.7, 1));
             double dip = Math.toRadians(thrust ? Math.min(45, Math.max(20, 29 + 5.5 * f.bell())) : Math.min(80, Math.max(42, 61 + 7 * f.bell())));
@@ -268,7 +268,7 @@ public final class RockHistory implements RockField {
         double x = (cx + d.next()) * SWARMS, z = (cz + d.next()) * SWARMS;
         if (d.next() >= 0.15 + 0.6 * source.molten(x, z)) return;
         double age = d.next() < 0.5 ? d.between(12, calendar.worn[2] + 60) : d.between(calendar.worn[1], 1500);
-        to.add(new RockDykes(age, id(0xD1, rx, cz, 0), x, z, source.strike(x, z) + 0.5 * d.bell(), d.between(15_000, 55_000), d.between(4000, 18_000), d.between(350, 1500), d.bits()));
+        to.add(new RockDykes(age, id(0xD1, rx, cz, 0), x, z, source.strikeTorn(x, z) + 0.5 * d.bell(), d.between(15_000, 55_000), d.between(4000, 18_000), d.between(350, 1500), d.bits()));
     }
 
     private void sill(long cx, long cz, List<RockEvent> to) {

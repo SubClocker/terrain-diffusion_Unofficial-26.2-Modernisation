@@ -18,13 +18,18 @@ public final class PlateHistory implements java.io.Serializable {
     public static final int PRESSED_SINCE = 8, PRESSED_AGO = 9, TORN_AGO = 10, SEA_AGE = 11;
     /** Way to the core of the young belts and rifts, and of the old belts, on the flat map (-1..1, in 125 steps; east, south). */
     public static final int CORE_X = 12, CORE_Z = 13, OLD_X = 14, OLD_Z = 15;
-    private static final int PARTS = 16;
+    /**
+     * The line along which the ground is torn (rifts, failed arms, margins of young oceans): cosine and sine of twice its angle on the flat map.
+     * A line has no beginning and no end, so both sides of a rift say the same and nothing cancels out over its floor.
+     */
+    public static final int TORN_X = 16, TORN_Z = 17;
+    private static final int PARTS = 18;
 
     private final byte[][] of = new byte[PARTS][N];
 
     PlateHistory(PlanetTectonics t, long seed) {
         float[] pressed = new float[N], once = new float[N], torn = new float[N], molten = new float[N], lava = new float[N], arc = new float[N], since = new float[N], tornAgo = new float[N],
-                quiet = new float[N], cx = new float[N], cz = new float[N], ox = new float[N], oz = new float[N];
+                quiet = new float[N], cx = new float[N], cz = new float[N], ox = new float[N], oz = new float[N], lx = new float[N], lz = new float[N];
         // ways across: up the slope of the distance from what made the belt, on the flat map
         float[][] col = slope(t.colS, k -> t.colFlux[k] > 0, 1), sub = slope(t.dSub, k -> t.sSub[k] >= 0 && t.dSub[k] < 1800, 2), rift = slope(t.dRift, k -> t.sRift[k] >= 0 && t.dRift[k] < 900, 1),
                 old = slope(t.paleoD, k -> t.paleoSrc[k] >= 0 && t.paleoD[k] < 600, 1), coast = slope(t.dCoast, k -> t.dCoast[k] < 1e6, 1), inv = slope(t.thickInv, k -> true, 1),
@@ -73,6 +78,10 @@ public final class PlateHistory implements java.io.Serializable {
             add(cx, cz, k, failed, arm * rest);
             add(cx, cz, k, coast, -margin * rest);
             add(ox, oz, k, old, -once[k]);
+            if (now > 0) line(lx, lz, k, t, t.sRift[k], now);
+            line(lx, lz, k, sub, rolled);
+            line(lx, lz, k, failed, arm);
+            line(lx, lz, k, coast, margin);
             cx[k] += (float) (0.2 * rest) * ox[k];
             cz[k] += (float) (0.2 * rest) * oz[k];
         }
@@ -91,6 +100,7 @@ public final class PlateHistory implements java.io.Serializable {
             years(SEA_AGE, k, Math.max(0, t.age[k]));
             way(CORE_X, k, cx[k], cz[k]);
             way(OLD_X, k, ox[k], oz[k]);
+            way(TORN_X, k, lx[k], lz[k]);
         }
     }
 
@@ -127,6 +137,24 @@ public final class PlateHistory implements java.io.Serializable {
     private static void add(float[] x, float[] z, int k, float[][] way, double w) {
         x[k] += (float) (w * way[0][k]);
         z[k] += (float) (w * way[1][k]);
+    }
+
+    /** The line at right angles to a way. */
+    private static void line(float[] x, float[] z, int k, float[][] way, double w) {
+        double a = -way[1][k], b = way[0][k];
+        x[k] += (float) (w * (a * a - b * b));
+        z[k] += (float) (w * 2 * a * b);
+    }
+
+    /** The line of an edge between plates, laid on the flat map, which is stretched to the east. */
+    private static void line(float[] x, float[] z, int k, PlanetTectonics t, int edge, double w) {
+        int g = t.eA[edge] / GW, c = t.eA[edge] % GW;
+        double nx = t.eN[3 * edge], ny = t.eN[3 * edge + 1], nz = t.eN[3 * edge + 2];
+        double east = -nx * t.sinLon[c] + ny * t.cosLon[c], north = -nx * t.sinLat[g] * t.cosLon[c] - ny * t.sinLat[g] * t.sinLon[c] + nz * t.cosLat[g];
+        double a = -north / Math.max(0.05, t.cosLat[g]), b = -east, l = a * a + b * b;
+        if (!(l > 1e-12)) return;
+        x[k] += (float) (w * (a * a - b * b) / l);
+        z[k] += (float) (w * 2 * a * b / l);
     }
 
     private void parts(int part, int k, double v) {
@@ -167,7 +195,7 @@ public final class PlateHistory implements java.io.Serializable {
         if (part < PRESSED_SINCE) return v / 200;
         if (part < CORE_X) return 3 * v;
         // (past a pole the map is laid down again upside down)
-        boolean turned = (part == CORE_Z || part == OLD_Z) && WorldPlanet.rowMirrored((long) Math.floor(z / PlanetMap.M_PER_CELL), PlanetMap.ZP);
+        boolean turned = (part == CORE_Z || part == OLD_Z || part == TORN_Z) && WorldPlanet.rowMirrored((long) Math.floor(z / PlanetMap.M_PER_CELL), PlanetMap.ZP);
         return turned ? -v / 125 : v / 125;
     }
 
