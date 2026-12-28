@@ -249,19 +249,6 @@ lake and show fully from 56 m above it. A river has its say in this as far as 25
 it, and it lies on the bench that caught it. The scree is as thick as the wall is high, the climate frosty and moist, and the
 rock hard: it leans on the foot of the wall as a slope of some 34°, higher where a chute ends.
 
-### Cliffs between ledges in granite
-
-New worlds (preview 40 and later) mend the gap at the steepest walls of rock without beds. Real walls of granite are not evenly steep:
-smooth upright faces stand over each other with ledges between them. So where such a wall is both high and very steep, a fifth of it
-stands four times as steep as the wall as a whole, and the rest lies back as ledges.
-
-- **Along the ground.** Cliffs and ledges follow the wall whichever way it runs. They rise and fall by up to 40 m along it and fade in and out, some
-  80 m of height apart: they are cracks in the rock, not beds.
-- **No ribs.** Preview 39 let single blocks between joints stand out of such walls, which cut them into upright ribs. Those fade there now.
-- **Slope.** It begins where the ground rises by 1.85 blocks for each block back, over 30 m both up and down the hill, and shows fully
-  from 2.35 (62 to 67°). So no cliff stands at the brink of a wall, below gentle ground, or at its foot.
-- **Rock.** Rock without beds only: granite, gneiss and the like.
-
 ### Beds do not follow the walls
 
 In canyon country the strong beds make the cliffs and the weak ones the slopes between them. The ground of this mod comes from a model
