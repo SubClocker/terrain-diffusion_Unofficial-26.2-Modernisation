@@ -518,6 +518,16 @@ def worldKeysCheck = tasks.register('worldKeysCheck', JavaExec) {
 }
 check.dependsOn worldKeysCheck
 
+// A world that is closed holds only a few chunks in their stored form at once, and all of them get into the files (see the class).
+def closingBrakeCheck = tasks.register('closingBrakeCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the brake on the saving of a world that is closed loses a chunk or holds somebody up for good.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.ClosingBrakeCheck'
+    maxHeapSize = '500m'
+}
+check.dependsOn closingBrakeCheck
+
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)
     inputs.property('modelRepositoryRevision', modelRepositoryRevision)

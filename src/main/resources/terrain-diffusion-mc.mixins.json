@@ -47,6 +47,7 @@
     "ServerLevelLightningAccessor",
     "ServerLevelSnowSlopeMixin",
     "ServerLevelWeatherMixin",
+    "ChunkMapClosingMixin",
     "ServerPlayerBedAccessor",
     "ServerPlayerWaitsMixin",
     "CatPlaceMixin",
