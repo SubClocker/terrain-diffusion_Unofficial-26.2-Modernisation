@@ -482,6 +482,46 @@ def fallCornersCheck = tasks.register('fallCornersCheck', JavaExec) {
 }
 check.dependsOn fallCornersCheck
 
+// What the surf's vertices bring is what the shaderpacks' patched water program reads (a second; see the class).
+def surfVertexCheck = tasks.register('surfVertexCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a shaderpack\'s water program could take the surf for another block, or its picture for another.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.surf.SurfVertexCheck'
+    maxHeapSize = '500m'
+}
+check.dependsOn surfVertexCheck
+
+// The waves behind rocks, piers and all else that stands in a river (seconds; see the class).
+def wakeCheck = tasks.register('wakeCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the waves behind what stands in a river are not those of their model.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.surf.WakeCheck'
+    maxHeapSize = '500m'
+}
+check.dependsOn wakeCheck
+
+// A river's water turns into the sea's along its last blocks (seconds; see the class).
+def riverMouthWaterCheck = tasks.register('riverMouthWaterCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a river\'s water meets the sea\'s with a step.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.surf.RiverMouthCheck'
+    maxHeapSize = '500m'
+}
+check.dependsOn riverMouthWaterCheck
+
+// The wind in the leaves and the running water: no gaps, no repeats, silence in calm air (some fifteen seconds; see the class).
+def natureCheck = tasks.register('natureCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the sounds of wind and running water repeat, leave gaps, or do not follow the wind and the water.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.ambient.NatureCheck'
+    maxHeapSize = '500m'
+}
+check.dependsOn natureCheck
+
 // A player waits for his land as long as somebody makes it, and only then does the game wait instead (a second or two; see the class).
 def playerWaitsCheck = tasks.register('playerWaitsCheck', JavaExec) {
     group = 'verification'
