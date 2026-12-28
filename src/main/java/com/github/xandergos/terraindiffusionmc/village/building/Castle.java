@@ -44,6 +44,9 @@ public final class Castle {
     /** World level of row 0 of the drawing. */
     private final int base;
 
+    /** Whether this is a castle of a world with the later walls ({@link WorldCastles}). */
+    private final boolean later = WorldCastles.ended();
+
     private Castle(CastleLayout l, int x0, int z0) {
         this.l = l;
         this.x0 = x0;
@@ -810,6 +813,11 @@ public final class Castle {
 
         boolean free(int x, int y, int z) { return at(x, y, z).isAir(); }
 
+        private boolean alone(int x, int y, int z) {
+            for (Direction d : Direction.values()) if (!free(x + d.getStepX(), y + d.getStepY(), z + d.getStepZ())) return false;
+            return true;
+        }
+
         /** Level of the ground as the castle has made it. */
         int ground(int x, int z) { return land[Math.max(0, Math.min(l.d - 1, z)) * l.w + Math.max(0, Math.min(l.w - 1, x))]; }
 
@@ -1237,6 +1245,7 @@ public final class Castle {
 
         /** Sets the roofs of the wall walks once towers and gates stand. */
         private void shelters() {
+            List<int[]> laid = new ArrayList<>();
             for (int[] c : roofed) {
                 if (!free(c[0], c[1], c[2])) continue;
                 boolean box = false;   // the latrine has a roof of its own, and the wall of a later ward runs into the gatehouse of an older one, not its roof
@@ -1246,7 +1255,10 @@ public final class Castle {
                 BlockState b = look.tile.slab().at(c[0], c[1] - base, c[2]);
                 set(c[0], c[1], c[2], c[3] == 1 ? top(b) : bottom(b));
                 if (c[4] == 2) for (int y = c[5]; y < c[1]; y++) if (free(c[0], y, c[2])) set(c[0], y, c[2], look.fence);
+                laid.add(c);
             }
+            // (one slab alone may be left over between a wall and the round of a tower, touching nothing; older worlds keep it)
+            if (later) for (int[] c : laid) if (alone(c[0], c[1], c[2])) set(c[0], c[1], c[2], AIR);
         }
 
         private boolean gatedNear(Ward q, int x, int z) {
