@@ -5,7 +5,9 @@ import java.util.Map;
 
 /**
  * How far the beds of layered rock are moved up at a place of the open world, so that strong beds meet its walls
- * ({@link BedLevel}). Asked for by the rock model alone, once for each column, in metres of the world.
+ * ({@link BedLevel}). Asked for by the rock model alone, once for each column, in metres of the world. The ground it goes by is
+ * what the terrain models give, before any landform pass: rivers, ice and slopes wear the rock by its hardness, so they come
+ * after this and not before.
  */
 public final class BedLevels {
     private BedLevels() {
@@ -40,7 +42,7 @@ public final class BedLevels {
             long[] ground = new long[1];
             float[] o = BedLevel.cell((i0, j0, i1, j1) -> {
                 long t = System.nanoTime();
-                float[] g = p.getFineElevation(i0, j0, i1, j1);
+                float[] g = p.computeElevRaw(i0, j0, i1, j1);
                 ground[0] += System.nanoTime() - t;
                 return g;
             }, beds, ci, cj, res);

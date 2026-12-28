@@ -28,6 +28,11 @@ public final class BedLevel {
          * shift, by step: {@code out[k]} for y = low + k * {@link #RISE}.
          */
         void strength(double x, double z, double regional, double low, float[] out);
+
+        /** How level (0..1) the beds lie at a place: where they are folded, one best height for all means little. */
+        default double level(double x, double z) {
+            return 1;
+        }
     }
 
     /** The 30 m ground over native pixels i0..i1, j0..j1 (rows along z), m. */
@@ -36,8 +41,8 @@ public final class BedLevel {
     }
 
     public static final int CELL = 256, STEP = 64, WINDOW = 40, SIDE = CELL / STEP + 1;
-    /** Step of heights and shifts (m), the furthest shift, and the most by which neighbours differ (2.4 degrees over {@value #STEP} pixels of 30 m). */
-    public static final int RISE = 10, MOST = 250, BEND = 80;
+    /** Step of heights and shifts (m), the furthest shift, and the most by which neighbours differ (1.5 degrees over {@value #STEP} pixels of 30 m). */
+    public static final int RISE = 10, MOST = 250, BEND = 50;
     private static final int M = MOST / RISE, V = 2 * M + 1, B = BEND / RISE;
     /** Slopes (rise over run) from which ground begins to count as a wall, and counts fully. */
     private static final double GENTLE = 1.0, STEEP = 1.4;
@@ -91,6 +96,7 @@ public final class BedLevel {
             for (int s = 0; s < V; s++) gain[s] = -loss(s);
             return gain;
         }
+        say *= beds.level((j0 + c0 + WINDOW) * res, (i0 + r0 + WINDOW) * res);
         mean /= inner;
         int low = (int) Math.floor(lowest / RISE), rows = (int) Math.floor(highest / RISE) - low + 1;
         float[] strength = new float[rows + V - 1];
