@@ -89,6 +89,27 @@ final class RockCalendar {
         }
     }
 
+    /**
+     * The time an event of about that age is given: an event has to come before a stage begins, so that the stage lies across it.
+     * Between two piles any time will do.
+     */
+    double near(double ago) {
+        double best = Double.NaN;
+        for (int p = 0; p < PILES; p++) {
+            if (p > 0 && ago > worn[p] && ago < ended[p - 1]) return ago;
+            for (int q = first[p] + 1; q < first[p + 1]; q++) if (!(Math.abs(from[q] - ago) >= Math.abs(best - ago))) best = from[q];
+        }
+        return best;
+    }
+
+    /** Whether {@link #kind} could give two answers for one bed within a box: one of the values it looks at crosses a mark there. */
+    boolean mixed(int bed, Corners at, int ground, int mud, int molten, int fresh, int arc) {
+        double c = chance[bed];
+        if (at.crosses(ground, -1, sea[bed], -45, 6, 40, 75, 120, 170) || at.crosses(mud, 1, 0, 0.42, 0.5, 0.62) || at.crosses(molten, 1, 0, 0.25 + 0.5 * c)) return true;
+        // (with young lava the marks move with its amount: not told apart here)
+        return at.most(fresh) > 0.15 + 0.6 * c && !(at.most(fresh) - at.least(fresh) < 1e-9 && at.most(arc) - at.least(arc) < 1e-9);
+    }
+
     /** Thickness of a stage before it is fitted into the room its pile has, by the depth of water at the place (m). */
     double thick(int stage, double ground) {
         double w = 0;
@@ -104,9 +125,16 @@ final class RockCalendar {
      * @param ground height (m) of the land there while the pile was laid down, against the calendar's zero of the sea
      * @param mud    how much sand and mud the rivers brought there (0..1)
      * @param molten how much melt came up there (0..1)
+     * @param fresh  how much of the youngest pile is lava there, and which part of that came up above a sinking plate (0..1)
      */
-    RockKind kind(int stage, int bed, double ground, double mud, double molten) {
+    RockKind kind(int stage, int bed, double ground, double mud, double molten, double fresh, double arc) {
         double w = sea[bed] - ground, c = chance[bed];
+        if (fresh > 0 && stage >= first[PILES - 1] && fresh > 0.15 + 0.6 * c) {
+            // (above a sinking plate andesite and ash, elsewhere floods of basalt)
+            double e = c / Math.min(1, (fresh - 0.15) / 0.6);
+            if (arc > 0.5) return e < 0.2 ? RockKind.BASALT : e < 0.62 ? RockKind.ANDESITE : e < 0.88 ? RockKind.TUFF : RockKind.RHYOLITE;
+            return e < 0.86 ? RockKind.BASALT : e < 0.95 ? RockKind.TUFF : RockKind.RHYOLITE;
+        }
         if (lava[stage] && molten > 0.25 + 0.5 * c) return c < 0.5 ? RockKind.BASALT : c < 0.7 ? RockKind.ANDESITE : c < 0.85 ? RockKind.TUFF : RockKind.RHYOLITE;
         if (w < -45) {
             if (dry[stage]) return c < 0.55 ? RockKind.RED_BEDS : c < 0.75 ? RockKind.ARKOSE : c < 0.87 ? RockKind.CONGLOMERATE : RockKind.MUDSTONE;

@@ -79,12 +79,12 @@ public final class KeptPlanet {
             "pipeline.PlanetMap$PolarConfig", "pipeline.PlanetOrogeny", "pipeline.PlanetPeninsulas", "pipeline.PlanetPeninsulas$Chain",
             "pipeline.PlanetPeninsulas$Info", "pipeline.PlanetSeaFloor", "pipeline.PlanetLandforms", "pipeline.PlanetLandforms$Prov",
             "pipeline.PolarContinent", "pipeline.PolarContinent$Wedge", "pipeline.PolarContinent$Range", "pipeline.OceanRidges",
-            "pipeline.OceanRidges$Ridge", "pipeline.TectonicRelief$Grids", "pipeline.FastNoiseLite",
+            "pipeline.OceanRidges$Ridge", "pipeline.TectonicRelief$Grids", "pipeline.PlateHistory", "pipeline.FastNoiseLite",
             "pipeline.FastNoiseLite$NoiseType", "pipeline.FastNoiseLite$RotationType3D", "pipeline.FastNoiseLite$TransformType3D",
             "pipeline.FastNoiseLite$FractalType", "pipeline.FastNoiseLite$CellularDistanceFunction",
             "pipeline.FastNoiseLite$CellularReturnType", "pipeline.FastNoiseLite$DomainWarpType");
     /** The other classes that have a part in making it. */
-    private static final Set<String> MAKERS = names("lem.ContinentalErosion", "lem.ContinentalErosion$Flexure",
+    private static final Set<String> MAKERS = names("pipeline.PlateHistory$Cell", "lem.ContinentalErosion", "lem.ContinentalErosion$Flexure",
             "lem.ContinentalErosion$Grid", "lem.ContinentalErosion$Params", "lem.ContinentalErosion$Result",
             "lem.ContinentalErosion$Thickening", "lem.LandscapeEvolution", "lem.LandscapeEvolution$Heap",
             "pipeline.ContinentalIsostasy", "pipeline.PlanetLandforms$CellTest",

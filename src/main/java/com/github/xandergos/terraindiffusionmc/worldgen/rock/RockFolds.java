@@ -111,6 +111,51 @@ final class RockFolds extends RockEvent {
         return true;
     }
 
+    /**
+     * As {@link #reaches}, for a box of a few blocks to some hundred metres: it is grown only by what the cuts there really move it.
+     *
+     * @param r room for eight numbers, {@code near} for five
+     */
+    boolean carries(Box b, double[] r, double[] near) {
+        double v = b.middle(vx, 0, vz) - cx * vx - cz * vz, hv = b.half(vx, 0, vz), u = b.middle(ux, 0, uz) - cx * ux - cz * uz, hu = b.half(ux, 0, uz);
+        if (Math.abs(v) - hv >= halfLength || u - hu >= last || u + hu <= first) return false;
+        int from = Math.max(0, (int) Math.floor((v - hv + halfLength) / STEP)), to = Math.min(cuts.length() - 1, (int) Math.floor((v + hv + halfLength) / STEP) + 1);
+        double s0 = Double.POSITIVE_INFINITY, s1 = Double.NEGATIVE_INFINITY, p0 = s0, p1 = s1;
+        for (int n = from; n <= to; n++) {
+            range(cut(n), u, 0.5 * (b.y0 + b.y1) - level, hu, 0.5 * (b.y1 - b.y0), r, 0, near);
+            s0 = Math.min(s0, r[0]);
+            s1 = Math.max(s1, r[1]);
+            p0 = Math.min(p0, r[2]);
+            p1 = Math.max(p1, r[3]);
+        }
+        // (the simple bounds of reaches(): for a wide box they are the closer ones)
+        double y0 = b.y0 - level, y1 = b.y1 - level, side = 2 * Math.sqrt(Math.max(Math.abs(y0), Math.abs(y1)) * high) + high + 0.7 * longest;
+        s0 = Math.max(s0, y0 - high);
+        s1 = Math.min(s1, y1 + high);
+        p0 = Math.max(p0, u - hu - side);
+        p1 = Math.min(p1, u + hu + side);
+        // every point goes across the belt only, by less than this
+        double go = Math.min(side, Math.max(Math.abs(p0 - u), Math.abs(p1 - u)) + hu), gx = go * Math.abs(ux) + 1e-3, gz = go * Math.abs(uz) + 1e-3;
+        if (Math.abs(v) + hv < halfLength && u - hu > first && u + hu < last) {
+            // all of it is moved: what counts is where it comes from
+            double pu = 0.5 * (p0 + p1), ru = 0.5 * (p1 - p0), mx = cx + pu * ux + v * vx, mz = cz + pu * uz + v * vz, hx = ru * Math.abs(ux) + hv * Math.abs(vx) + 1e-3, hz = ru * Math.abs(uz) + hv * Math.abs(vz) + 1e-3;
+            b.x0 = mx - hx;
+            b.x1 = mx + hx;
+            b.z0 = mz - hz;
+            b.z1 = mz + hz;
+            b.y0 = level + s0 - 1e-3;
+            b.y1 = level + s1 + 1e-3;
+            return true;
+        }
+        b.x0 -= gx;
+        b.x1 += gx;
+        b.z0 -= gz;
+        b.z1 += gz;
+        b.y0 = Math.min(b.y0, level + s0 - 1e-3);
+        b.y1 = Math.max(b.y1, level + s1 + 1e-3);
+        return true;
+    }
+
     /** The cut across the belt at a node along it: {@value #W} numbers per half wave. */
     double[] cut(int node) {
         double[] c = cuts.getAcquire(node);
@@ -148,6 +193,106 @@ final class RockFolds extends RockEvent {
             c[o + OUT] = Math.max(0, Math.max(-to * c1, -back * c2));
         }
         return c;
+    }
+
+    /** Whether a box (middle and half widths: x, y, z, hx, hy, hz) lies beside the belt, for certain. */
+    boolean misses(double[] o) {
+        double dx = o[0] - cx, dz = o[2] - cz, u = dx * ux + dz * uz, hu = Math.abs(ux) * o[3] + Math.abs(uz) * o[5];
+        return Math.abs(dx * vx + dz * vz) - Math.abs(vx) * o[3] - Math.abs(vz) * o[5] >= halfLength || u - hu >= last || u + hu <= first;
+    }
+
+    /**
+     * Moves a box (middle and half widths: x, y, z, hx, hy, hz) back so far that every point of it is in it still, wherever it
+     * came from. False if that cannot be told (a border of the belt or a node of its cuts goes through the box).
+     *
+     * @param r room for eight numbers, {@code near} for five
+     */
+    boolean undo(double[] o, double[] r, double[] near) {
+        double dx = o[0] - cx, dz = o[2] - cz, u = dx * ux + dz * uz, v = dx * vx + dz * vz, hu = Math.abs(ux) * o[3] + Math.abs(uz) * o[5], hv = Math.abs(vx) * o[3] + Math.abs(vz) * o[5];
+        if (Math.abs(v) + hv >= halfLength || u - hu <= first || u + hu >= last) return false;
+        double a0 = (v - hv + halfLength) / STEP, a1 = (v + hv + halfLength) / STEP;
+        int node = (int) a0;
+        if ((int) a1 != node) return false;
+        a0 -= node;
+        a1 -= node;
+        range(cut(node), u, o[1] - level, hu, o[4], r, 0, near);
+        range(cut(node + 1), u, o[1] - level, hu, o[4], r, 4, near);
+        double low = Math.min(r[0] + a0 * (r[4] - r[0]), r[0] + a1 * (r[4] - r[0])), high = Math.max(r[1] + a0 * (r[5] - r[1]), r[1] + a1 * (r[5] - r[1])), p, q;
+        if (Math.max(Math.abs(r[7] - r[2]), Math.abs(r[3] - r[6])) < 0.199 * longest) {
+            p = Math.min(r[2] + a0 * (r[6] - r[2]), r[2] + a1 * (r[6] - r[2]));
+            q = Math.max(r[3] + a0 * (r[7] - r[3]), r[3] + a1 * (r[7] - r[3]));
+        } else {
+            p = Math.min(r[2], r[6]);
+            q = Math.max(r[3], r[7]);
+        }
+        u = 0.5 * (p + q);
+        hu = 0.5 * (q - p) + 1e-5;
+        o[0] = cx + u * ux + v * vx;
+        o[1] = level + 0.5 * (low + high);
+        o[2] = cz + u * uz + v * vz;
+        o[3] = Math.abs(ux) * hu + Math.abs(vx) * hv + 1e-5;
+        o[4] = 0.5 * (high - low) + 1e-5;
+        o[5] = Math.abs(uz) * hu + Math.abs(vz) * hv + 1e-5;
+        return true;
+    }
+
+    /**
+     * What {@link #nearest} can answer anywhere in a box around (u, y): least and greatest distance and place, into
+     * {@code out} from {@code q} on. A limb or arc can only be nearest somewhere in the box if from its middle it is at most two half
+     * diagonals further than the nearest one.
+     */
+    private void range(double[] c, double u, double y, double hu, double hy, double[] out, int q, double[] near) {
+        int n = c.length / W;
+        double r = Math.sqrt(hu * hu + hy * hy);
+        nearest(c, u, y, near, false);
+        double most = Math.abs(near[0]) + 2 * r + 1e-6, s0 = Double.POSITIVE_INFINITY, s1 = Double.NEGATIVE_INFINITY, p0 = s0, p1 = s1;
+        for (int h = -1; h <= n; h++) {
+            if (h == -1 || h == n) {
+                double end = h < 0 ? c[A] : c[(n - 1) * W + B], e = Math.max(0, h < 0 ? u - end : end - u), d = Math.sqrt(e * e + y * y);
+                if (d > most) continue;
+                double far = Math.max(0, e + hu), up = Math.sqrt(far * far + sq(Math.abs(y) + hy)), least = Math.max(0, d - r);
+                s0 = Math.min(s0, y - hy < 0 ? -up : least);
+                s1 = Math.max(s1, y + hy >= 0 ? up : -least);
+                p0 = Math.min(p0, h < 0 ? Math.min(u - hu, end) : Math.max(u - hu, end));
+                p1 = Math.max(p1, h < 0 ? Math.min(u + hu, end) : Math.max(u + hu, end));
+                continue;
+            }
+            int o = h * W;
+            if (Math.max(c[o + A] - u, u - c[o + B]) - c[o + OUT] > most) continue;
+            double k = c[o + STRETCH];
+            for (int part = 0; part < 3; part += 2) {   // the limbs
+                double tu = c[o + (part == 0 ? D1U : D2U)], ty = c[o + (part == 0 ? D1Y : D2Y)], from = part == 0 ? 0 : -c[o + L2], to = part == 0 ? c[o + L1] : 0, foot = c[o + (part == 0 ? A : B)], du = u - foot;
+                double l = du * tu + y * ty, d = y * tu - du * ty, a = Math.abs(tu) * hu + Math.abs(ty) * hy, b = Math.abs(ty) * hu + Math.abs(tu) * hy, l0 = Math.max(from, l - a), l1 = Math.min(to, l + a);
+                if (l0 > l1 + 1e-9) continue;
+                double past = Math.max(0, Math.max(from - l, l - to));
+                if (d * d + past * past > most * most) continue;
+                s0 = Math.min(s0, d - b);
+                s1 = Math.max(s1, d + b);
+                p0 = Math.min(p0, foot + k * l0);
+                p1 = Math.max(p1, foot + k * l1);
+            }
+            double wu = u - c[o + CU], wy = y - c[o + CY], w = Math.sqrt(wu * wu + wy * wy), up = c[o + UP], d = up * (w - c[o + R]);
+            if (Math.abs(d) > most) continue;
+            double d1u = c[o + D1U], d1y = c[o + D1Y], turn = Math.atan2(Math.abs(d1u * c[o + D2Y] - d1y * c[o + D2U]), d1u * c[o + D2U] + d1y * c[o + D2Y]), t0 = 0, t1 = turn;
+            if (r < 0.7 * w) {
+                double t = Math.atan2(d1u * wu + d1y * wy, up * (d1u * wy - d1y * wu)), off = Math.asin(r / w) + 1e-9;
+                t0 = Math.max(0, t - off);
+                t1 = Math.min(turn, t + off);
+                if (t0 > t1) continue;
+            }
+            s0 = Math.min(s0, d - r);
+            s1 = Math.max(s1, d + r);
+            p0 = Math.min(p0, c[o + A] + k * (c[o + L1] + c[o + R] * t0));
+            p1 = Math.max(p1, c[o + A] + k * (c[o + L1] + c[o + R] * t1));
+        }
+        out[q] = s0;
+        out[q + 1] = s1;
+        out[q + 2] = p0;
+        out[q + 3] = p1;
+    }
+
+    private static double sq(double a) {
+        return a * a;
     }
 
     @Override

@@ -23,6 +23,8 @@ import java.util.List;
 public interface RockField {
     /** Parts of an answer, to be added up. */
     int KIND = 1, PLANE = 2, JOINTS = 4, FAULT = 8, ALL = 15;
+    /** For {@link #section}, in place of KIND: only the kind and the layer, which is all a block needs. It can be much cheaper. */
+    int BLOCKS = 16;
 
     /** Faults further away than this (m) are not reported by {@link #at} and {@link #section}. */
     double FAULT_REACH = 500.0;
@@ -39,6 +41,7 @@ public interface RockField {
      * <p>It says the same as {@link #at} for each of the points, bit for bit.
      */
     default void section(double x0, double y0, double z0, double step, int parts, RockSection out) {
+        if ((parts & BLOCKS) != 0) parts |= KIND;
         Rock r = new Rock();
         RockKind first = null;
         boolean one = true;
@@ -68,6 +71,14 @@ public interface RockField {
             }
         }
         if ((parts & KIND) != 0) out.single = one ? first : null;
+    }
+
+    /**
+     * Whether every block of a section is one bed or body, so that nobody needs to ask for each of them. If so, its kind and
+     * layer are put into {@code out}. No is no promise: it may only mean that it could not be told quickly.
+     */
+    default boolean whole(double x0, double y0, double z0, double step, Rock out) {
+        return false;
     }
 
     /**

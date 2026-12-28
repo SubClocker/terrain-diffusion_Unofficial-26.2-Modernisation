@@ -27,6 +27,8 @@ final class RockWalk {
     // ---- the smooth maps around (x, z)
     private final RockHistory of;
     private RockMaps maps;
+    private final RockMaps[] held = new RockMaps[8];
+    private int next;
     private double atX = Double.NaN, atZ;
     private int o00, o10, o01, o11;
     private double w00, w10, w01, w11, fx, fz;
@@ -56,14 +58,29 @@ final class RockWalk {
     /** Forgets the maps it holds. */
     void forget() {
         maps = null;
+        java.util.Arrays.fill(held, null);
         atX = Double.NaN;
+    }
+
+    /**
+     * Folds and faults carry points of one section to and fro between blocks of the maps, so the last few are at hand: two
+     * that share a place in the common cache would else be made again and again.
+     */
+    private void turn(long bx, long bz) {
+        for (RockMaps m : held) {
+            if (m != null && m.bx == bx && m.bz == bz) {
+                maps = m;
+                return;
+            }
+        }
+        held[next = next + 1 & 7] = maps = of.maps(bx, bz);
     }
 
     void place() {
         if (x == atX && z == atZ) return;
         double cx = x / RockMaps.CELL, cz = z / RockMaps.CELL;
         long i = (long) Math.floor(cx), k = (long) Math.floor(cz), bx = i >> 3, bz = k >> 3;
-        if (maps == null || maps.bx != bx || maps.bz != bz) maps = of.maps(bx, bz);
+        if (maps == null || maps.bx != bx || maps.bz != bz) turn(bx, bz);
         fx = cx - i;
         fz = cz - k;
         int w = maps.width;

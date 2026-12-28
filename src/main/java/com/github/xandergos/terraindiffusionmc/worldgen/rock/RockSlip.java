@@ -72,10 +72,51 @@ final class RockSlip extends RockEvent implements RockFault {
         return true;
     }
 
+    /** As {@link #reaches}, for a small box: it is grown only by what the fault can really move it. */
+    boolean carries(Box b) {
+        double x = 0.5 * (b.x0 + b.x1), y = 0.5 * (b.y0 + b.y1), z = 0.5 * (b.z0 + b.z1), wide = b.half(tx, 0, tz) / half, at = along(x, z), q0 = Math.max(0, Math.abs(at) - wide), q1 = Math.abs(at) + wide;
+        if (q0 >= 1) return false;
+        double g = across(x, y, z, at), off = b.half(nx, ny, nz) + Math.min(2, 8 * waves * wide) * bend + 1e-6, r0 = Math.max(0, Math.abs(g) - off), r1 = Math.abs(g) + off;
+        if (r0 >= reach) return false;
+        double most = slip * (1 - q0 * q0) * (1 - q0 * q0) * (1 - r0 / reach) * (1 - r0 / reach), least = q1 >= 1 || r1 >= reach ? 0 : slip * (1 - q1 * q1) * (1 - q1 * q1) * (1 - r1 / reach) * (1 - r1 / reach);
+        double d0 = r0 <= 0 ? (upper - 1) * most : g > 0 ? upper * least : (upper - 1) * most, d1 = r0 <= 0 ? upper * most : g > 0 ? upper * most : (upper - 1) * least;
+        b.x0 -= Math.max(d0 * sx, d1 * sx) + 1e-3;
+        b.x1 -= Math.min(d0 * sx, d1 * sx) - 1e-3;
+        b.y0 -= Math.max(d0 * sy, d1 * sy) + 1e-3;
+        b.y1 -= Math.min(d0 * sy, d1 * sy) - 1e-3;
+        b.z0 -= Math.max(d0 * sz, d1 * sz) + 1e-3;
+        b.z1 -= Math.min(d0 * sz, d1 * sz) - 1e-3;
+        return true;
+    }
+
     /** Whether its surface may cross a box. */
     boolean crosses(Box b) {
         return Math.abs(b.middle(tx, 0, tz) - cx * tx - cz * tz) - b.half(tx, 0, tz) < half
                 && Math.abs(b.middle(nx, ny, nz) - cx * nx - cy * ny - cz * nz) - b.half(nx, ny, nz) <= bend;
+    }
+
+    /**
+     * Moves a box (middle and half widths: x, y, z, hx, hy, hz) back so far that every point of it is in it still, wherever it
+     * came from. False if the fault goes through it or has crushed some of it.
+     */
+    boolean undo(double[] b) {
+        double wide = Math.abs(tx) * b[3] + Math.abs(tz) * b[5], q = Math.abs(along(b[0], b[2])), q0 = Math.max(0, q - wide / half), q1 = q + wide / half;
+        if (q0 >= 1) return true;
+        // (its waves along the strike are at most 8 steep)
+        double g = across(b[0], b[1], b[2], along(b[0], b[2])), off = Math.abs(nx) * b[3] + Math.abs(ny) * b[4] + Math.abs(nz) * b[5] + bend * 8 * waves * wide / half + 1e-6, r0 = Math.abs(g) - off,
+                r1 = Math.abs(g) + off;
+        if (r0 >= reach) return true;
+        double most = slip * (1 - q0 * q0) * (1 - q0 * q0);
+        if (r0 <= Math.min(25, most / CORE)) return false;
+        double c0 = 1 - r0 / reach, c1 = Math.max(0, 1 - r1 / reach), e1 = Math.max(0, 1 - q1 * q1), side = g > 0 ? upper : upper - 1;
+        double far = side * most * c0 * c0, near = side * slip * e1 * e1 * c1 * c1, d = 0.5 * (far + near), more = 0.5 * Math.abs(far - near) + 1e-6;
+        b[0] -= d * sx;
+        b[1] -= d * sy;
+        b[2] -= d * sz;
+        b[3] += more * Math.abs(sx);
+        b[4] += more * Math.abs(sy);
+        b[5] += more * Math.abs(sz);
+        return true;
     }
 
     @Override
@@ -93,7 +134,7 @@ final class RockSlip extends RockEvent implements RockFault {
         double core = Math.min(25, here / CORE), zone = 3 + 10 * core;
         if (r < 8 * zone) {
             w.broken = Math.max(w.broken, Math.min(1, here / 20) * Math.exp(-r / zone));
-            if (r < 0.5 * core) w.crushed = true;
+            if (r < 0.5 * core && here > 1) w.crushed = true;   // (what is not told as a fault has no crushed rock either)
         }
         if (w.keep) {
             double[] k = w.kept;

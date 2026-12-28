@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.worldgen.rock;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.PlanetRockCheck;
+
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -9,7 +11,7 @@ import java.util.Random;
  * Whether the {@link RockHistory} keeps what it promises; no game, no model, a made-up country from sea floor to mountains. The
  * limits were written down before the engine was. For each check something wrong is planted that it has to find.
  *
- * <pre>java ... RockHistoryCheck [seed [words]]</pre>
+ * <pre>java ... RockHistoryCheck [seed [words]]            seed planet:n = the planet of seed n, with its plates</pre>
  */
 public final class RockHistoryCheck {
     private static final double FAR = 19_000_000;
@@ -18,11 +20,14 @@ public final class RockHistoryCheck {
     private static String only;
 
     public static void main(String[] a) throws Exception {
-        long seed = a.length > 0 ? Long.parseLong(a[0]) : 4711;
+        boolean planet = a.length > 0 && a[0].startsWith("planet:");
+        long seed = a.length > 0 ? Long.parseLong(a[0].substring(planet ? 7 : 0)) : 4711;
         only = a.length > 1 ? a[1] : "";
-        RockHistory h = world(seed);
+        RockHistory h = planet ? new RockHistory(new PlanetSource(seed, PlanetRockCheck.map(seed))) : world(seed);
+        if (planet) land(h);
         what(h);
         say("a section is its points, bit for bit", () -> sections(h, h, 90) == 0);
+        say("a section said to be one rock is one", () -> whole(h, false) == 0);
         say("four threads in four orders, one emptying the caches", () -> order(h));
         say("faults: there and back", () -> faults(h, 1, 0));
         say("folds: there and back", () -> back(h, false));
@@ -40,6 +45,7 @@ public final class RockHistoryCheck {
 
         System.out.println("planted:");
         say("a section a centimetre off is found", () -> sections(h, new Moved(h, 0.01), 90) > 0);
+        say("a section said to be one rock that has a block of another is found", () -> whole(h, true) > 0);
         say("an answer that depends on the last question is found", () -> !order(new Remembers(h)));
         say("a fault whose way back is a thousandth too short is found", () -> !faults(h, 0.999, 0));
         say("a fault that swells the rock by three parts in a million is found", () -> !faults(h, 1, 3e-6));
@@ -88,7 +94,8 @@ public final class RockHistoryCheck {
         int n = 0;
         int[] kinds = new int[6];
         for (int i = 0; i < 400; i++) {
-            for (RockEvent e : h.events((r.nextDouble() - 0.5) * 3e6, (r.nextDouble() - 0.5) * 3e6)) {
+            double[] p = land == null ? new double[]{(r.nextDouble() - 0.5) * 3e6, 0, (r.nextDouble() - 0.5) * 3e6} : spot(r, 1);
+            for (RockEvent e : h.events(p[0], p[2])) {
                 n++;
                 kinds[e instanceof RockCover ? 0 : e instanceof RockSlip ? 1 : e instanceof RockFolds ? 2 : e instanceof RockPluton ? 3 : e instanceof RockDykes ? 4 : 5]++;
             }
@@ -97,7 +104,24 @@ public final class RockHistoryCheck {
                 kinds[2] / 400.0, kinds[3] / 400.0, kinds[4] / 400.0, kinds[5] / 400.0);
     }
 
+    /** On a planet two of three places lie near one of these: on land, half of them where plates pressed or tore it. */
+    private static double[][] land;
+
+    private static void land(RockHistory h) {
+        Random r = new Random(23);
+        land = new double[2000][];
+        for (int i = 0; i < land.length; ) {
+            double x = (r.nextDouble() - 0.5) * 2 * FAR, z = (r.nextDouble() - 0.5) * 0.8 * FAR;
+            if (h.source.height(x, z) <= 0 || (i & 1) == 0 && h.source.pressed(x, z) + h.source.pressedOnce(x, z) + h.source.stretched(x, z) < 0.5) continue;
+            land[i++] = new double[]{x, z};
+        }
+    }
+
     private static double[] spot(Random r, int i) {
+        if (land != null && i % 3 != 0) {
+            double[] at = land[r.nextInt(land.length)];
+            return new double[]{at[0] + 40_000 * (r.nextDouble() - 0.5), -1500 + 4500 * r.nextDouble(), at[1] + 40_000 * (r.nextDouble() - 0.5)};
+        }
         double wide = i % 3 == 0 ? 2 * FAR : 3e6;
         return new double[]{(r.nextDouble() - 0.5) * wide, -1500 + 4500 * r.nextDouble(), (r.nextDouble() - 0.5) * (i % 3 == 0 ? FAR : 3e6)};
     }
@@ -121,6 +145,41 @@ public final class RockHistoryCheck {
             }
         }
         line("%d of %d points differ (%d changes of layer in them)", wrong, n * RockSection.SIZE, layers);
+        return wrong;
+    }
+
+    /** Blocks that are something else than {@link RockField#whole} says of their section. */
+    private static int whole(RockHistory h, boolean shifted) {
+        Random rnd = new Random(17);
+        RockSection s = new RockSection(), parts = new RockSection();
+        Rock r = new Rock();
+        int wrong = 0, one = 0, yes = 0, n = 6000;
+        long inParts = 0, plain = 0;
+        for (int t = 0; t < n; t++) {
+            double step = t % 3 == 0 ? 1 : t % 3 == 1 ? 3.75 : 15;
+            double[] p = spot(rnd, t);
+            double x0 = Math.floor(p[0] / 240) * 240, y0 = Math.floor(p[1] / 240) * 240, z0 = Math.floor(p[2] / 240) * 240;
+            boolean whole = h.whole(x0, y0, z0, step, r);
+            if (shifted && !whole) continue;
+            long t0 = System.nanoTime();
+            h.section(x0, shifted ? y0 + 2 * step : y0, z0, step, RockField.KIND, s);
+            long t1 = System.nanoTime();
+            if (!shifted) {
+                h.section(x0, y0, z0, step, RockField.BLOCKS, parts);
+                plain += t1 - t0;
+                inParts += System.nanoTime() - t1;
+                for (int q = 0; q < RockSection.SIZE; q++) if (s.kind(q) != parts.kind(q) || s.layer[q] != parts.layer[q]) wrong++;
+                if (s.single != parts.single) wrong++;
+            }
+            boolean same = true;
+            for (int q = 1; q < RockSection.SIZE; q++) same &= s.kind(q) == s.kind(0) && s.layer[q] == s.layer[0];
+            if (same) one++;
+            if (!whole) continue;
+            yes++;
+            for (int q = 0; q < RockSection.SIZE; q++) if (s.kind(q) != r.kind || s.layer[q] != r.layer) wrong++;
+        }
+        line("%d sections: %d are of one rock, %d of these are known to be without looking at every block; %d blocks wrong", n, one, yes, wrong);
+        if (!shifted) line("block by block %.3f ms a section, in cubes of one rock %.3f ms", plain / 1e6 / n, inParts / 1e6 / n);
         return wrong;
     }
 
@@ -226,12 +285,16 @@ public final class RockHistoryCheck {
         return y - lo;
     }
 
-    /** Points folded and unfolded. */
+    /**
+     * Points folded and unfolded. Where the outermost limb meets the flat ground beside the belt there is a corner of up to 0.3 degrees
+     * and no arc: over it a whole wedge of points has that corner for its nearest place, and no single plumb line leads back from there.
+     * These are counted, and have to lie as far from the corner as the answer says, within that wedge.
+     */
     private static boolean back(RockHistory h, boolean planted) {
         Random r = new Random(4);
         double[] o = new double[5], p = new double[5];
         double worst = 0;
-        int n = 0, belts = 0;
+        int n = 0, belts = 0, corner = 0, astray = 0;
         for (RockFolds f : some(h, RockFolds.class, 400).values()) {
             belts++;
             for (int i = 0; i < 300; i++) {
@@ -243,11 +306,16 @@ public final class RockHistoryCheck {
                 f.nearest(cut, fu, fy, p, true);
                 double u1 = fu + o[0] * p[2], y1 = fy + o[0] * p[3] * (planted ? 1 + 1e-4 : 1);
                 n++;
+                if (Math.min(Math.abs(o[1] - cut[0]), Math.abs(o[1] - cut[cut.length - 7])) < 1e-9 && Math.abs(fy) < 1e-6) {
+                    corner++;
+                    if (Math.abs(Math.hypot(u - o[1], y) - Math.abs(o[0])) > 1e-3 || Math.abs(u - o[1]) > Math.abs(y) * Math.tan(Math.toRadians(0.3001))) astray++;
+                    continue;
+                }
                 worst = Math.max(worst, Math.max(Math.hypot(u1 - u, y1 - y), Math.max(Math.abs(p[0]), Math.abs(p[1] - o[1]))));
             }
         }
-        line("%d places in %d belts: back within %.2e m (limit 1e-3)", n, belts, worst);
-        return n > 1000 && worst < 1e-3;
+        line("%d places in %d belts: back within %.2e m (limit 1e-3); %d over the corners at the belts' borders (limit 1 in 1000), %d of them outside the wedge", n, belts, worst, corner, astray);
+        return n > 1000 && worst < 1e-3 && corner <= n / 1000 && astray == 0;
     }
 
     /** The distance from the leading bed against that to 7,000 points of it, from 6 km below it to 6 km above. Limit: 1 m. */

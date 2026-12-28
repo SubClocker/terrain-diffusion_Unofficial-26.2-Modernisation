@@ -9,7 +9,7 @@ final class RockMaps {
     static final int CELL = 1024, N = 8, BLOCK = CELL * N;
     /** Per pile: height (m) of the surface below it, what that surface rises above or sinks below it, land height then, mud. */
     static final int BASE = 0, RELIEF = 1, GROUND = 2, MUD = 3, PILE = 4;
-    static final int MOLTEN = PILE * RockCalendar.PILES, COOKED = MOLTEN + 1, BEND = MOLTEN + 2, HEIGHT = MOLTEN + 3, TOPS = MOLTEN + 4;
+    static final int MOLTEN = PILE * RockCalendar.PILES, COOKED = MOLTEN + 1, BEND = MOLTEN + 2, HEIGHT = MOLTEN + 3, LAVA = MOLTEN + 4, ARC = MOLTEN + 5, SEA = MOLTEN + 6, TOPS = MOLTEN + 7;
 
     final long bx, bz;
     /** Values of corner (i, k), one after the other; {@code width} of them. */
@@ -30,9 +30,15 @@ final class RockMaps {
         double p = h.period, up = Math.max(0, height - 250);
         double n = 0.8 * RockDice.noise(s ^ 0x61, x, z, 122_880, p) + 0.35 * RockDice.noise(s ^ 0x62, x, z, 30_720, p);
         // (fitted so that the shares of rock at the surface come out as on Earth's land)
-        if (pile == 2) return 60 + 420 * n - 0.6 * up - 500 * pressed;
-        if (pile == 1) return 680 + 1000 * n - 0.75 * up;
-        return 400 + 1150 * n - 0.25 * up;
+        double left = pile == 2 ? 60 + 420 * n - 0.6 * up - 500 * pressed : pile == 1 ? 680 + 1000 * n - 0.75 * up : 400 + 1150 * n - 0.25 * up;
+        RockSource f = h.source;
+        double quiet = f.quiet(x, z), lava = f.lava(x, z), sea = f.sea(x, z);
+        if (quiet > 0) left -= quiet * (pile == 2 ? 150 : pile == 1 ? 850 : 1500);
+        // (young lava lies thick and hides what is below; it is what made the ground high, so its height has not worn it away)
+        if (lava > 0 && pile == 2) left += lava * (900 + 0.45 * up);
+        // on the sea floor there is only what has rained down since it was made
+        if (sea > 0) left += sea * ((pile == 2 ? 30 + 3.5 * f.seaAge(x, z) : 0) - left);
+        return left;
     }
 
     private void corner(RockHistory h, double x, double z, int o) {
@@ -55,6 +61,9 @@ final class RockMaps {
         at[o + COOKED] = once * 1.15 + 0.35 * pressed + 0.12 * RockDice.noise(s ^ 0x81, x, z, 30_720, p);
         at[o + BEND] = 9_000 * RockDice.noise(s ^ 0x82, x, z, 61_440, p) + 500 * RockDice.noise(s ^ 0x83, x, z, 7_680, p);
         at[o + HEIGHT] = height;
+        at[o + LAVA] = f.lava(x, z);
+        at[o + ARC] = f.arc(x, z);
+        at[o + SEA] = f.sea(x, z);
         // the room of a pile: up to the surface above it and what was worn off there
         fill(c, 0, o, Math.max(80, b1 - b0 + 900 + 900 * once));
         fill(c, 1, o, Math.max(80, b2 - b1 + 800 + 1300 * pressed));

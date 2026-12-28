@@ -95,6 +95,7 @@ public final class RockToday implements RockField {
 
     @Override
     public void section(double x0, double y0, double z0, double step, int parts, RockSection out) {
+        if ((parts & BLOCKS) != 0) parts |= KIND;
         int n = RockSection.N;
         double res = Rocks.metresPerBlock();
         boolean kinds = (parts & KIND) != 0, planes = (parts & PLANE) != 0;

@@ -5,7 +5,9 @@ package com.github.xandergos.terraindiffusionmc.worldgen.rock;
  * first stage of a pile it is a surface to which the land was worn down, with its hills.
  */
 final class RockCover extends RockEvent {
-    private final int pile, stage;
+    /** Room for rounding (m). */
+    static final double EVEN = 1e-6;
+    final int pile, stage;
     private final boolean worn;
 
     RockCover(RockCalendar c, int pile, int stage) {
@@ -23,6 +25,19 @@ final class RockCover extends RockEvent {
     @Override
     boolean reaches(Box b) {
         return true;
+    }
+
+    /** Whether all of a box lies above it (1) or below it (-1), 0 if neither is certain. {@code w} has the corners. */
+    int side(Corners c, double low, double high) {
+        double up = -c.most(pile * RockMaps.PILE + RockMaps.BASE, pile * RockMaps.PILE + RockMaps.RELIEF), down = -c.least(pile * RockMaps.PILE + RockMaps.BASE, pile * RockMaps.PILE + RockMaps.RELIEF);
+        boolean over = low + up > EVEN, under = high + down < -EVEN;
+        if (!worn) {
+            up = -c.most(pile * RockMaps.PILE + RockMaps.BASE, RockMaps.TOPS + stage - 1);
+            down = -c.least(pile * RockMaps.PILE + RockMaps.BASE, RockMaps.TOPS + stage - 1);
+            over &= low + up > EVEN;
+            under |= high + down < -EVEN;
+        }
+        return over ? 1 : under ? -1 : 0;
     }
 
     @Override

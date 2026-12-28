@@ -48,6 +48,42 @@ final class RockPluton extends RockEvent {
         return (k - 1) * k / Math.sqrt(u1 * u1 / (a * a) + v1 * v1 / (b * b) + h * h / (dome * dome));
     }
 
+    /**
+     * What it does to a box (middle and half widths: x, y, z, hx, hy, hz): 0 or 1 all of it is that part of it, 2 it is outside,
+     * -1 not certain. Outside, {@code heat} (least and most) is raised by how much it bakes the box.
+     */
+    int side(double[] o, double[] heat) {
+        double dx = o[0] - cx, dz = o[2] - cz, hu = (Math.abs(ax) * o[3] + Math.abs(az) * o[5]) / a, hv = (Math.abs(az) * o[3] + Math.abs(ax) * o[5]) / b;
+        double u = (dx * ax + dz * az) / a, v = (dz * ax - dx * az) / b, y0 = Math.max(0, (o[1] - o[4] - roof) / dome), y1 = Math.max(0, (o[1] + o[4] - roof) / dome);
+        // (the waves bend by at most 32)
+        double tu = 0.9 * v + at1, tv = 1.1 * u + at2, mu = Math.abs(u + lobe * RockDice.wave(tu)), mv = Math.abs(v + lobe * RockDice.wave(tv));
+        double eu = hu + lobe * (0.9 * Math.abs(RockDice.waveSlope(tu)) * hv + 16 * 0.81 * hv * hv), ev = hv + lobe * (1.1 * Math.abs(RockDice.waveSlope(tv)) * hu + 16 * 1.21 * hu * hu);
+        double u0 = Math.max(0, mu - eu), u1 = mu + eu, v0 = Math.max(0, mv - ev), v1 = mv + ev;
+        double low = Math.sqrt(u0 * u0 + v0 * v0 + y0 * y0), high = Math.sqrt(u1 * u1 + v1 * v1 + y1 * y1);
+        // As in outside(): (k - 1) times a ratio. In the squares of u, v and h that ratio's square is one straight line over another, so
+        // it is least and greatest at corners of the box.
+        double least = Double.POSITIVE_INFINITY, most = 0;
+        for (int c = 0; c < 8; c++) {
+            double p = (c & 1) == 0 ? u0 * u0 : u1 * u1, q = (c & 2) == 0 ? v0 * v0 : v1 * v1, t = (c & 4) == 0 ? y0 * y0 : y1 * y1, all = p + q + t;
+            if (all < 1e-18) continue;
+            double ratio = all / (p / (a * a) + q / (b * b) + t / (dome * dome));
+            least = Math.min(least, ratio);
+            most = Math.max(most, ratio);
+        }
+        least = Math.sqrt(least);
+        most = Math.sqrt(most);
+        if (low <= 1 + 1e-9) {
+            if (high >= 1 - 1e-9) return -1;
+            return (high - 1) * least < -0.12 * b - 1e-6 ? 0 : (low - 1) * most > -0.12 * b + 1e-6 ? 1 : -1;
+        }
+        double near = (low - 1) * least, far = (high - 1) * most;
+        // (far out along one axis it does nothing at all)
+        boolean beyond = Math.abs(u) + hu > 1.12 + baking / a || Math.abs(v) + hv > 1.12 + baking / b || y1 > 1.12 + baking / dome;
+        heat[0] = Math.max(heat[0], beyond ? 0 : 1 - far / baking);
+        heat[1] = Math.max(heat[1], 1 - near / baking + 1e-9);
+        return 2;
+    }
+
     @Override
     boolean undo(RockWalk w) {
         double d = outside(w.x, w.y, w.z);

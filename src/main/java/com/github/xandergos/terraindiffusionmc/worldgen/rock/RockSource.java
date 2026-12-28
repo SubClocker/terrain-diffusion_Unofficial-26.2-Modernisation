@@ -29,6 +29,54 @@ public interface RockSource {
     /** Direction (radians, from east towards south) in which mountain belts and faults run. */
     double strike(double x, double z);
 
+    // ---- what only plates can tell; without them nothing of it is known
+
+    /** Direction of the old belts. */
+    default double strikeOnce(double x, double z) {
+        return strike(x, z);
+    }
+
+    /** Whether the core of a belt, or the floor of a rift, always lies to the right of its {@link #strike}. */
+    default boolean sided() {
+        return false;
+    }
+
+    /** Since when the ground has been pressed together, when it was pressed once, when it was torn (million years ago); NaN if unknown. */
+    default double pressedSince(double x, double z) {
+        return Double.NaN;
+    }
+
+    default double pressedAgo(double x, double z) {
+        return Double.NaN;
+    }
+
+    default double stretchedAgo(double x, double z) {
+        return Double.NaN;
+    }
+
+    /** How much of an old, quiet core of a continent this is (0..1): the oldest rock lies bare there. */
+    default double quiet(double x, double z) {
+        return 0;
+    }
+
+    /** How much of what was laid down lately is lava (0..1), and how much of that came up above a sinking plate. */
+    default double lava(double x, double z) {
+        return 0;
+    }
+
+    default double arc(double x, double z) {
+        return 0;
+    }
+
+    /** How far this is sea floor of basalt and not a continent (0..1), and how old that floor is (million years). */
+    default double sea(double x, double z) {
+        return 0;
+    }
+
+    default double seaAge(double x, double z) {
+        return 0;
+    }
+
     /** Mean height of a country. */
     @FunctionalInterface
     interface Height {

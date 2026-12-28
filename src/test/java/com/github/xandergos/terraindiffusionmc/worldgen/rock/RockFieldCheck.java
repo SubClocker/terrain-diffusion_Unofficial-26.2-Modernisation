@@ -59,7 +59,7 @@ public final class RockFieldCheck {
      * Makes a folder the game's own. No model is loaded: the settings only want to know the size of a pixel, but look first
      * whether every file is there. So a new folder gets empty files in place of the models, and is told not to look into them.
      */
-    static void gameDir(java.nio.file.Path dir) throws Exception {
+    public static void gameDir(java.nio.file.Path dir) throws Exception {
         java.nio.file.Path models = dir.resolve("terrain-diffusion-models"), config = dir.resolve("config");
         if (!java.nio.file.Files.exists(models)) {
             java.nio.file.Files.createDirectories(models);

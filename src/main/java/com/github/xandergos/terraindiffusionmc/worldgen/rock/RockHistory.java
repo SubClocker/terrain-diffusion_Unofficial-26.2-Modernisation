@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 public final class RockHistory implements RockField {
     /** Country for which the events are listed together (m), and the heights they are listed for. */
     private static final int COUNTRY = 8192;
-    private static final double DEEP = -13_000, HIGH = 11_000, MOST = 24_000;
+    private static final double DEEP = -13_000, HIGH = 16_000, MOST = 24_000;
     /** Lattices (m). All go into a planet's round. */
     private static final int FAULTS = 20_480, BELTS = 122_880, PLUTONS = 40_960, SWARMS = 81_920, SILLS = 81_920, JOINTED = 20_480;
     /** Mean width of the bands in the oldest rock (m). */
@@ -29,6 +29,8 @@ public final class RockHistory implements RockField {
     final RockCalendar calendar;
     final long seed;
     final double period;
+    /** Whether the source knows of plates, and so of sea floor and of where lava lies. */
+    private final boolean seas;
     /** Way across the bands of the oldest rock, their width, and wavelengths of their folds, fitted into the period. */
     private final double bandX, bandZ, band, foldA, foldB;
     private final long bands;
@@ -49,6 +51,8 @@ public final class RockHistory implements RockField {
         RockEvent[] near = new RockEvent[64];
         final Rock rock = new Rock();
         final Joints joints = new Joints();
+        final Corners corners = new Corners();
+        final double[] moving = new double[6], heat = new double[2], cuts = new double[8];
 
         Desk(RockHistory h) {
             walk = new RockWalk(h);
@@ -59,6 +63,7 @@ public final class RockHistory implements RockField {
         this.source = source;
         seed = RockDice.mix(source.seed() ^ 0x70C4L);
         period = source.period();
+        seas = source.sided();
         calendar = new RockCalendar(seed);
         double turn = Math.PI * (0.1 + 0.8 * RockDice.of(seed, 0xBA, 0, 0).next());
         if (Math.abs(turn - Math.PI / 2) < 0.15) turn += 0.3;
@@ -120,9 +125,14 @@ public final class RockHistory implements RockField {
         wide.set(b.x0, b.y0, b.z0, b.x1, b.y1, b.z1);
         List<RockEvent> kept = new ArrayList<>();
         for (RockEvent e : all) if (e.reaches(wide)) kept.add(e);
-        // the ground of its time ends what an event did
+        // The first ground laid down after an event ends what it did. (It is asked for by the event itself: a country beside this
+        // one, with others besides, must not know more grounds that matter.)
         boolean[] ends = new boolean[calendar.stages];
-        for (RockEvent e : kept) for (int s = 0; s < calendar.stages; s++) if (calendar.from[s] == e.age) ends[s] = true;
+        for (RockEvent e : kept) {
+            int s = 0;
+            while (s < calendar.stages && calendar.from[s] > e.age) s++;
+            if (s < calendar.stages) ends[s] = true;
+        }
         for (int e = 0; e < RockCalendar.PILES; e++) {
             int first = calendar.first[e];
             for (int s = first; s < calendar.first[e + 1]; s++) if (s == first || ends[s]) kept.add(new RockCover(calendar, e, s));
@@ -167,7 +177,10 @@ public final class RockHistory implements RockField {
                     : calendar.first[1] + 1 + (int) (f.next() * (calendar.first[2] - calendar.first[1] - 1));
             double age = when < 0.2 ? 0 : calendar.from[stage];
             boolean thrust = source.pressed(mx, mz) > 0.35 && f.next() < 0.7;
-            double strike = source.strike(x, z) + Math.toRadians(14) * f.bell() + (f.next() < 0.5 ? Math.PI : 0);
+            // (known plates: thrusts fall back to the core of their belt, but for one in ten, and most faults of a rift to its floor)
+            double strike = source.strike(x, z) + Math.toRadians(14) * f.bell() + (f.next() < (source.sided() ? thrust ? 0.1 : 0.35 : 0.5) ? Math.PI : 0);
+            double ago = thrust ? source.pressedSince(x, z) : source.stretchedAgo(x, z);
+            if (thrust ? ago >= 0 : ago >= 0 && pulled > 0.1) age = ago < 6 || when < 0.2 && ago < 60 ? 0 : calendar.near(ago * f.between(thrust ? 0.15 : 0.7, 1));
             double dip = Math.toRadians(thrust ? Math.min(45, Math.max(20, 29 + 5.5 * f.bell())) : Math.min(80, Math.max(42, 61 + 7 * f.bell())));
             double reach = Math.min(thrust ? 5000 : 9000, Math.max(900, Math.max(0.3 * length, 5 * part * length)));
             to.add(new RockSlip(age, id(0xFA, rx, cz, i), thrust ? RockFault.Kind.THRUST : RockFault.Kind.NORMAL, x, source.height(x, z), z, strike, dip, 0.5 * length, reach,
@@ -190,14 +203,16 @@ public final class RockHistory implements RockField {
         if (old) age = calendar.worn[1] + d.between(0.1, 0.9) * (calendar.ended[0] - calendar.worn[1]);
         else if (d.next() < 0.6) age = calendar.worn[2] + d.between(0.1, 0.9) * (calendar.ended[1] - calendar.worn[2]);
         else age = calendar.from[calendar.first[2] + 1 + (int) (d.next() * 3)];
-        double along = source.strike(x, z) + 0.15 * d.bell(), half = d.between(34_000, 88_000);
+        double ago = old ? source.pressedAgo(x, z) : source.pressedSince(x, z);
+        if (ago >= 0) age = calendar.near(old ? ago : ago * d.between(0.3, 1));
+        double along = (old ? source.strikeOnce(x, z) : source.strike(x, z)) + 0.15 * d.bell(), half = d.between(34_000, 88_000);
         RockFolds f = belts.getAcquire(slot);
         if (f == null || f.id != id || f.cx != x) {
             int n = 9 + 2 * (int) (shape.next() * 6);
             double[] a = new double[n], steep = new double[n];
             double sum = 0, wide = shape.between(2300, 4200);
             for (int k = 1; k < n; k++) a[k] = sum += wide * Math.exp(0.22 * shape.bell());
-            double hard = (0.7 + 0.3 * force) * shape.between(0.92, 1.2);
+            double hard = (seas ? 0.92 + 0.08 * force : 0.7 + 0.3 * force) * shape.between(0.92, 1.2);
             for (int k = 0; k < n; k++) {
                 a[k] -= 0.5 * sum;
                 // (steepest a third of the way in from the inner side; the outer folds are gentle)
@@ -206,7 +221,7 @@ public final class RockHistory implements RockField {
             }
             for (int k = 1; k < n; k += 2) steep[k] = Math.min(steep[k], Math.toRadians(115) - Math.max(steep[k - 1], k + 1 < n ? steep[k + 1] : 0));
             double under = RockMaps.left(this, 1, x, z, middle, source.pressed(x, z)) + (old ? RockMaps.left(this, 0, x, z, middle, source.pressed(x, z)) : 0);
-            f = new RockFolds(age, id, x, z, along, shape.next() < 0.5, half, middle - under + shape.between(700, 1300), a, steep, shape.between(0.4, 0.75), shape);
+            f = new RockFolds(age, id, x, z, along, shape.next() < 0.5 && !source.sided(), half, middle - under + shape.between(700, 1300), a, steep, shape.between(0.4, 0.75), shape);
             belts.setRelease(slot, f);
         }
         to.add(f);
@@ -237,6 +252,8 @@ public final class RockHistory implements RockField {
             if (first) age = p.between(calendar.worn[0] + 20, 1900);
             else if (when < 0.35) age = p.between(15, calendar.worn[2] + 40);
             else age = p.between(calendar.worn[1], calendar.worn[1] + 130);
+            // (the floor of the sea is younger than most, and has none of the continents' old granite)
+            if (seas && source.sea(x, z) > 0.5 && (first || age > source.seaAge(x, z))) continue;
             double c = p.next(), size = a * b / 1e7;
             RockKind middle = size < 0.35 ? c < 0.5 ? RockKind.DIORITE : c < 0.7 ? RockKind.GABBRO : RockKind.GRANITE : c < 0.6 ? RockKind.GRANITE : c < 0.93 ? RockKind.GRANODIORITE : RockKind.GABBRO;
             RockKind rim = middle == RockKind.GRANITE ? RockKind.GRANODIORITE : middle == RockKind.GRANODIORITE ? RockKind.DIORITE : middle;
@@ -301,6 +318,11 @@ public final class RockHistory implements RockField {
         }
     }
 
+    private static double under(RockWalk w) {
+        w.place();
+        return w.map(RockMaps.SEA);
+    }
+
     /** What the rock is where the way back ended. */
     private void home(RockWalk w, int parts, double[] n, Rock out) {
         RockKind kind;
@@ -343,7 +365,7 @@ public final class RockHistory implements RockField {
                 int bed = c.firstBed[lo], last = c.firstBed[lo + 1] - 1;
                 while (bed < last && part > c.top[bed]) bed++;
                 double foot = bed == c.firstBed[lo] ? 0 : c.top[bed - 1];
-                kind = c.kind(lo, bed, w.map(o + RockMaps.GROUND), mud, molten);
+                kind = c.kind(lo, bed, w.map(o + RockMaps.GROUND), mud, molten, seas ? w.map(RockMaps.LAVA) : 0, seas ? w.map(RockMaps.ARC) : 0);
                 layer = bed;
                 hard = c.harder[bed];
                 age = c.from[lo] + part * (c.to[lo] - c.from[lo]);
@@ -369,6 +391,15 @@ public final class RockHistory implements RockField {
             kind = RockKind.DOLERITE;
             layer = 0x20000000 | (int) (w.in.id + w.inPart * 7919L) & 0x1FFFFFFF;
             age = w.in.age;
+        } else if (seas && under(w) > 0.5) {
+            // the floor of the sea as it came up at a ridge: lava, the dykes that fed it, and what stayed below
+            double deep = w.map(RockMaps.BASE) - w.y;
+            int part = deep < 600 ? 0 : deep < 1900 ? 1 : 2;
+            kind = part == 0 ? RockKind.BASALT : part == 1 ? RockKind.DOLERITE : RockKind.GABBRO;
+            layer = 0x40000000 | part;
+            age = source.seaAge(w.x, w.z);
+            above = part == 0 ? 600 - deep : part == 1 ? 1900 - deep : 6000 - deep;
+            thick = part == 0 ? 600 : part == 1 ? 1300 : 4100;
         } else {
             w.place();
             double f = w.x * bandX + w.z * bandZ, g = w.z * bandX - w.x * bandZ, ta = (g + 0.4 * w.y) / foldA, tb = (g - 0.3 * w.y) / foldB + 0.3;
@@ -382,8 +413,8 @@ public final class RockHistory implements RockField {
                 start = 0.5 * RockDice.unit(bandHash(k));
             }
             long r = RockDice.mix(bandHash(k) + 5);
-            double p = RockDice.unit(r), next = 1 + 0.5 * RockDice.unit(bandHash(k + 1));
-            kind = p < 0.62 ? RockKind.GNEISS : p < 0.82 ? RockKind.SCHIST : p < 0.89 ? RockKind.QUARTZITE : p < 0.92 ? RockKind.MARBLE : RockKind.GRANODIORITE;
+            double next = 1 + 0.5 * RockDice.unit(bandHash(k + 1));
+            kind = bandKind(r);
             layer = 0x40000000 | (int) (r >>> 34);
             hard = 0.15 * (2 * RockDice.unit(RockDice.mix(r)) - 1);
             age = 1200 + 900 * RockDice.unit(RockDice.mix(seed + 77));
@@ -466,11 +497,168 @@ public final class RockHistory implements RockField {
 
     // ---- many points
 
+    private static final int SMALL = 4;
+
+    @Override
+    public boolean whole(double x0, double y0, double z0, double step, Rock out) {
+        int last = RockSection.N - 1;
+        double xa = x0 + 0.5 * step, za = z0 + 0.5 * step, ya = y0 + 0.5 * step, xb = x0 + (last + 0.5) * step, zb = z0 + (last + 0.5) * step, yb = y0 + (last + 0.5) * step;
+        if (Math.floor(xa / COUNTRY) != Math.floor(xb / COUNTRY) || Math.floor(za / COUNTRY) != Math.floor(zb / COUNTRY) || ya < DEEP || yb > HIGH) return false;
+        Desk d = desks.get();
+        int n = near(events(xa, za), d.box.set(xa - 1e-3, ya - 1e-3, za - 1e-3, xb + 1e-3, yb + 1e-3, zb + 1e-3), d);
+        return whole(xa, ya, za, xb, yb, zb, n, d, out);
+    }
+
+    /** The same for a box, given its corners and the events that may touch it (the first n of the desk's). */
+    private boolean whole(double xa, double ya, double za, double xb, double yb, double zb, int n, Desk d, Rock out) {
+        RockWalk w = d.walk;
+        Corners c = d.corners;
+        double[] b = d.moving;
+        b[0] = 0.5 * (xa + xb);
+        b[1] = 0.5 * (ya + yb);
+        b[2] = 0.5 * (za + zb);
+        b[3] = 0.5 * (xb - xa);
+        b[4] = 0.5 * (yb - ya);
+        b[5] = 0.5 * (zb - za);
+        double[] heat = d.heat;
+        heat[0] = heat[1] = 0;
+        boolean known = false;
+        int hi = calendar.stages - 1;
+        for (int i = 0; i < n; i++) {
+            if (d.near[i] instanceof RockSlip f) {
+                if (!f.undo(b)) return false;
+                known = false;
+                continue;
+            }
+            if (d.near[i] instanceof RockPluton p) {
+                int side = p.side(b, heat);
+                if (side < 0) return false;
+                if (side == 2) continue;
+                out.kind = p.kind(side);
+                out.layer = 0x20000000 | (int) (p.id + side) & 0x1FFFFFFF;
+                return true;
+            }
+            if (d.near[i] instanceof RockFolds f) {
+                if (f.misses(b)) continue;
+                if (!f.undo(b, d.cuts, w.near)) return false;
+                known = false;
+                continue;
+            }
+            if (d.near[i] instanceof RockDykes y) {
+                if (!y.misses(b)) return false;
+                continue;
+            }
+            if (!known && !c.set(w, b[0] - b[3], b[2] - b[5], b[0] + b[3], b[2] + b[5], RockMaps.TOPS + calendar.stages)) return false;
+            known = true;
+            if (d.near[i] instanceof RockSill s) {
+                if (!s.misses(b, c)) return false;
+                continue;
+            }
+            RockCover e = (RockCover) d.near[i];
+            int side = e.side(c, b[1] - b[4], b[1] + b[4]);
+            if (side == 0) return false;
+            if (side > 0) return bed(c, e.pile, hi, b[1] - b[4], b[1] + b[4], out) && heated(heat, out);
+            hi = e.stage - 1;
+        }
+        if (!known && !c.set(w, b[0] - b[3], b[2] - b[5], b[0] + b[3], b[2] + b[5], RockMaps.TOPS + calendar.stages)) return false;
+        return oldest(c, w, b[0], b[1], b[2], b[3], b[4], b[5], out) && heated(heat, out);
+    }
+
+    /** Whether the least and the most heat a box had make the same of its rock; if so, it is that. */
+    private static boolean heated(double[] heat, Rock out) {
+        if (heat[1] <= 0) return true;
+        RockKind k = heat[0] > 0 ? baked(out.kind, heat[0]) : out.kind;
+        if (baked(out.kind, heat[1]) != k) return false;
+        out.kind = k;
+        return true;
+    }
+
+    /** Whether a box between {@code ya} and {@code yb} lies in one bed of a pile, of one kind. */
+    private boolean bed(Corners at, int pile, int hi, double ya, double yb, Rock out) {
+        RockCalendar c = calendar;
+        int o = pile * RockMaps.PILE, lo = c.first[pile], base = o + RockMaps.BASE;
+        double even = RockCover.EVEN;
+        if (yb - at.least(base, RockMaps.TOPS + hi) > -even) return false;
+        while (lo < hi && yb - at.least(base, RockMaps.TOPS + lo) > -even) lo++;
+        boolean lowest = lo == c.first[pile];
+        if (!lowest && ya - at.most(base, RockMaps.TOPS + lo - 1) < even) return false;
+        int bed = c.firstBed[lo], last = c.firstBed[lo + 1] - 1;
+        while (bed < last && !under(at, base, lo, lowest, c.top[bed], yb)) bed++;
+        if (bed > c.firstBed[lo] && !over(at, base, lo, lowest, c.top[bed - 1], ya)) return false;
+        if (c.mixed(bed, at, o + RockMaps.GROUND, o + RockMaps.MUD, RockMaps.MOLTEN, RockMaps.LAVA, RockMaps.ARC)) return false;
+        RockKind kind = c.kind(lo, bed, at.at(0, o + RockMaps.GROUND), at.at(0, o + RockMaps.MUD), at.at(0, RockMaps.MOLTEN), at.at(0, RockMaps.LAVA), at.at(0, RockMaps.ARC));
+        if (pile == 0) {
+            if (at.crosses(RockMaps.COOKED, 1, 0, 0.35, 0.55, 0.6, 0.8)) return false;
+            kind = cooked(kind, at.at(0, RockMaps.COOKED));
+        }
+        out.kind = kind;
+        out.layer = bed;
+        return true;
+    }
+
+    /** Height above a pile's base at which a part of a stage ends, at a corner. */
+    private static double face(Corners at, int corner, int stage, boolean lowest, double part) {
+        double from = lowest ? 0 : at.at(corner, RockMaps.TOPS + stage - 1);
+        return from + part * (at.at(corner, RockMaps.TOPS + stage) - from);
+    }
+
+    private static boolean under(Corners at, int base, int stage, boolean lowest, double part, double y) {
+        for (int c = 0; c < 4; c++) if (y - at.at(c, base) - face(at, c, stage, lowest, part) > -RockCover.EVEN) return false;
+        return true;
+    }
+
+    private static boolean over(Corners at, int base, int stage, boolean lowest, double part, double y) {
+        for (int c = 0; c < 4; c++) if (y - at.at(c, base) - face(at, c, stage, lowest, part) < RockCover.EVEN) return false;
+        return true;
+    }
+
+    /** Whether a box around (x, y, z) lies in one band of the oldest rock, or one part of the sea's floor. */
+    private boolean oldest(Corners at, RockWalk w, double x, double y, double z, double hx, double hy, double hz, Rock out) {
+        if (seas && at.most(RockMaps.SEA) > 0.5) {
+            if (at.least(RockMaps.SEA) <= 0.5 + 1e-9 || at.crosses(RockMaps.BASE, 1, -y - hy, 600, 1900) || at.crosses(RockMaps.BASE, 1, -y + hy, 600, 1900)) return false;
+            double low = at.least(RockMaps.BASE) - y - hy, high = at.most(RockMaps.BASE) - y + hy;
+            int part = low < 600 ? 0 : low < 1900 ? 1 : 2;
+            if (part != (high < 600 ? 0 : high < 1900 ? 1 : 2)) return false;
+            out.kind = part == 0 ? RockKind.BASALT : part == 1 ? RockKind.DOLERITE : RockKind.GABBRO;
+            out.layer = 0x40000000 | part;
+            return true;
+        }
+        w.x = x;
+        w.y = y;
+        w.z = z;
+        w.place();
+        double g = z * bandX - x * bandZ, ta = (g + 0.4 * y) / foldA, tb = (g - 0.3 * y) / foldB + 0.3;
+        double f = x * bandX + z * bandZ + w.map(RockMaps.BEND) + 0.45 * y + 300 * RockDice.wave(ta) + 45 * RockDice.wave(tb);
+        double sa = 300 / foldA * RockDice.waveSlope(ta), sb = 45 / foldB * RockDice.waveSlope(tb), sg = sa + sb;
+        // it grows across the box as at its middle, but for the bend of the waves (at most 32) and of the map
+        double da = (Math.abs(bandX) * hz + Math.abs(bandZ) * hx + 0.4 * hy) / foldA, db = (Math.abs(bandX) * hz + Math.abs(bandZ) * hx + 0.3 * hy) / foldB;
+        double turn = Math.abs(at.at(0, RockMaps.BEND) - at.at(1, RockMaps.BEND) - at.at(2, RockMaps.BEND) + at.at(3, RockMaps.BEND));
+        double off = Math.abs(bandX - sg * bandZ + w.mapX(RockMaps.BEND)) * hx + Math.abs(0.45 + 0.4 * sa - 0.3 * sb) * hy + Math.abs(bandZ + sg * bandX + w.mapZ(RockMaps.BEND)) * hz
+                + 16 * (300 * da * da + 45 * db * db) + turn + 1e-3;
+        long k = bandAt(f - off);
+        if (bandAt(f + off) != k) return false;
+        long r = RockDice.mix(bandHash(k) + 5);
+        out.kind = bandKind(r);
+        out.layer = 0x40000000 | (int) (r >>> 34);
+        return true;
+    }
+
+    /** Number of the band in which a place across them lies: band k begins somewhere near k times the mean width. */
+    private long bandAt(double f) {
+        long k = (long) Math.floor(f / band);
+        return f / band - k < 0.5 * RockDice.unit(bandHash(k)) ? k - 1 : k;
+    }
+
+    private static RockKind bandKind(long r) {
+        double p = RockDice.unit(r);
+        return p < 0.62 ? RockKind.GNEISS : p < 0.82 ? RockKind.SCHIST : p < 0.89 ? RockKind.QUARTZITE : p < 0.92 ? RockKind.MARBLE : RockKind.GRANODIORITE;
+    }
+
     /** Those events of the country that may touch a box; the others would do nothing to any of its points. */
     private int near(RockEvent[] events, RockEvent.Box b, Desk d) {
         if (d.near.length < events.length) d.near = new RockEvent[events.length + 32];
         int n = 0;
-        for (RockEvent e : events) if (e.reaches(b)) d.near[n++] = e;
+        for (RockEvent e : events) if (e instanceof RockFolds f ? f.carries(b, d.cuts, d.walk.near) : e instanceof RockSlip s ? s.carries(b) : e.reaches(b)) d.near[n++] = e;
         return n;
     }
 
@@ -487,6 +675,14 @@ public final class RockHistory implements RockField {
         int n = near(events(xa, za), d.box.set(xa - 1e-3, ya - 1e-3, za - 1e-3, xb + 1e-3, yb + 1e-3, zb + 1e-3), d);
         RockEvent[] near = d.near;
         Rock r = d.rock;
+        if ((parts & BLOCKS) != 0) {
+            part(x0, y0, z0, step, 0, 0, 0, RockSection.N, n, d, out);
+            RockKind first = RockKind.values()[out.kind[0]];
+            boolean one = true;
+            for (int q = 1; q < RockSection.SIZE && one; q++) one = out.kind[q] == out.kind[0];
+            out.single = one ? first : null;
+            return;
+        }
         RockKind first = null;
         boolean one = true, kinds = (parts & KIND) != 0, planes = (parts & PLANE) != 0, faults = (parts & FAULT) != 0;
         int ask = parts & ~JOINTS;
@@ -519,6 +715,36 @@ public final class RockHistory implements RockField {
         }
         r.fault = null;
         if (kinds) out.single = one ? first : null;
+    }
+
+    /**
+     * The kinds of rock of a cube of blocks in a section. Where not all of it is one bed or body its eight parts are looked at, down to cubes of {@value #SMALL}.
+     */
+    private void part(double x0, double y0, double z0, double step, int i0, int j0, int k0, int size, int n, Desk d, RockSection out) {
+        double xa = x0 + (i0 + 0.5) * step, ya = y0 + (j0 + 0.5) * step, za = z0 + (k0 + 0.5) * step, more = (size - 1) * step;
+        Rock r = d.rock;
+        if (whole(xa, ya, za, xa + more, ya + more, za + more, n, d, r)) {
+            for (int k = k0; k < k0 + size; k++) for (int i = i0; i < i0 + size; i++) for (int j = j0; j < j0 + size; j++) put(r, out, RockSection.index(i, j, k));
+            return;
+        }
+        if (size > SMALL) {
+            int half = size / 2;
+            for (int q = 0; q < 8; q++) part(x0, y0, z0, step, i0 + (q & 1) * half, j0 + (q >> 1 & 1) * half, k0 + (q >> 2) * half, half, n, d, out);
+            return;
+        }
+        for (int k = k0; k < k0 + size; k++) {
+            for (int i = i0; i < i0 + size; i++) {
+                for (int j = j0; j < j0 + size; j++) {
+                    point(d.near, n, x0 + (i + 0.5) * step, y0 + (j + 0.5) * step, z0 + (k + 0.5) * step, KIND, d, r);
+                    put(r, out, RockSection.index(i, j, k));
+                }
+            }
+        }
+    }
+
+    private static void put(Rock r, RockSection out, int q) {
+        out.kind[q] = (byte) r.kind.ordinal();
+        out.layer[q] = r.layer;
     }
 
     @Override

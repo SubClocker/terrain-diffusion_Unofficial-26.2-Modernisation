@@ -54,7 +54,7 @@ import java.util.stream.IntStream;
 public final class PlanetMap implements HintMap, java.io.Serializable {
     static final int NC = WorldPlanet.PERIOD_CELLS;
     static final int ZP = WorldPlanet.POLE_CELLS;
-    static final double KM_PER_CELL = 7.68;
+    static final double KM_PER_CELL = 7.68, M_PER_CELL = 7680;
     /** The planet's radius in cells (of true distance). */
     static final double RC = NC / (2 * Math.PI);
     /** Grid stride (cells) of the precomputed fields. */
@@ -1553,6 +1553,17 @@ public final class PlanetMap implements HintMap, java.io.Serializable {
     public TectonicRelief.Grids tectonicGrids() {
         PlanetOrogeny o = orogeny;
         return o == null ? null : o.tectGrids;
+    }
+
+    /** What the plates did to each country, for the rock, or null without the plates. */
+    public PlateHistory plateHistory() {
+        PlanetOrogeny o = orogeny;
+        return o == null ? null : o.plateHistory;
+    }
+
+    /** The planet's own height (m above the sea) at any (col, row), before the model draws it. */
+    public float ownHeight(double col, double row) {
+        return trueElevation(col, row);
     }
 
     /** How much of the planet's relief any (col, row) keeps, 0-1 (none in the polar regions, none when switched off). */
