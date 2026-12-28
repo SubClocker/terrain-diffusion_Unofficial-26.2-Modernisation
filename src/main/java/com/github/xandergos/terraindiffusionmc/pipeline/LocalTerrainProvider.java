@@ -447,9 +447,11 @@ public final class LocalTerrainProvider {
      */
     public static synchronized void startWorld(long seed) {
         if (world.gone) world = Wish.withTiles();
+        StartProgress.enter(StartProgress.Stage.MODELS);
         PipelineModels.awaitLoad();
         PipelineModels models = PipelineModels.getInstance();
         if (models == null) throw new IllegalStateException("PipelineModels failed to load");
+        StartProgress.enter(StartProgress.Stage.LAND);
         if (INSTANCE == null) {
             instancePlanet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
             instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
@@ -472,12 +474,18 @@ public final class LocalTerrainProvider {
         }
     }
 
+    /** Tiles that are being made or wait for it. */
+    public static int tilesWaiting() {
+        return PENDING.size();
+    }
+
     /**
      * The world is closed: whoever is still at work for it (chunks, villages, the explorer) puts nothing in from here on,
      * and nothing of it is left for the next one. The terrain then follows the settings that are set with no world open, as
      * soon as the tile being made is done; the server does not wait for that.
      */
     public static void closeWorld() {
+        StartProgress.enter(StartProgress.Stage.NONE);
         LocalTerrainProvider provider = INSTANCE;
         if (provider == null) return;
         dropWorld();
@@ -1543,6 +1551,7 @@ public final class LocalTerrainProvider {
             if (current) {
                 CACHE.put(key, new CacheEntry(data, new AtomicLong(CACHE_CLOCK.incrementAndGet())));
                 evictLruTo(MAX_CACHE_SIZE);
+                StartProgress.tileMade();
             }
             PENDING.remove(key, self[0]);
             lookAhead(i1, j1, i2, j2);

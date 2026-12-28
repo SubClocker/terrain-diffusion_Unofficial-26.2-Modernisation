@@ -22,6 +22,7 @@
     "ItemInHandRendererBodyMixin",
     "MinecraftOpeningMixin",
     "LeavesBlockWindMixin",
+    "LevelLoadingScreenMixin",
     "LightningBoltSoundMixin",
     "ParticleAccessor",
     "RenderSectionRegionSourceMixin",
