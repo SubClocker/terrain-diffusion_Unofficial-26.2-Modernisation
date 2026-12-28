@@ -25,6 +25,8 @@ public final class WorldScaleManager {
     public static final int MAX_STANDARD_SCALE = 6;
     /** The world of 1 block = 1 metre: a kind of its own, not one of the scales offered (cubic chunks, on trial). */
     public static final int METRE = 30;
+    /** The lowest block of a world of that scale (its dimension type, {@code metre}). */
+    public static final int METRE_MIN_Y = -11_104;
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("terrain-diffusion-mc");
 
     private static volatile int currentScale = DEFAULT_SCALE;

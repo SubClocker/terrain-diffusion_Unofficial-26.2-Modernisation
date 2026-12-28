@@ -188,6 +188,7 @@ The shapes of rivers, coasts, hills, deserts and cold ground.
 | Peat Bogs | On, Off | On | at once, in new land | Domed bogs with pools and hummocks, and bogs with strings of pools across the slope. Off: pools from noise. **Edge.** | `worldgen.peat_bogs` |
 | Mountains Carved by Ice | On, Off | On | after opening the world again | Broad troughs between sharp ridges in cold mountains of planet worlds. **Edge.** | `worldgen.glacial_landforms` |
 | Mountains from Moving Plates | On, Off | On | in new worlds | Mountain ranges, plateaus and the sea floor of planet worlds come from plates that move and wear down. It adds about 6 to 15 seconds when such a world is made; afterwards its map is kept with the world. Off: they are placed by the shape of the coasts. | `worldgen.planet_tectonics` |
+| 1:1 Worlds | On, Off | On | after a restart | **Experimental.** Makes the game ready for worlds in which a block is a metre and the land reaches from 11,104 m under the sea to 11,983 m over it. They are chosen where a world is created. Off: such worlds cannot be created or opened, and the game's own classes stay as they are. | `worldgen.tall_worlds` |
 
 ## Trees & Plants
 
@@ -271,7 +272,7 @@ What belongs to the open world alone and is saved with it.
 | Dead Wood | None, A little, Dead stands too | A little | at once, in new land | How many dead trees and fallen stems the forests have. Dead stands too: also whole stands killed by moths and storms. |
 | Structures | Realistic, All | Realistic | after opening the world again | Which of the game's own structures are built. Realistic: only those that could stand in the real world, such as mines, wrecks and outposts. All: also pyramids, mansions and ruined portals. |
 | Villages in the Explorer | All, Only discovered | All | at once | Which villages and roads the terrain explorer shows. Only discovered: each player sees those they have been to. The command: /td-village maps. |
-| World Scale | 1 to 8 | 2 | when the world is created | How large the land is drawn. 1: a block is 30 m wide. 2: 15 m. 8: 3.75 m. |
+| World Scale | 1 to 30 | 2 | when the world is created | How large the land is drawn. 1: a block is 30 m wide. 2: 15 m. 8: 3.75 m. 30: 1 m, the true size. |
 | Continents | Archipelago, Default, Continental, Supercontinent, Earth | Default | when the world is created | How large the continents are. |
 | Planet | Yes, No | No | when the world is created | A whole round planet: walk far enough east and you come back from the west. No: land without end. |
 | Rivers and Lakes | On, Off | On | when the world is created | Whether the world has rivers and lakes. |

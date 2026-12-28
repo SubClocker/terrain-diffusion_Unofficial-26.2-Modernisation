@@ -77,7 +77,7 @@ public final class WorldOptions {
                 });
 
         // ---- decided when the world was created ----
-        add(ConfigOption.whole("world.scale", WorldScaleManager.DEFAULT_SCALE, 1, WorldScaleManager.MAX_SCALE, 1, "", WORLD, NEW_WORLD).in("world_fixed"),
+        add(ConfigOption.whole("world.scale", WorldScaleManager.DEFAULT_SCALE, 1, WorldScaleManager.METRE, 1, "", WORLD, NEW_WORLD).in("world_fixed"),
                 s -> Integer.toString(state(s).getScale()), null);
         add(ConfigOption.choice("world.continents", "default", WORLD, NEW_WORLD,
                         "archipelago", "default", "continental", "supercontinent", "earth").names(NAMES + "continents").in("world_fixed"),

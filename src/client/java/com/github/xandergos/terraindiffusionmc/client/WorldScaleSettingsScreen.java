@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
+import com.github.xandergos.terraindiffusionmc.cubic.TallSwitch;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
@@ -50,20 +51,21 @@ import java.util.Set;
  *
  * <p>Scales 1 to 6 only swap the overworld dimension type (its height). Scales 7 and 8 lower
  * the sea level to fit 10 km of relief under the Y 2031 limit, so they also swap the
- * generator's noise settings ({@code terrain_diffusion_scale_7/8}).
+ * generator's noise settings ({@code terrain_diffusion_scale_7/8}). The world of 1:1 is a switch of its own beside
+ * the scale and has both under the name {@code metre}; only the planets fit it.
  *
  * <p>26.2 API: {@code CreateWorldScreen.getUiState().updateDimensions(...)} edits the
  * {@code WorldDimensions}; {@code LevelStem(type, generator)}; {@code Minecraft.gui.setScreen}.
  */
 public final class WorldScaleSettingsScreen extends Screen {
     private static final String MOD_ID = "terrain-diffusion-mc";
-    private static final int TEXT_FIELD_WIDTH = 80;
+    private static final int TEXT_FIELD_WIDTH = 30;
     private static final int ROW_HEIGHT = 20;
     private static final int ROW_STEP = 22;
     private static final int TOGGLE_WIDTH = 150;
     private static final int BUTTON_WIDTH = 100;
 
-    private static final int RIVERS_GAP = 8;
+    private static final int RIVERS_GAP = 4;
     private static final java.util.List<Integer> MONTHS =
             java.util.stream.IntStream.range(0, 12).boxed().toList();
 
@@ -100,12 +102,16 @@ public final class WorldScaleSettingsScreen extends Screen {
     private int deadwood;
     /** The game's own structures: {@link WorldStructures#REALISTIC} or {@link WorldStructures#ALL}. */
     private int structures;
+    /** One block is one metre: a scale of its own, not one of the numbers. */
+    private boolean trueSize;
     private EditBox scaleTextField;
+    private CycleButton<Boolean> trueSizeButton;
     private StringWidget infoTextWidget;
 
     public WorldScaleSettingsScreen(Screen parentScreen) {
         super(Component.translatable("terrain-diffusion-mc.world_settings.title"));
         this.parentScreen = parentScreen;
+        this.trueSize = WorldScaleSelectionState.getPendingScaleOrDefault() == WorldScaleManager.METRE;
         this.disabled = EnumSet.noneOf(TDBiome.class);
         this.disabled.addAll(AzonalBiomeToggles.getPendingOrEmpty());
         this.rivers = WorldRivers.pendingOrDefault();
@@ -129,12 +135,15 @@ public final class WorldScaleSettingsScreen extends Screen {
         addCenteredText(this.title, centerX, Math.max(6, top - 18), 0xFFFFFF);
         addCenteredText(SCALE_HELP, centerX, top, 0xAAAAAA);
 
-        // the scale, the rivers switch and farming share a row; the continent size and the start month the next one.
-        // A very narrow window shrinks the two switches.
-        int rowToggle = Math.max(60, Math.min(TOGGLE_WIDTH, (this.width - TEXT_FIELD_WIDTH - 2 * RIVERS_GAP - 8) / 2));
-        int rowLeft = centerX - (TEXT_FIELD_WIDTH + 2 * RIVERS_GAP + 2 * rowToggle) / 2;
+        // the scale, the switch for 1:1, the rivers switch and farming share a row; the continent size and the start month the next one.
+        // A very narrow window shrinks the three switches.
+        int rowRoom = Math.max(180, Math.min(3 * TOGGLE_WIDTH + 8, this.width - 8) - TEXT_FIELD_WIDTH - 3 * RIVERS_GAP);
+        int trueWidth = rowRoom * 2 / 5, rowToggle = (rowRoom - trueWidth) / 2;
+        int rowLeft = centerX - (TEXT_FIELD_WIDTH + 3 * RIVERS_GAP + trueWidth + 2 * rowToggle) / 2;
+        int rowRivers = rowLeft + TEXT_FIELD_WIDTH + 2 * RIVERS_GAP + trueWidth;
         scaleTextField = new EditBox(this.font, rowLeft, top + 12, TEXT_FIELD_WIDTH, ROW_HEIGHT, LABEL_TEXT);
-        scaleTextField.setValue(String.valueOf(WorldScaleSelectionState.getPendingScaleOrDefault()));
+        int pendingScale = WorldScaleSelectionState.getPendingScaleOrDefault();
+        scaleTextField.setValue(String.valueOf(pendingScale == WorldScaleManager.METRE ? WorldScaleManager.DEFAULT_SCALE : pendingScale));
         this.addRenderableWidget(scaleTextField);
         this.setInitialFocus(scaleTextField);
 
@@ -142,8 +151,17 @@ public final class WorldScaleSettingsScreen extends Screen {
         this.addRenderableWidget(infoTextWidget);
         scaleTextField.setResponder(this::updateInfo);
 
+        trueSizeButton = CycleButton.onOffBuilder(trueSize)
+                .create(rowLeft + TEXT_FIELD_WIDTH + RIVERS_GAP, top + 12, trueWidth, ROW_HEIGHT,
+                        Component.translatable(MOD_ID + ".world_settings.true_size"),
+                        (button, on) -> {
+                            trueSize = on;
+                            refreshTrueSize();
+                        });
+        this.addRenderableWidget(trueSizeButton);
+
         CycleButton<Boolean> riversToggle = CycleButton.onOffBuilder(rivers)
-                .create(rowLeft + TEXT_FIELD_WIDTH + RIVERS_GAP, top + 12, rowToggle, ROW_HEIGHT, RIVERS_LABEL,
+                .create(rowRivers, top + 12, rowToggle, ROW_HEIGHT, RIVERS_LABEL,
                         (button, on) -> rivers = on);
         riversToggle.setTooltip(Tooltip.create(RIVERS_HELP));
         this.addRenderableWidget(riversToggle);
@@ -153,7 +171,7 @@ public final class WorldScaleSettingsScreen extends Screen {
                 .withValues(WorldFarming.values())
                 .withTooltip(f -> Tooltip.create(
                         Component.translatable(MOD_ID + ".world_settings.farming." + f.id + ".tooltip")))
-                .create(rowLeft + TEXT_FIELD_WIDTH + 2 * RIVERS_GAP + rowToggle, top + 12, rowToggle, ROW_HEIGHT,
+                .create(rowRivers + rowToggle + RIVERS_GAP, top + 12, rowToggle, ROW_HEIGHT,
                         Component.translatable(MOD_ID + ".world_settings.farming"),
                         (button, f) -> farming = f);
         this.addRenderableWidget(farmingButton);
@@ -222,7 +240,7 @@ public final class WorldScaleSettingsScreen extends Screen {
                         (button, c) -> {
                             continents = c.size();
                             planet = c.planet();
-                            updateInfo(scaleTextField.getValue());
+                            refreshTrueSize();
                         });
         this.addRenderableWidget(continentsButton);
 
@@ -278,6 +296,21 @@ public final class WorldScaleSettingsScreen extends Screen {
                 .bounds(centerX + 4, buttonY, BUTTON_WIDTH, ROW_HEIGHT)
                 .build());
 
+        refreshTrueSize();
+    }
+
+    /** 1:1 can be chosen for a planet only, and only if the game was made ready for it when it started; else the switch says why not. */
+    private void refreshTrueSize() {
+        boolean planets = planet && WorldPlanet.supports(continents) && WorldPlanet.fits(WorldScaleManager.METRE), can = TallSwitch.ON && planets;
+        if (!can && trueSize) {
+            trueSize = false;
+            trueSizeButton.setValue(false);
+        }
+        trueSizeButton.active = can;
+        trueSizeButton.setTooltip(Tooltip.create(Component.translatable(MOD_ID + ".world_settings.true_size."
+                + (can ? "tooltip" : TallSwitch.ON ? "planets_only" : "switched_off"))));
+        scaleTextField.setEditable(!trueSize);
+        scaleTextField.active = !trueSize;
         updateInfo(scaleTextField.getValue());
     }
 
@@ -297,17 +330,19 @@ public final class WorldScaleSettingsScreen extends Screen {
     private void updateInfo(String raw) {
         Component info;
         try {
-            int scale = Integer.parseInt(raw.trim());
-            if (scale < 1 || scale > WorldScaleManager.MAX_SCALE) {
+            int scale = trueSize ? WorldScaleManager.METRE : Integer.parseInt(raw.trim());
+            if (!trueSize && (scale < 1 || scale > WorldScaleManager.MAX_SCALE)) {
                 info = Component.empty();
             } else {
                 float mPerBlock = WorldPipelineModelConfig.nativeResolution() / scale;
                 int sea = HeightConverter.defaultSeaLevelForScale(scale);
-                int minY = scale > WorldScaleManager.MAX_STANDARD_SCALE ? sea - 128 : -64;
+                int minY = trueSize ? WorldScaleManager.METRE_MIN_Y : scale > WorldScaleManager.MAX_STANDARD_SCALE ? sea - 128 : -64;
                 String text = String.format("%.2f m per block, sea level Y %d, world Y %d to %d",
                         mPerBlock, sea, minY, HeightConverter.defaultMaxYForScale(scale));
                 MutableComponent c = Component.literal(text).withStyle(ChatFormatting.GRAY);
-                if (scale == 8) {
+                if (trueSize) {
+                    c.append(Component.literal("  (test)").withStyle(ChatFormatting.GOLD));
+                } else if (scale == 8) {
                     c.append(Component.literal("  (experimental)").withStyle(ChatFormatting.GOLD));
                 }
                 if (planet && WorldPlanet.supports(continents) && WorldPlanet.fits(scale)) {
@@ -350,12 +385,12 @@ public final class WorldScaleSettingsScreen extends Screen {
         String rawScaleValue = scaleTextField.getValue().trim();
         int selectedScale;
         try {
-            selectedScale = Integer.parseInt(rawScaleValue);
+            selectedScale = trueSize ? WorldScaleManager.METRE : Integer.parseInt(rawScaleValue);
         } catch (NumberFormatException exception) {
             setCentered(infoTextWidget, ERROR_TEXT);
             return;
         }
-        if (selectedScale < 1 || selectedScale > WorldScaleManager.MAX_SCALE) {
+        if (!trueSize && (selectedScale < 1 || selectedScale > WorldScaleManager.MAX_SCALE)) {
             setCentered(infoTextWidget, ERROR_TEXT);
             return;
         }
@@ -376,7 +411,7 @@ public final class WorldScaleSettingsScreen extends Screen {
     }
 
     /**
-     * Applies the dimension type (and, for scales 7 and 8, the noise settings) of the chosen scale.
+     * Applies the dimension type (and, for scales 7 and 8 and for 1:1, the noise settings) of the chosen scale.
      */
     private void applyWorldHeightForScale(int selectedScale) {
         if (!(parentScreen instanceof CreateWorldScreen createWorldScreen)) {
@@ -409,7 +444,7 @@ public final class WorldScaleSettingsScreen extends Screen {
 
         ResourceKey<DimensionType> dimensionTypeKey = ResourceKey.create(
                 Registries.DIMENSION_TYPE,
-                Identifier.fromNamespaceAndPath(MOD_ID, "terrain_diffusion_scale_" + selectedScale));
+                Identifier.fromNamespaceAndPath(MOD_ID, selectedScale == WorldScaleManager.METRE ? "metre" : "terrain_diffusion_scale_" + selectedScale));
         Holder<DimensionType> selectedDimensionTypeEntry = dimensionTypeLookup.get(dimensionTypeKey).orElse(null);
         if (selectedDimensionTypeEntry == null) {
             return null;
@@ -417,7 +452,7 @@ public final class WorldScaleSettingsScreen extends Screen {
 
         ChunkGenerator generator = overworldOptions.generator();
         if (generator instanceof NoiseBasedChunkGenerator noiseGenerator) {
-            String settingsPath = selectedScale > WorldScaleManager.MAX_STANDARD_SCALE
+            String settingsPath = selectedScale == WorldScaleManager.METRE ? "metre" : selectedScale > WorldScaleManager.MAX_STANDARD_SCALE
                     ? "terrain_diffusion_scale_" + selectedScale : "terrain_diffusion";
             ResourceKey<NoiseGeneratorSettings> settingsKey = ResourceKey.create(
                     Registries.NOISE_SETTINGS, Identifier.fromNamespaceAndPath(MOD_ID, settingsPath));

@@ -7,10 +7,8 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import java.util.List;
 import java.util.Set;
 
-/** The hooks for worlds taller than 4,064 blocks: on trial, applied only with {@code -Dtd.cubic=true}. Without it no class of the game is changed. */
+/** The hooks for worlds taller than 4,064 blocks: applied only if {@link TallSwitch#ON}. Else no class of the game is changed. */
 public final class CubicMixinPlugin implements IMixinConfigPlugin {
-    private static final boolean ON = Boolean.getBoolean("td.cubic");
-
     @Override
     public void onLoad(String mixinPackage) {
     }
@@ -22,7 +20,7 @@ public final class CubicMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return ON;
+        return TallSwitch.ON;
     }
 
     @Override
