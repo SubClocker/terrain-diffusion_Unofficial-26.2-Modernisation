@@ -40,7 +40,8 @@ public final class WorldCachesCheck {
     static {
         not("kept by thread; compares LocalTerrainProvider.cacheStamp(), which has the world's number in it",
                 "worldgen.CliffRelief.COLUMNS", "worldgen.CliffRelief.NODES", "worldgen.Landforms.CELLS",
-                "worldgen.Landforms.COLUMNS", "worldgen.TDSurfaceRules.SHARED_COLUMN", "worldgen.soil.SoilInputs.TILES",
+                "worldgen.Landforms.COLUMNS", "worldgen.TDSurfaceRules.SHARED_COLUMN", "worldgen.RockToday.COLUMNS",
+                "worldgen.soil.SoilInputs.TILES",
                 "worldgen.soil.SoilLattice.CACHE", "worldgen.periglacial.TileTerrain.INSTANCE", "world.RiverCurtain.LAST",
                 "world.RiverWater.LAST", "world.RiverWater.LAST_CHANNEL", "world.RiverWater.LAST_PEEK",
                 "world.RiverWater.LAST_ENTITY", "world.RiverWater.LAST_ICE", "world.TerrainDiffusionDensityFunction.COLUMNS");

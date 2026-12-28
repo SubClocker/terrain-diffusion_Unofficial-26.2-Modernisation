@@ -373,8 +373,8 @@ public final class RockFaces {
         return t * t * (3f - 2f * t);
     }
 
-    /** Mean width (m) of the large joint blocks along the first set (the second is a third wider). */
-    private static final double JOINT = 46.0;
+    /** Mean width (m) of the large joint blocks along the first set, and how much wider they are along the second. */
+    static final double JOINT = 46.0, JOINT_ACROSS = 1.33;
 
     /** Values of {@link #bends}. */
     public static final int BENDS = 4;
@@ -407,7 +407,7 @@ public final class RockFaces {
         double a = along + bend[0], b = across + bend[1], broken = bend[2], open = bend[3];
         double ua = a / JOINT;
         int i = cell(ua, 0);
-        double ub0 = b / (JOINT * 1.33), ub = ub0 + Geology.u01(Geology.hash(0x3C1F, i, 0, 0, 811));
+        double ub0 = b / (JOINT * JOINT_ACROSS), ub = ub0 + Geology.u01(Geology.hash(0x3C1F, i, 0, 0, 811));
         int j = cell(ub, 2);
         long h = Geology.hash(0x3C1F, i, 7, j, 812);
         double step = 2.0 * Geology.u01(h) - 1.0;
