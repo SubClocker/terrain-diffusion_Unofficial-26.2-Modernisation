@@ -418,14 +418,26 @@ final class Layout {
         }
     }
 
+    /** So far round a street tree five blocks stay free over the paving, for its own boughs and for all others there. */
+    private static final int HIGH = 7;
+    private boolean[] high;
+
+    /** How many blocks stay free of boughs over a column of a way: three over a kerb, five in reach of a street tree, else four. */
+    int open(int i) {
+        return kind[i] == KERB ? 3 : high != null && high[i] ? 5 : 4;
+    }
+
     /** Writes the levels and surfaces into the overlay. */
     void emit() {
+        high = new boolean[kind.length];
+        for (Things.Planting p : trees) if (p.use() == Things.Use.STREET && walk(at(p.x(), p.z())))
+            for (int dz = -HIGH; dz <= HIGH; dz++) for (int dx = -HIGH; dx <= HIGH; dx++) if (t.in(p.x() + dx, p.z() + dz)) high[t.i(p.x() + dx, p.z() + dz)] = true;
         for (int z = 0; z < t.h; z++)
             for (int x = 0; x < t.w; x++) {
                 int i = z * t.w + x;
                 byte k = kind[i];
                 int wx = t.x0 + x, wz = t.z0 + z, level = lv[i] >> 1;
-                int over = walk(k) || k == JETTY ? (lv[i] + 1 >> 1) + (k == KERB ? 3 : 4) : NO_CART;
+                int over = walk(k) || k == JETTY ? (lv[i] + 1 >> 1) + open(i) : NO_CART;
                 if (cart != null && cart[i] > over) over = cart[i];
                 if (over != NO_CART) o.crown(wx, wz, over);
                 if (k == NONE || k == PLOT || k == BRIDGE || k == JETTY || fill[i] == null) continue;
@@ -458,6 +470,7 @@ final class Layout {
         walls = new java.util.ArrayList<>();
         trees = new java.util.ArrayList<>();
         beds = new java.util.HashMap<>();
+        high = null;
     }
 
     /** A tree with the room it really has: how far off the next house stands, and whether people pass under it. */

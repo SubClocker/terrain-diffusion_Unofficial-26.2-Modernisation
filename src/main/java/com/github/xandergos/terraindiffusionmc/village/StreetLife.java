@@ -764,6 +764,8 @@ final class StreetLife {
      * 2.4, and a little because the finished plan keeps only every third point of the line.
      */
     private static final double WAGON = 2.45;
+    /** The same for the ways of people: no trunk stands on the line they walk. */
+    private static final double FEET = 1.1;
 
     /**
      * Whether a trunk, {@code wide} blocks across with its middle there, stands in the way of wagons, or leaves less than four
@@ -771,7 +773,8 @@ final class StreetLife {
      */
     private boolean narrow(double x, double z, int wide, Things.Planting but) {
         double half = (wide - 1) / 2.0;
-        for (Way w : f.ways) if (w.carts() && beside(w, x, z, x, z) < WAGON + half) return true;
+        for (Way w : f.ways) if (w.rank >= 0 && beside(w.r.x, w.r.z, w.r.n, x, z, x, z) < (w.carts() ? WAGON : FEET) + half) return true;
+        for (Crossings.Path c : f.crossings.paths) if (beside(c.x(), c.z(), c.x().length, x, z, x, z) < FEET + half) return true;
         for (Things.Planting p : l.trees) {
             if (p == but) continue;
             double o = p.thick() ? 1 : 0.5, px = p.x() + o, pz = p.z() + o, gap = Math.hypot(px - x, pz - z) - o - wide / 2.0;
@@ -779,7 +782,7 @@ final class StreetLife {
             boolean way = gap < 3 && paved(x, z) && paved(px, pz);
             for (int i = 0; i < f.ways.size() && !way; i++) {
                 Way w = f.ways.get(i);
-                way = (gap < 3 || w.carts()) && beside(w, x, z, px, pz) == 0;
+                way = (gap < 3 || w.carts()) && beside(w.r.x, w.r.z, w.r.n, x, z, px, pz) == 0;
             }
             if (way) return true;
         }
@@ -791,10 +794,10 @@ final class StreetLife {
     }
 
     /** How far a place lies from the middle line of a way; from {@code a} to {@code b} 0 where the line runs between the two. */
-    private static double beside(Way w, double ax, double az, double bx, double bz) {
+    private static double beside(double[] xs, double[] zs, int n, double ax, double az, double bx, double bz) {
         double d = Double.MAX_VALUE;
-        for (int i = 0; i + 1 < w.r.n; i++) {
-            double x = w.r.x[i] - ax, z = w.r.z[i] - az, u = w.r.x[i + 1] - w.r.x[i], v = w.r.z[i + 1] - w.r.z[i], dx = bx - ax, dz = bz - az;
+        for (int i = 0; i + 1 < n; i++) {
+            double x = xs[i] - ax, z = zs[i] - az, u = xs[i + 1] - xs[i], v = zs[i + 1] - zs[i], dx = bx - ax, dz = bz - az;
             if (Math.min(x * x + z * z, (x - dx) * (x - dx) + (z - dz) * (z - dz)) > 200) continue;
             double e = Math.max(0, Math.min(1, -(x * u + z * v) / Math.max(1e-9, u * u + v * v)));
             d = Math.min(d, Math.hypot(x + e * u, z + e * v));
