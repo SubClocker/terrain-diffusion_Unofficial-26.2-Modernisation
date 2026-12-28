@@ -138,7 +138,7 @@ final class RockBlocks {
         w = w * w * (3 - 2 * w);
         for (int e = 0; e < 8; e++) {
             long h = mix((a + (e & 1)) * 0x9E3779B97F4A7C15L ^ (b + (e >> 1 & 1)) * 0xC2B2AE3D27D4EB4FL ^ (c + (e >> 2)) * 0x165667B19E3779F9L ^ salt * 0xD6E8FEB86659FD93L);
-            sum += ((e & 1) == 0 ? 1 - u : u) * ((e & 2) == 0 ? 1 - v : v) * ((e & 4) == 0 ? 1 - w : w) * ((h >>> 40) / (double) (1 << 23) - 1);
+            sum += ((e & 1) == 0 ? 1 - u : u) * ((e & 2) == 0 ? 1 - v : v) * ((e & 4) == 0 ? 1 - w : w) * (2 * ((h >>> 40) / (double) (1 << 24)) - 1);
         }
         return sum;
     }
