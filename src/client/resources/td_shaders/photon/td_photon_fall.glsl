@@ -276,6 +276,7 @@ void td_fall_corner(inout vec3 scene, inout mat3 turned) {
     if (uRiverBox.z <= 0.0) return;
     float eye = float(cameraPositionInt.y) + cameraPositionFract.y, y = eye + scene.y, lip = -1e6;
     ivec2 corner = ivec2(floor(cameraPositionFract.xz + scene.xz - uRiverBox.xy + 0.5));
+    bool hangs = false;
     for (int i = 0; i < 4; i++) {   // (the columns that meet there)
         ivec2 q = corner - ivec2(i & 1, i >> 1);
         if (min(q.x, q.y) < 0 || max(q.x, q.y) >= int(uRiverBox.z)) continue;
@@ -283,7 +284,11 @@ void td_fall_corner(inout vec3 scene, inout mat3 turned) {
         if (t.w < 0.5 || t.z <= 0.0) continue;
         float above = mod(t.x + 8.0 / 9.0 - y + 512.0, 1024.0) - 512.0;
         if (above > -TD_FALL_HIGHEST && above < TD_FALL_LOWEST) lip = max(lip, y + above);
+        hangs = hangs || above > -0.5 && above < mod(t.x - t.y, 1024.0) + 1.5;
     }
+    // (the game draws a block's sides a thousandth of a block inside of it: where two of them meet in a corner the light behind came through)
+    vec2 whole = vec2(corner) + uRiverBox.xy - cameraPositionFract.xz;
+    if (hangs && abs(turned[2].y) < 0.5 && distance(whole, scene.xz) < 0.01) scene.xz = whole;
     if (lip < -1e5) return;
     float up = abs(turned[2].y) < 0.5 && dot(scene, turned[2]) < 0.0 ? max(lip - eye, 0.0) : 0.0;
     scene.y = lip - eye + min(0.8 * up / max(length(scene.xz) - 0.8, 0.3), 3.0);
