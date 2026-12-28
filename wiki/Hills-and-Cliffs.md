@@ -187,6 +187,10 @@ before · new worlds. *High steps* are steps of eight blocks and more, as a shar
 block wide; the last two columns count blocks that stand, or holes that lie, two or more beside at least three of their four
 neighbours, on one square kilometre.
 
+**These numbers come from the heights of the ground, not from the finished blocks.** Afterwards the rows of a cliff are still moved
+in and out for ledges and notches, which makes high steps and lone columns of its own, before and now. In a first look at
+finished blocks the gain on rock walls was much smaller than in this table; a count in finished blocks will replace it.
+
 | Place | High steps, % | Runs of 3 and more equal steps, % | Lone columns, % | Faces 3 to 12 blocks wide, % | Single blocks | One-block shafts |
 |---|---|---|---|---|---|---|
 | Grand Canyon | 7.0 · 0.6 · 6.5 | 24 · 23 · 23 | 12 · 17 · 12 | 69 · 61 · 64 | 0.3 · 1.9 · 0.3 | 0 · 1.6 · 1.1 |
