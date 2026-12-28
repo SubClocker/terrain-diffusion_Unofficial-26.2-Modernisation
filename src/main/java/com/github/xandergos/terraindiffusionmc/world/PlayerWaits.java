@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.world;
 
+import net.minecraft.core.SectionPos;
 import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ChunkHolder;
@@ -23,13 +24,18 @@ import org.slf4j.LoggerFactory;
  * world's chunks, and he is treated like one whose own game is still loading: nothing hurts him, and nothing that he does is
  * listened to, as every such thing asks for blocks. His own game lets him sink slowly while it has no ground; when the land
  * is there he is told once more where he stands. One who flies by himself does not sink and may go on.
+ *
+ * <p>The game learns from a player's steps which land he needs. One who waits takes none, so it is told here where he is;
+ * otherwise nobody would make the land that he waits for.
  */
 public final class PlayerWaits {
     /**
-     * After so many ticks in which nobody was making his land the game waits for it in its own way, which has it made. As long
-     * as somebody is making it he waits, however long that takes: the game would only wait for the same.
+     * After so many ticks, and so many nanoseconds, in which nobody was making land round him the game waits for it in its own
+     * way, which has it made. As long as somebody is making it he waits, however long that takes: the game would only wait for
+     * the same. (Both, as a server that has fallen behind runs hundreds of ticks in a second or two.)
      */
     static final int NOBODY = 200;
+    static final long NOBODY_NANOS = 10_000_000_000L;
 
     /** What every player has. */
     public interface Waiting {
@@ -38,15 +44,17 @@ public final class PlayerWaits {
 
     public static final class State {
         private boolean waits, tooLong;
-        /** For how many ticks in a row nobody has been making his land. */
+        /** For how many ticks in a row nobody has been making his land, and since when. */
         private int nobody;
+        private long since;
         /** Where his own game last said that he goes, if the land there is not finished. */
         private AABB towards;
 
         /** His land is not finished in this tick either. @return false when the game is to wait for it in its own way */
-        boolean goesOn(boolean beingMade) {
-            nobody = beingMade ? 0 : nobody + 1;
-            tooLong = nobody >= NOBODY;
+        boolean goesOn(boolean beingMade, long now) {
+            if (beingMade) nobody = 0;
+            else if (nobody++ == 0) since = now;
+            tooLong = nobody >= NOBODY && now - since >= NOBODY_NANOS;
             waits = !tooLong;
             return waits;
         }
@@ -109,8 +117,11 @@ public final class PlayerWaits {
             return;
         }
         if (s.tooLong) return;
-        if (!s.goesOn(beingMade(p.level(), p.getBoundingBox()) || s.towards != null && beingMade(p.level(), s.towards))) {
+        // (what he needs is known by where he was when his last step was heard; a teleport is none)
+        if (p.getLastSectionPos().asLong() != SectionPos.asLong(p.blockPosition())) p.level().getChunkSource().move(p);
+        if (!s.goesOn(beingMade(p), System.nanoTime())) {
             LoggerFactory.getLogger(PlayerWaits.class).info("Nobody is making the land at {} {}; the game now waits for it", p.getBlockX(), p.getBlockZ());
+            goOn(p);   // (his own game may have let him sink far below meanwhile, and from now on it is believed again)
             return;
         }
         // (he hangs in the air, but nobody is to take him for one who flies without being allowed to)
@@ -122,11 +133,17 @@ public final class PlayerWaits {
         return Loaded.land(level, Mth.floor(body.minX - 1), Mth.floor(body.minZ - 1), Mth.floor(body.maxX + 1), Mth.floor(body.maxZ + 1));
     }
 
-    /** Whether one of the chunks that a body in this place would touch is under way: wanted as a finished one, and not finished yet. */
-    private static boolean beingMade(ServerLevel level, AABB body) {
-        for (int x = Mth.floor(body.minX - 1) >> 4; x <= Mth.floor(body.maxX + 1) >> 4; x++)
-            for (int z = Mth.floor(body.minZ - 1) >> 4; z <= Mth.floor(body.maxZ + 1) >> 4; z++)
-                if (underWay(level.getChunkSource().chunkMap.getUpdatingChunkIfPresent(ChunkPos.pack(x, z)))) return true;
+    /**
+     * Whether a chunk that he can see is under way: wanted as a finished one, and not finished yet. The game takes on only a few
+     * at a time, so the ones he touches may not be wanted yet while others round him are being made.
+     */
+    private static boolean beingMade(ServerPlayer p) {
+        ChunkPos at = p.chunkPosition();
+        int view = p.level().getServer().getPlayerList().getViewDistance();
+        for (int r = 0; r <= view; r++)
+            for (int dx = -r; dx <= r; dx++)
+                for (int dz = -r; dz <= r; dz += dx == -r || dx == r ? 1 : 2 * r)
+                    if (underWay(p.level().getChunkSource().chunkMap.getUpdatingChunkIfPresent(ChunkPos.pack(at.x() + dx, at.z() + dz)))) return true;
         return false;
     }
 

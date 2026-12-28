@@ -18,6 +18,7 @@ import java.util.concurrent.CompletableFuture;
  * after ten seconds, which has it made. Asked of the game's own record of a chunk.
  */
 public final class PlayerWaitsCheck {
+    private static final long TICK = 50_000_000;
     private static int wrong;
 
     public static void main(String[] args) throws Exception {
@@ -36,7 +37,8 @@ public final class PlayerWaitsCheck {
         // land that is being made: an hour and a half, far beyond the two minutes after which the game stood still before
         PlayerWaits.State s = new PlayerWaits.State();
         boolean on = true;
-        for (int i = 0; i < 20 * 5400; i++) on &= s.goesOn(PlayerWaits.underWay(chunk));
+        long now = 0;
+        for (int i = 0; i < 20 * 5400; i++) on &= s.goesOn(PlayerWaits.underWay(chunk), now += TICK);
         say("he waits for an hour and a half while it is being made", on);
         work.complete(ChunkResult.of(null));
         say("its work is done: nobody makes it any more", !PlayerWaits.underWay(chunk));
@@ -45,22 +47,27 @@ public final class PlayerWaitsCheck {
         // the making breaks off
         CompletableFuture<ChunkResult<?>> broken = new CompletableFuture<>();
         full.set(chunk, broken);
-        for (int i = 0; i < 500; i++) on &= s.goesOn(PlayerWaits.underWay(chunk));
+        for (int i = 0; i < 500; i++) on &= s.goesOn(PlayerWaits.underWay(chunk), now += TICK);
         broken.completeExceptionally(new IllegalStateException("made up"));
         say("its making has failed: nobody makes it", on && !PlayerWaits.underWay(chunk));
         int n = 0;
-        while (n < 10_000 && s.goesOn(PlayerWaits.underWay(chunk))) n++;
-        say("the game waits in its own way after " + (n + 1) + " ticks without anybody", n + 1 == PlayerWaits.NOBODY);
+        while (n < 10_000 && s.goesOn(PlayerWaits.underWay(chunk), now += TICK)) n++;
+        say("the game waits in its own way after " + (n + 1) + " ticks without anybody", n == PlayerWaits.NOBODY);   // (200 ticks have passed at the 201st look)
         say("and he goes on once the land is there", s.over() && !s.over());
 
         // somebody takes it up again in time: the count begins anew
         PlayerWaits.State t = new PlayerWaits.State();
         on = true;
         for (int k = 0; k < 5; k++) {
-            for (int i = 0; i < PlayerWaits.NOBODY - 1; i++) on &= t.goesOn(false);
-            on &= t.goesOn(true);
+            for (int i = 0; i < PlayerWaits.NOBODY - 1; i++) on &= t.goesOn(false, now += TICK);
+            on &= t.goesOn(true, now += TICK);
         }
         say("gaps shorter than that do not end his wait", on);
+
+        // a server that has fallen behind runs its ticks one right after the other
+        for (int i = 0; i < 9000; i++) on &= t.goesOn(false, now += 1_000_000);
+        say("nor do thousands of ticks that a server makes up for in nine seconds", on);
+        say("but the first one after ten seconds does", t.goesOn(false, now += 900_000_000) && !t.goesOn(false, now += 200_000_000));
 
         if (wrong > 0) {
             System.out.println("PlayerWaitsCheck: " + wrong + " wrong");
