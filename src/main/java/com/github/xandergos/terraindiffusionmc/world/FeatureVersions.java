@@ -29,6 +29,7 @@ public final class FeatureVersions {
     public static boolean applySaved(WorldScaleSettingsState s) {
         boolean changed = false;
         changed |= WorldGlacial.set(s.getFeatureVersion(WorldGlacial.KEY, WorldGlacial.CLASSIC));
+        changed |= WorldShapes.set(s.getFeatureVersion(WorldShapes.KEY, WorldShapes.BEFORE));
         changed |= WorldTectonics.set(s.getFeatureVersion(WorldTectonics.KEY, WorldTectonics.PLACED));
         // changes no terrain tile
         WorldDeadwood.set(s.getFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.BEFORE));
@@ -47,6 +48,7 @@ public final class FeatureVersions {
     /** A world being created: every feature at its current version. */
     public static void applyNew() {
         WorldGlacial.set(WorldGlacial.CURRENT);
+        WorldShapes.set(WorldShapes.CURRENT);
         WorldTectonics.set(WorldTectonics.forNewWorld());
         WorldDeadwood.set(WorldDeadwood.pendingOrDefault());
         WorldSlopes.setFromConfig();
@@ -60,6 +62,7 @@ public final class FeatureVersions {
     /** A played world without saved settings: the classic versions. */
     public static void applyClassic() {
         WorldGlacial.set(WorldGlacial.CLASSIC);
+        WorldShapes.set(WorldShapes.BEFORE);
         WorldTectonics.set(WorldTectonics.PLACED);
         WorldDeadwood.set(WorldDeadwood.BEFORE);
         WorldSlopes.setFromConfig();
@@ -73,6 +76,7 @@ public final class FeatureVersions {
     /** Stores the current versions in a new world's settings. */
     public static void storeNew(WorldScaleSettingsState s) {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CURRENT);
+        s.setFeatureVersion(WorldShapes.KEY, WorldShapes.CURRENT);
         s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.version());
         s.setFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.pendingOrDefault());
         WorldSlopes.store(s);
@@ -86,6 +90,7 @@ public final class FeatureVersions {
     /** Stores the classic versions in the settings of a played world that had none. */
     public static void storeClassic(WorldScaleSettingsState s) {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CLASSIC);
+        s.setFeatureVersion(WorldShapes.KEY, WorldShapes.BEFORE);
         s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.PLACED);
         s.setFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.BEFORE);
         WorldSlopes.store(s);

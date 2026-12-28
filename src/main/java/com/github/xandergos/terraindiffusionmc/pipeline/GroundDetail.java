@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
+import com.github.xandergos.terraindiffusionmc.world.WorldShapes;
 
 /**
  * Walking-scale ground of worlds with {@link com.github.xandergos.terraindiffusionmc.world.WorldGround#DRAINAGE}
@@ -817,7 +818,7 @@ final class GroundDetail {
                     float len = (6f + 9f * (float) unit(hk >>> 40)) * size;
                     float wid = len * (0.45f + 0.35f * (float) unit(hk >>> 5));
                     float ht = (2.5f + 4.5f * (float) unit(hk >>> 25)) * size * (0.6f + 0.4f * hard);
-                    float ka = ang + (float) ((unit(hk >>> 45) - 0.5) * 0.8);
+                    float ka = ang + (float) ((unit(hk >>> (WorldShapes.measured() ? 44 : 45)) - 0.5) * 0.8);
                     stampKnob(rock, kx, kz, len, wid, ht, ka, H2, W2, wx0, wz0, bm);
                 }
             }
@@ -985,7 +986,7 @@ final class GroundDetail {
                 if (d >= reach) continue;
                 int p = r * W2 + c;
                 float shore = smoothstep(reach, 0.25f * reach, d);
-                fade[p] = Math.min(fade[p], 1f - shore * (1f - smoothstep(0.5f, 6f, preCarve[p] - lk.level)));
+                if (fade != null) fade[p] = Math.min(fade[p], 1f - shore * (1f - smoothstep(0.5f, 6f, preCarve[p] - lk.level)));
                 floorMin[p] = Math.max(floorMin[p], lk.level + 1f - easing(d, reach));
             }
         }
@@ -997,31 +998,63 @@ final class GroundDetail {
     }
 
     /**
+     * The lowest height (m) of the ground by the water near, as {@link Hills} gets it, for blocks beyond a tile too; less
+     * than -1e6: no water near.
+     */
+    static float[] levelByWater(RiverRouter router, int H2, int W2, int z0, int x0, int scale) {
+        float[] level = new float[H2 * W2];
+        waterFade(null, level, null, null, router, H2, W2, z0, x0, scale, RES / scale);
+        return level;
+    }
+
+    /**
      * Per pixel: how much of the new shape is laid on (0 near rivers and lakes, 1 well away) and
-     * the lowest the ground may be lowered to (just above the nearest water nearby).
+     * the lowest the ground may be lowered to (just above the nearest water nearby). {@code fade} may be null: not wanted.
      */
     private static void waterFade(float[] fade, float[] floorMin, float[] preCarve, short[] water,
                                   RiverRouter router, int H2, int W2, int z0, int x0, int scale, float bm) {
-        java.util.Arrays.fill(fade, 1f);
+        if (fade != null) java.util.Arrays.fill(fade, 1f);
         java.util.Arrays.fill(floorMin, -Float.MAX_VALUE);
-        if (water != null) {
+        if (fade != null && water != null) {
             for (int p = 0; p < H2 * W2; p++) if (water[p] != RiverCarver.NO_WATER) fade[p] = 0f;
         }
         if (router == null) return;
-        float near = 30f;           // fade distance beyond the carved banks (m)
-        float clampDist = 40f;      // keep the ground above the water this far out (m)
-        float marginPx = (clampDist + 2f * bm) / RES;
+        float marginPx = (CLAMP + 2f * bm) / RES;
         int cell = HydroNetwork.CELL;
         int ci0 = Math.floorDiv((int) Math.floor(z0 / (double) scale - marginPx - 1), cell);
         int ci1 = Math.floorDiv((int) Math.ceil((z0 + H2) / (double) scale + marginPx + 1), cell);
         int cj0 = Math.floorDiv((int) Math.floor(x0 / (double) scale - marginPx - 1), cell);
         int cj1 = Math.floorDiv((int) Math.ceil((x0 + W2) / (double) scale + marginPx + 1), cell);
+        java.util.List<RiverRouter.CellRivers> cells = new java.util.ArrayList<>();
         for (int ci = ci0; ci <= ci1; ci++) {
             for (int cj = cj0; cj <= cj1; cj++) {
                 RiverRouter.CellRivers cr = router.cell(ci, cj);
-                if (cr.isEmpty()) continue;
+                if (!cr.isEmpty()) cells.add(cr);
+            }
+        }
+        banks(fade, floorMin, preCarve, cells, H2, W2, z0, x0, scale, bm);
+    }
+
+    /** Keep the ground above the water this far out from the carved banks (m). */
+    private static final float CLAMP = 40f;
+
+    /** The fade and the lowest heights beside the rivers and lakes of these cells. */
+    static void banks(float[] fade, float[] floorMin, float[] preCarve, java.util.List<RiverRouter.CellRivers> cells,
+                      int H2, int W2, int z0, int x0, int scale, float bm) {
+        final float near = 30f;           // fade distance beyond the carved banks (m)
+        final float clampDist = CLAMP, marginPx = (clampDist + 2f * bm) / RES;
+        // The pieces of a river overlap many times over: a block is beside dozens of them, of which one or two count. First,
+        // for squares of blocks, how far beyond a bank all of the square is at most, and what its lowest height is at least.
+        final int S = SQUARE, across = (W2 + S - 1) / S, squares = (H2 + S - 1) / S * across;
+        float[] most = new float[squares], low = new float[squares];
+        java.util.Arrays.fill(most, Float.MAX_VALUE);
+        java.util.Arrays.fill(low, -Float.MAX_VALUE);
+        for (int pass = 0; pass < 2; pass++) {
+            for (RiverRouter.CellRivers cr : cells) {
                 int oz = z0 - cr.oi * scale, ox = x0 - cr.oj * scale;   // the window as the cell's rivers count it
-                for (RiverRouter.Lake lk : cr.lakes) {
+                // (places are floats; far from where they are counted from they are a little off)
+                float off = 0.1f + 16f * RES * Math.ulp((Math.max(Math.abs((float) oz), Math.abs((float) ox)) + Math.max(H2, W2)) / scale);
+                if (pass == 0) for (RiverRouter.Lake lk : cr.lakes) {
                     int r0 = Math.max(0, (int) Math.floor((lk.minI - marginPx) * scale) - oz);
                     int r1 = Math.min(H2, (int) Math.ceil((lk.maxI + marginPx) * scale) - oz + 1);
                     int c0 = Math.max(0, (int) Math.floor((lk.minJ - marginPx) * scale) - ox);
@@ -1051,21 +1084,40 @@ final class GroundDetail {
                         float l2 = di * di + dj * dj;
                         float ext2 = lim * lim;
                         float lvA = rc.level[k], lvB = rc.level[k + 1];
-                        for (int r = r0; r < r1; r++) {
-                            float pi = (oz + r + 0.5f) / scale;
-                            for (int c = c0; c < c1; c++) {
-                                float pj = (ox + c + 0.5f) / scale;
-                                float t = l2 > 0f ? ((pi - ai) * di + (pj - aj) * dj) / l2 : 0f;
-                                t = Math.max(0f, Math.min(1f, t));
-                                float qi = ai + t * di - pi, qj = aj + t * dj - pj;
-                                float q2 = qi * qi + qj * qj;
-                                if (q2 >= ext2) continue;
-                                float d = (float) Math.sqrt(q2) * RES;
-                                float beyond = d - (carvedA + t * (carvedB - carvedA));
-                                if (beyond > clampDist) continue;
-                                int p = r * W2 + c;
-                                fade[p] = Math.min(fade[p], smoothstep(bm, bm + near, beyond));
-                                floorMin[p] = Math.max(floorMin[p], lvA + t * (lvB - lvA) + 1f - easing(Math.max(0f, beyond), clampDist));
+                        for (int a = r0 / S; a <= (r1 - 1) / S; a++) {
+                            for (int b = c0 / S; b <= (c1 - 1) / S; b++) {
+                                int q = a * across + b, ra = a * S, rb = Math.min(H2, ra + S), ca = b * S, cb = Math.min(W2, ca + S);
+                                // from the middle of the square to the piece, and from there to its farthest block
+                                double mi = (oz + 0.5 * (ra + rb)) / scale - ai, mj = (ox + 0.5 * (ca + cb)) / scale - aj;
+                                double at = l2 > 0f ? Math.max(0, Math.min(1, (mi * di + mj * dj) / l2)) : 0;
+                                double away = Math.hypot(at * di - mi, at * dj - mj), half = Math.hypot(rb - ra - 1, cb - ca - 1) / (2 * scale);
+                                if (pass == 0) {
+                                    float far = Math.max(0f, (float) ((away + half) * RES) - Math.min(carvedA, carvedB) + off);
+                                    if (far >= clampDist) continue;
+                                    most[q] = Math.min(most[q], far);
+                                    low[q] = Math.max(low[q], Math.min(lvA, lvB) + 1f - easing(far, clampDist) - 0.01f);
+                                    continue;
+                                }
+                                float near0 = (float) ((away - half) * RES) - Math.max(carvedA, carvedB) - off;
+                                if (near0 > clampDist || (fade == null || near0 >= bm + near || near0 >= most[q])
+                                        && Math.max(lvA, lvB) + 1f - easing(Math.max(0f, near0), clampDist) + 0.01f <= low[q]) continue;
+                                for (int r = Math.max(r0, ra); r < Math.min(r1, rb); r++) {
+                                    float pi = (oz + r + 0.5f) / scale;
+                                    for (int c = Math.max(c0, ca), ce = Math.min(c1, cb); c < ce; c++) {
+                                        float pj = (ox + c + 0.5f) / scale;
+                                        float t = l2 > 0f ? ((pi - ai) * di + (pj - aj) * dj) / l2 : 0f;
+                                        t = Math.max(0f, Math.min(1f, t));
+                                        float qi = ai + t * di - pi, qj = aj + t * dj - pj;
+                                        float q2 = qi * qi + qj * qj;
+                                        if (q2 >= ext2) continue;
+                                        float d = (float) Math.sqrt(q2) * RES;
+                                        float beyond = d - (carvedA + t * (carvedB - carvedA));
+                                        if (beyond > clampDist) continue;
+                                        int p = r * W2 + c;
+                                        if (fade != null) fade[p] = Math.min(fade[p], smoothstep(bm, bm + near, beyond));
+                                        floorMin[p] = Math.max(floorMin[p], lvA + t * (lvB - lvA) + 1f - easing(Math.max(0f, beyond), clampDist));
+                                    }
+                                }
                             }
                         }
                     }
@@ -1073,6 +1125,9 @@ final class GroundDetail {
             }
         }
     }
+
+    /** Side (blocks) of the squares whose far-off pieces of river are passed over together. */
+    private static final int SQUARE = 16;
 
     // ------------------------------------------------------------------------------------------
 
