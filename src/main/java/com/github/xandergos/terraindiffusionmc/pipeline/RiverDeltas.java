@@ -787,6 +787,27 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         return o;
     }
 
+    /**
+     * Takes back what a later step has raised on the ground a river has laid down: the cliffs of a planet's coasts rise from any low land by the
+     * sea, and would stand on the bars of a delta. The delta's own mark decides ({@link #height}: how much of the ground is the river's), not the
+     * height of the ground; toward the old land the raised ground comes in as the mark fades.
+     *
+     * @param up     the ground (m) per block after that step, from native row {@code i0}, column {@code j0} on; changed in place
+     * @param plain  the same before it
+     * @param before the ground (m) per native pixel before the deltas, one pixel wider all round
+     */
+    void keep(float[][] up, float[][] plain, int i0, int j0, int scale, float[] before) {
+        int H = up.length, W = up[0].length, nH = H / scale + 2, nW = W / scale + 2;
+        float[] b = biomes(nH, nW, i0 - 1, j0 - 1, before);
+        if (b == null) return;
+        float[] own = WaterContext.upsample(b, 0, nH, nW, i0 - 1, j0 - 1, H, W, i0 * scale, j0 * scale, scale);
+        for (int r = 0; r < H; r++)
+            for (int c = 0; c < W; c++) {
+                float w = own[r * W + c];
+                if (w > 0f && up[r][c] != plain[r][c]) up[r][c] = plain[r][c] + (up[r][c] - plain[r][c]) * (1f - sm(2f * w));
+            }
+    }
+
     /** Takes the beach off a delta's muddy shores ({@code zones} of {@link CoastStep}, per block): mud and marsh reach the water there. */
     static void muddy(short[] zones, int H, int W, int i0, int j0, int scale) {
         float[][] d = WaterContext.delta(H, W, i0, j0, scale);

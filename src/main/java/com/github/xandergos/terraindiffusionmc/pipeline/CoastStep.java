@@ -160,8 +160,9 @@ public final class CoastStep {
                         || b == com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.SALT_MARSH
                         || b == com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.TIDAL_MUDFLATS
                         || b == com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.FRESHWATER_MARSH
-                        || b == com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.REED_BED
-                        || b == com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.NIPA_PALM_SWAMP) {
+                        // (since the deltas: an older world keeps the beaches it has)
+                        || com.github.xandergos.terraindiffusionmc.world.WorldDeltas.all() && (b == com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.REED_BED
+                        || b == com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.NIPA_PALM_SWAMP)) {
                     zones[i] = 0;
                     continue;
                 }

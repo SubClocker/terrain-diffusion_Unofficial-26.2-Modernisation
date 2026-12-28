@@ -448,6 +448,19 @@ depth, on a grid of 128 x 128 cells of 45 to 190 m. Step by step
 5. the river breaks out to a nearer bay where the way to its mouth has become more than twice as long, and arms that get less than
    12 m³/s, or run side by side without room for land between them, silt up.
 
+**Banks.** At the end every arm that still runs gets its banks, from the head of the delta down to a width and a half before its
+mouths: land of about 0.7 of the arm's width on either side, at least 1.3 cells of the grid, wider here and narrower there. A river keeps its banks
+as long as it runs, because every flood sets mud down beside it. In the steps above an arm could leave a tongue of sand narrower than its own bed,
+and the waves could wear its sides off once its mouth had moved on; at the largest mouth looked at with the real terrain models an arm
+crossed two kilometres of open sea that way and ran into the land again. The banks are mud, without a beach, and as old as the
+arm is there. A bay they shut off stays as a lagoon, a gap of fewer than 12 cells silts up, and where they would shut the mouth of
+another arm its way out to sea stays open; an arm whose whole way out lies on land that others have built silts up. The widths are the
+mod's own setting.
+
+**No cliffs on it.** In planet worlds low land beside the sea rises to a cliff where the planet marks its coast as cliffed. The bars of a
+delta are such low land, but laid down by the river: the delta hands on how much of the ground is the river's, and there the
+rise is taken back, coming in over the delta's landward edge. Long islands in a wide arm stand up to one block above the rest.
+
 All mouths together carry what the river brings. Where waves could carry off more than six times the river's sand it builds nothing.
 Of two mouths close together the larger river has the delta.
 
@@ -742,6 +755,13 @@ versions 1 to 3 keep the mouths they have (`feature_versions` key `deltas`).
 - To mend after preview 39: a river mouth without a delta widens within its own drainage cell only. Where the river comes
   into that cell less than about a kilometre before the sea, it is suddenly wider at the cell's border, with a straight edge.
   Measured on real ground: 164 m of half width before the border and 294 m after it, for a river of 1,479 m³/s.
+- To mend after preview 39, in new worlds only: cliffs on old low land beside large mouths. In planet worlds the step that raises cliffed
+  coasts (`PlanetCliffs`) also raises the flood plain of a river there, though a flood plain is flat. It keeps clear of the channel by
+  the height of the rise, 250 m at most, whatever the river's size. Measured on real ground: of the dry low land within 250 m of river water
+  19 % at one large mouth and 27 % at another ends more than 10 m above the 30 m ground. On a delta's own ground this is mended (see "No cliffs on it" above). For the rest
+  the mark could come from the river's course, which already carries the width of its flood plain (`RiverRouter.Reach.plain`): no rise
+  within the half width of the channel plus that width, and none on ground less than a bankfull depth above the river's water (`Reach.level`,
+  `Reach.depth`) that joins it, the rise coming in over the valley side beyond.
 - To mend after preview 39: here and there a single column of a brook lies one block lower than the water before and after it. The
   rule that keeps water from standing more than 2 m over a low bank judges each column alone and lowers just that one.
 - To do after preview 39: a delta at the head of a bay. A river whose mouth lies in an inlet, with less than 12 % water within

@@ -65,6 +65,10 @@ public final class DeltaGrowth {
     static final float LEAST_Q = 12f;
     /** The tide's water falls to a third every this share of the delta's length up an arm. */
     static final float TIDE_UP = 0.2f;
+    /** Land that stands beside an arm, in widths of the arm, and least of it (cells); the last stretch before a mouth that has none (widths). */
+    static final float BANK_W = 0.7f, BANK_LEAST = 1.3f, BANK_FREE = 1.5f;
+    /** Water (cells) that silts up when banks shut it off; a larger one stays as a lagoon. */
+    static final int BANK_POOL = 12;
     /** Cells of sea kept free at the grid's rim. */
     static final int RIM = 7;
 
@@ -302,6 +306,7 @@ public final class DeltaGrowth {
         shut(pools());
         measure();
         for (int a = 0; a < arms.size(); a++) wind(a);
+        banks();
     }
 
     /** Notes the cells that have become land since the last time: when, and how open their shore lay. */
@@ -388,7 +393,7 @@ public final class DeltaGrowth {
                 for (int d = -4; d <= 4 && !open; d++)
                     for (int e = -4; e <= 4 && !open; e++)
                         open = d * d + e * e <= 16 && r + d >= 0 && c + e >= 0 && r + d < n && c + e < n && sea[(r + d) * n + c + e];
-                if (open) continue;
+                if (open && !blind(m)) continue;
                 silt(a);
                 more = true;
             }
@@ -755,6 +760,193 @@ public final class DeltaGrowth {
                 m.r[k] = 0.25f * m.r[k - 1] + 0.5f * m.r[k] + 0.25f * m.r[k + 1];
                 m.c[k] = 0.25f * m.c[k - 1] + 0.5f * m.c[k] + 0.25f * m.c[k + 1];
             }
+    }
+
+    /** Cells of new land the banks made, and mouths kept open through them. */
+    public int banked, reopened;
+
+    /**
+     * The banks of every arm that runs, from the head down to just before its mouths. A river keeps its banks as long as it runs: every
+     * flood sets mud down beside it. In the steps above an arm can leave a tongue of sand narrower than its bed, and the waves can wear
+     * its sides off again once its mouth has moved on; the arm would then cross the open sea and run into land again. The mud is as old as the arm there.
+     * A bay that the banks shut off stays as a lagoon, a small gap silts up. No bank shuts the mouth of another arm off from the sea.
+     */
+    private void banks() {
+        float[] was = land.clone();
+        // the sea before every mouth stays free
+        boolean[] free = new boolean[n * n];
+        for (Arm m : arms) {
+            if (!m.mouth || m.dead) continue;
+            float[] o = out(m);
+            float room = o[3] + 0.8f;
+            for (float u = 0f; u <= o[2] + 1.5f; u += 0.5f) {
+                float r = m.r[m.n - 1] + u * o[0], c = m.c[m.n - 1] + u * o[1];
+                for (int y = Math.max(0, (int) (r - room)); y <= Math.min(n - 1, (int) (r + room) + 1); y++)
+                    for (int z = Math.max(0, (int) (c - room)); z <= Math.min(n - 1, (int) (c + room) + 1); z++)
+                        if ((y - r) * (y - r) + (z - c) * (z - c) <= room * room) free[y * n + z] = true;
+            }
+        }
+        for (int id = 0; id < arms.size(); id++) {
+            Arm m = arms.get(id);
+            if (m.dead || m.share <= 0f || m.n < 3) continue;
+            float end = 1f, a = next() * 6.2832f, b = next() * 6.2832f;
+            for (Arm o : arms) if (o.from == id && !o.dead) end = Math.min(end, o.born);
+            end = Math.max(end, m.born);
+            for (int k = 0; k < m.n; k++) {
+                float w = width(id, k) / s.dx, left = below[id] + 0.25f * (m.n - 1 - k), on = sm((left - BANK_FREE * w) / (2f * w));
+                if (on <= 0f) continue;
+                int k0 = Math.max(0, k - 2), k1 = Math.min(m.n - 1, k + 2);
+                float r = m.r[k], c = m.c[k], dr = m.r[k1] - m.r[k0], dc = m.c[k1] - m.c[k0];
+                float beside = Math.max(BANK_LEAST, BANK_W * w), turn = 0.25f * k * 6.2832f / (6f * w + 8f), age = m.born + (end - m.born) * k / (m.n - 1f);
+                int reach = (int) Math.ceil(0.5f * w + 1.4f * beside + 2f);
+                int r0 = Math.max(1, Math.round(r) - reach), r1 = Math.min(n - 2, Math.round(r) + reach), c0 = Math.max(1, Math.round(c) - reach), c1 = Math.min(n - 2, Math.round(c) + reach);
+                for (int y = r0; y <= r1; y++)
+                    for (int z = c0; z <= c1; z++) {
+                        float dy = y - r, dz = z - c;
+                        // (wider here and narrower there, each side for itself)
+                        float wide = beside * (1f + 0.4f * (float) Math.sin(dy * dc - dz * dr >= 0f ? turn + a : 1.3f * turn + b));
+                        float f = 1f / (1f + (float) Math.exp(-(on * (0.5f * w + wide) - Math.sqrt(dy * dy + dz * dz)) / (0.5f * EPS)));
+                        int x = y * n + z;
+                        if (f <= land[x] || free[x]) continue;
+                        land[x] = f;
+                        if (f > 0.5f && born[x] > 1f) {
+                            born[x] = age;
+                            open[x] = 0f;
+                        }
+                    }
+            }
+        }
+        boolean[] before = sea(was), now = sea(land);
+        for (Arm m : arms) {
+            if (!m.mouth || m.dead) continue;
+            // the water nearest to its mouth must still lead out to sea
+            int from = -1, r = clamp(m.r[m.n - 1]), c = clamp(m.c[m.n - 1]);
+            float best = Float.MAX_VALUE;
+            for (int y = Math.max(0, r - 5); y <= Math.min(n - 1, r + 5); y++)
+                for (int z = Math.max(0, c - 5); z <= Math.min(n - 1, c + 5); z++) {
+                    float d = (y - m.r[m.n - 1]) * (y - m.r[m.n - 1]) + (z - m.c[m.n - 1]) * (z - m.c[m.n - 1]);
+                    if (before[y * n + z] && d < best) {
+                        best = d;
+                        from = y * n + z;
+                    }
+                }
+            if (from < 0 || now[from]) continue;
+            clear(from, before, now, was, 1f + 0.5f * HydroNetwork.width(m.share * s.q) / s.dx);
+            now = sea(land);
+            reopened++;
+        }
+        slivers(before, now);
+        for (int x = 0; x < n * n; x++) {
+            if (land[x] <= 0.5f && was[x] <= 0.5f) born[x] = 2f;
+            else if (was[x] <= 0.5f) banked++;
+        }
+    }
+
+    /** The water that is joined to the grid's rim. */
+    private boolean[] sea(float[] f) {
+        boolean[] out = new boolean[n * n];
+        int[] q = new int[n * n];
+        int tail = 0;
+        for (int k = 0; k < n; k++)
+            for (int x : new int[]{k, (n - 1) * n + k, k * n, k * n + n - 1})
+                if (f[x] <= 0.5f && !out[x]) {
+                    out[x] = true;
+                    q[tail++] = x;
+                }
+        for (int head = 0; head < tail; head++) {
+            int x = q[head], r = x / n, c = x - r * n;
+            for (int d = 0; d < 4; d++) {
+                int rr = r + (d == 0 ? 1 : d == 1 ? -1 : 0), cc = c + (d == 2 ? 1 : d == 3 ? -1 : 0), y = rr * n + cc;
+                if (rr < 0 || cc < 0 || rr >= n || cc >= n || out[y] || f[y] > 0.5f) continue;
+                out[y] = true;
+                q[tail++] = y;
+            }
+        }
+        return out;
+    }
+
+    /** The way out of an arm's mouth into the sea, as {@link RiverDelta} lays it: its direction and length (cells), and half the arm's width there. */
+    private float[] out(Arm m) {
+        float w = HydroNetwork.width(Math.max(LEAST_Q, m.share * s.q)) * (1f + Math.max(0f, s.tide)) / s.dx;
+        int e = m.n - 1, b = Math.max(0, e - Math.max(1, Math.round(6f * w)));
+        float dr = m.r[e] - m.r[b], dc = m.c[e] - m.c[b], l = (float) Math.hypot(dr, dc) + 1e-6f;
+        return new float[]{dr / l, dc / l, RiverDelta.OUT * Math.min(150f / s.dx, 0.7f * w), 0.5f * w};
+    }
+
+    /** Whether the whole way out of an arm's mouth lies on land that others have built before it, over the arm's width. */
+    private boolean blind(Arm m) {
+        float[] o = out(m);
+        for (int k = 1; k <= 4; k++)
+            for (int side = -1; side <= 1; side++) {
+                float u = 0.25f * k * o[2], v = 0.7f * side * o[3];
+                if (at(land, m.r[m.n - 1] + u * o[0] + v * o[1], m.c[m.n - 1] + u * o[1] - v * o[0]) <= 0.5f) return false;
+            }
+        return true;
+    }
+
+    /** Takes the banks away again along the shortest way over water that was open before, from a cell to the open sea. */
+    private void clear(int from, boolean[] before, boolean[] now, float[] was, float room) {
+        int[] q = new int[n * n], back = new int[n * n];
+        Arrays.fill(back, -2);
+        int tail = 0, end = -1;
+        q[tail++] = from;
+        back[from] = -1;
+        for (int head = 0; head < tail && end < 0; head++) {
+            int x = q[head], r = x / n, c = x - r * n;
+            if (now[x]) end = x;
+            for (int d = 0; d < 4; d++) {
+                int rr = r + (d == 0 ? 1 : d == 1 ? -1 : 0), cc = c + (d == 2 ? 1 : d == 3 ? -1 : 0), y = rr * n + cc;
+                if (rr < 0 || cc < 0 || rr >= n || cc >= n || back[y] != -2 || !before[y]) continue;
+                back[y] = x;
+                q[tail++] = y;
+            }
+        }
+        int far = (int) Math.ceil(room);
+        for (int x = end; x >= 0; x = back[x]) {
+            int r = x / n, c = x - r * n;
+            for (int y = Math.max(0, r - far); y <= Math.min(n - 1, r + far); y++)
+                for (int z = Math.max(0, c - far); z <= Math.min(n - 1, c + far); z++)
+                    if ((y - r) * (y - r) + (z - c) * (z - c) <= room * room) land[y * n + z] = was[y * n + z];
+        }
+    }
+
+    /** Small gaps that the banks shut off from the sea silt up. */
+    private void slivers(boolean[] before, boolean[] now) {
+        int[] q = new int[n * n];
+        boolean[] seen = new boolean[n * n];
+        for (int x0 = 0; x0 < n * n; x0++) {
+            if (seen[x0] || !before[x0] || now[x0] || land[x0] > 0.5f) continue;
+            int tail = 0;
+            float age = 0f;
+            q[tail++] = x0;
+            seen[x0] = true;
+            for (int head = 0; head < tail; head++) {
+                int x = q[head];
+                for (int d = 0; d < 4; d++) {
+                    // (never at the grid's rim: that is the open sea's)
+                    int y = x + (d == 0 ? 1 : d == 1 ? -1 : d == 2 ? n : -n);
+                    if (land[y] > 0.5f) {
+                        if (born[y] <= 1f) age = Math.max(age, born[y]);
+                    } else if (!seen[y]) {
+                        seen[y] = true;
+                        q[tail++] = y;
+                    }
+                }
+            }
+            if (tail >= BANK_POOL) continue;
+            for (int k = 0; k < tail; k++)
+                for (int d = -1; d <= 1; d++)
+                    for (int e = -1; e <= 1; e++) {
+                        int x = q[k] + d * n + e;
+                        if (d != 0 || e != 0) {
+                            if (land[x] > 0.5f) land[x] = Math.max(land[x], 0.8f);
+                            continue;
+                        }
+                        land[x] = 0.8f;
+                        born[x] = Math.min(age, 0.9f);
+                        open[x] = 0f;
+                    }
+        }
     }
 
     /** Way (cells) from an arm's end down to the nearest mouth, and from the head down to the farthest. */

@@ -1657,13 +1657,17 @@ public final class LocalTerrainProvider {
         // the ground before the sea cliffs and scarps, for the hills to be laid under them
         float[][] elevNoCliffs = null;
         if (PlanetCliffs.ON && scale >= 2 && pipeline.planet() != null) {
-            if (HillRelief.on(scale)) {
+            boolean delta = RiverDeltas.on() && !pipeline.deltas().near(i1p, j1p, i2p, j2p).isEmpty();
+            if (HillRelief.on(scale) || delta) {
                 elevNoCliffs = new float[elevUp.length][];
                 for (int r = 0; r < elevUp.length; r++) elevNoCliffs[r] = elevUp[r].clone();
             }
             elevBigEarly = pipeline.get(i1n - P, j1n - P, i2n + P, j2n + P, false)[0];
             PlanetCliffs.apply(elevUp, scale, i1p, j1p, elevBigEarly, (i2n - i1n) + 2 * P, (j2n - j1n) + 2 * P, i1n - P, j1n - P,
                     i1n, j1n, i2n, j2n, (13 + scale) / scale + 2, pipeline.planet(), rivers());
+            // no cliff stands on ground a river has laid down
+            if (delta) pipeline.deltas().keep(elevUp, elevNoCliffs, i1p, j1p, scale,
+                    pipeline.getElevationBeforeDeltas(i1p - 1, j1p - 1, i2p + 1, j2p + 1));
         }
 
         // Crop offsets in the upsampled array

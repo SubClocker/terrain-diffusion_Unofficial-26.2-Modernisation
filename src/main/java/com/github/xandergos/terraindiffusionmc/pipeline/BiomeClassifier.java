@@ -1075,7 +1075,7 @@ public final class BiomeClassifier {
             case PINYON_JUNIPER_WOODLAND -> 0.2f * r(x.elev, 1800, 2500) + 0.1f * r(x.dry, 0.8f, 1f) - 0.15f; // gambel oak: higher
             // potholes: kettles in the hummocky till of the ice sheets' southern plains, nowhere else
             case MIXED_GRASS_PRAIRIE -> x.till < 0.3f ? NO : 0.35f * inv(x.relief, 10, 40);
-            case SALT_MARSH -> x.highWater <= 0f ? NO : 0.6f * inv(x.elev, 0.08f * x.highWater, 0.4f * x.highWater) - 0.4f;            // mudflats: under water at every tide
+            case SALT_MARSH -> x.highWater <= 0f && (x.delta > 0f || com.github.xandergos.terraindiffusionmc.world.WorldDeltas.all()) ? NO : 0.6f * inv(x.elev, 0.08f * x.highWater, 0.4f * x.highWater) - 0.4f;            // mudflats: under water at every tide
             case OAK_SAVANNA -> prov(x, Province.SANDSTONE, Province.GRANITE) ? 0.2f : -0.08f;                // barrens: sandy
             case ASPEN_PARKLAND -> 0.25f * r(x.dry, 1.2f, 1.7f) - 0.12f;                                      // aspen groves: moister
             case LICHEN_WOODLAND -> NO;                                                                       // muskeg: see mire()

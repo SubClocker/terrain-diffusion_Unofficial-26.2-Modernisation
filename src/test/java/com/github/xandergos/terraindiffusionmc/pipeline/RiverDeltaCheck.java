@@ -22,6 +22,7 @@ import java.util.Map;
  * at the mouth of a river of over 100 m³/s, once as its coast is, once ruled by the river, once by the waves and once by the tide, the first two on flat land too:
  * <ul>
  *   <li>all mouths together carry what the river brings;</li>
+ *   <li>every arm runs between banks from the delta's head down to just before its mouth, and every mouth has open water out to sea;</li>
  *   <li>the ground and the arms are the same to the last bit whichever window is asked for, in whatever order, and also when
  *       the delta was grown ahead of time;</li>
  *   <li>the new land is low, and beaches lie where the waves rule and not where the river does;</li>
@@ -129,6 +130,10 @@ public final class RiverDeltaCheck {
             }
         say(Math.abs(sum - d.q) <= 0.02f * d.q, "%s: the river brings %.0f m3/s, its %d mouth(s) carry %.1f", name, d.q, mouths, sum);
 
+        banks(name, d);
+
+        if (wants(name, "ground")) kept(p, name, all, d);
+
         if (wants(name, "ground")) d = ground(p, name, sand, waves, tide, all, d);
 
         // finished tiles at the mouths and on the plain
@@ -138,12 +143,15 @@ public final class RiverDeltaCheck {
             if (!wants(name, "" + s)) continue;
             scale.set(null, s);
             int river = 0, dry = 0, edge = 0, step = 0, seen = 0, bank = 0, wall = 0;
+            Finished f = new Finished();
             for (RiverRouter.Reach r : d.arms) {
                 if (!r.mouth || seen >= 3) continue;
                 seen++;
                 int z = Math.floorDiv(Math.round(r.i[r.n - 5] * s), 256) * 256, x = Math.floorDiv(Math.round(r.j[r.n - 5] * s), 256) * 256;
                 var l = LocalTerrainProvider.getInstance().fetchHeightmap(z, x, z + 256, x + 256);
                 var m = LocalTerrainProvider.getInstance().fetchHeightmap(z, x + 256, z + 256, x + 512);
+                f.add(p, l, z, x, s);
+                f.add(p, m, z, x + 256, s);
                 for (var t : List.of(l, m)) {
                     if (t.water == null) continue;
                     for (int y = 0; y < 256; y++) for (int c = 0; c < 256; c++) {
@@ -166,6 +174,9 @@ public final class RiverDeltaCheck {
                 }
             }
             say(river > 0 && dry == 0 && step == 0, "%s, scale %d: %d river columns at the mouths, %d without water; %d places where water crosses a tile's border, %d with a step", name, s, river, dry, edge, step);
+            // (a block at most: a step may round up over uneven ground, but nothing stands on what the river has laid down)
+            say(f.n > 0 && f.high == 0 && f.over <= 0.01f * f.n, "%s, scale %d: %d columns of new land in finished tiles, their height %d m in the middle, 95 %% under %d m, %d m at most;"
+                    + " %d more than %.1f m over the highest of the nine pixels of 30 m round them, %d more than a block; biomes%s", name, s, f.n, f.at(0.5f), f.at(0.95f), f.at(1f), f.over, Finished.OVER, f.high, f.biomes());
             // (but where the channel runs out over the bed of the sea, which stays as it is)
             say(wall <= 0.01f * bank, "%s, scale %d: %d columns of water at sea level beside the bank, %d deeper than a block", name, s, bank, wall);
             RiverRouter.Reach first = d.arms.get(0);
@@ -178,6 +189,170 @@ public final class RiverDeltaCheck {
             done(name, "" + s);
         }
         scale.set(null, 8);
+    }
+
+    /** The new land of a delta in finished tiles against the 30 m ground it was made from. */
+    private static final class Finished {
+        /** What later steps may add to the highest of the nine 30 m pixels round a column (m), set down before the first look at the finished ground. */
+        static final float OVER = 1.5f;
+        int n, over, high;
+        final int[] heights = new int[1000];
+        final Map<String, Integer> kinds = new java.util.HashMap<>();
+
+        void add(WorldPipeline p, LocalTerrainProvider.HeightmapData t, int z, int x, int s) {
+            float[][] own = WaterContext.delta(256, 256, z, x, s);
+            if (own == null) return;
+            int i0 = Math.floorDiv(z, s) - 2, j0 = Math.floorDiv(x, s) - 2, w = 256 / s + 4;
+            float[] ground = p.getFineElevation(i0, j0, i0 + w, j0 + w), plain = p.getElevationBeforeDeltas(i0, j0, i0 + w, j0 + w);
+            for (int y = 0; y < 256; y++)
+                for (int c = 0; c < 256; c++) {
+                    int a = Math.floorDiv(z + y, s) - i0, b = Math.floorDiv(x + c, s) - j0, h = t.heightmap[y][c];
+                    if (own[0][y * 256 + c] <= 0.5f || plain[a * w + b] >= 0f || h < 0 || t.water != null && t.water[y][c] != LocalTerrainProvider.HeightmapData.NO_WATER) continue;
+                    float top = -1e9f;
+                    for (int d = -1; d <= 1; d++) for (int e = -1; e <= 1; e++) top = Math.max(top, ground[(a + d) * w + b + e]);
+                    n++;
+                    heights[Math.min(999, h)]++;
+                    kinds.merge(String.valueOf(com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.byId(t.biomeIds[y][c])), 1, Integer::sum);
+                    if (h > Math.max(0f, top) + OVER) over++;
+                    if (h > Math.max(0f, top) + OVER + 30f / s) high++;
+                }
+        }
+
+        /** Height (m) under which a share of the columns lies. */
+        int at(float share) {
+            int k = 0;
+            for (long sum = heights[0]; sum < share * n && k < 999; sum += heights[++k]) ;
+            return k;
+        }
+
+        String biomes() {
+            StringBuilder b = new StringBuilder();
+            kinds.entrySet().stream().sorted((u, v) -> v.getValue() - u.getValue()).limit(5).forEach(e -> b.append(String.format(Locale.ROOT, " %s %.1f %%", e.getKey(), 100f * e.getValue() / n)));
+            return b.toString();
+        }
+    }
+
+    /**
+     * No cliff of a planet's coast stands on a delta. The made-up world has no planet and no cliffs, so all land is raised here by hand,
+     * by 100 m: on the ground the river has laid down nothing of it may be left, outside the delta all of it.
+     */
+    private static void kept(WorldPipeline p, String name, RiverDeltas all, RiverDelta d) {
+        int s = 4, w = 240, own = 0, left = 0, old = 0, lost = 0;
+        for (int part = 0; part < 9; part++) {
+            int size = (int) (d.n * d.px), i0 = d.oi + part / 3 * (size - w) / 2, j0 = d.oj + part % 3 * (size - w) / 2;
+            float[] ground = p.getFineElevation(i0, j0, i0 + w, j0 + w), before = p.getElevationBeforeDeltas(i0 - 1, j0 - 1, i0 + w + 1, j0 + w + 1);
+            float[] mark = all.biomes(w, w, i0, j0, p.getElevationBeforeDeltas(i0, j0, i0 + w, j0 + w));
+            float[][] plain = new float[w * s][w * s], up = new float[w * s][w * s];
+            for (int y = 0; y < w * s; y++)
+                for (int x = 0; x < w * s; x++) {
+                    plain[y][x] = ground[y / s * w + x / s];
+                    up[y][x] = plain[y][x] < 0f ? plain[y][x] : plain[y][x] + 100f;
+                }
+            all.keep(up, plain, i0, j0, s, before);
+            for (int y = 1; y < w - 1; y++)
+                for (int x = 1; x < w - 1; x++) {
+                    if (ground[y * w + x] < 0f) continue;
+                    float low = 1f, high = 0f;
+                    for (int e = -1; e <= 1; e++) for (int c = -1; c <= 1; c++) {
+                        low = Math.min(low, mark == null ? 0f : mark[(y + e) * w + x + c]);
+                        high = Math.max(high, mark == null ? 0f : mark[(y + e) * w + x + c]);
+                    }
+                    float more = up[y * s + 1][x * s + 2] - plain[y * s + 1][x * s + 2];
+                    if (low > 0.5f) {
+                        own++;
+                        if (more > 0.01f) left++;
+                    } else if (high <= 0f) {
+                        old++;
+                        if (more < 99.9f) lost++;
+                    }
+                }
+        }
+        say(own > 0 && left == 0 && old > 0 && lost == 0, "%s: all land raised by 100 m as if by a cliff: on %d pixels of the river's own ground %d still stand up, on %d outside the delta %d have lost it", name, own, left, old, lost);
+    }
+
+    /** Whether every arm has land on both sides, but for its last four widths before a mouth, and whether the water at every mouth leads out to the delta's rim. */
+    private static void banks(String name, RiverDelta d) {
+        int arms = d.arms.size(), points = 0, bare = 0, shut = 0;
+        float[] left = new float[arms];
+        // the way (m) from an arm's end down to the nearest mouth
+        for (int round = 0; round < arms; round++)
+            for (int a = 0; a < arms; a++) {
+                RiverRouter.Reach r = d.arms.get(a);
+                float low = r.mouth ? 0f : Float.MAX_VALUE;
+                for (int b = 0; b < arms && !r.mouth; b++) {
+                    RiverRouter.Reach o = d.arms.get(b);
+                    if (b != a && Math.hypot(o.i[0] - r.i[r.n - 1], o.j[0] - r.j[r.n - 1]) < 0.3) low = Math.min(low, left[b] + o.along[land(o)]);
+                }
+                left[a] = low == Float.MAX_VALUE ? 0f : low;
+            }
+        float cell = d.px * 30f, most = 0f;
+        StringBuilder where = new StringBuilder();
+        for (int a = 0; a < arms; a++) {
+            RiverRouter.Reach r = d.arms.get(a);
+            int e = land(r);
+            float from = -1f, worst = 0f;
+            for (int k = 0; k <= e; k++) {
+                int u = Math.max(0, k - 1), v = Math.min(e, k + 1);
+                float di = r.i[v] - r.i[u], dj = r.j[v] - r.j[u], l = (float) Math.hypot(di, dj) + 1e-6f, off = (r.halfWidth[k] + 0.4f * cell) / 30f;
+                boolean open = false;
+                if (r.along[e] - r.along[k] + left[a] > 8f * r.halfWidth[k]) {
+                    points++;
+                    for (int s = -1; s <= 1; s += 2) open |= d.at(d.shore, r.i[k] + s * off * dj / l - (d.oi - RiverRouter.origin(ci)), r.j[k] - s * off * di / l - (d.oj - RiverRouter.origin(cj))) <= 0f;
+                }
+                if (open && from < 0f) from = r.along[k];
+                if (open && r.along[k] - from > 4f * r.halfWidth[k] + 2f * cell) worst = Math.max(worst, r.along[k] - from);
+                if (!open) from = -1f;
+            }
+            if (worst > 0f) {
+                bare++;
+                where.append(String.format(Locale.ROOT, " (arm %d over %.0f m)", a, worst));
+                most = Math.max(most, worst);
+            }
+            if (!r.mouth) continue;
+            // (its way out may not lie on land over the arm's whole width, and the water it comes to leads out to sea)
+            boolean water = false;
+            for (int k = r.n - RiverDelta.OUT; k < r.n; k++)
+                for (int s = -1; s <= 1; s++) {
+                    float di = r.i[k] - r.i[k - 1], dj = r.j[k] - r.j[k - 1], l = (float) Math.hypot(di, dj) + 1e-6f, off = 0.7f * s * r.halfWidth[r.n - 1 - RiverDelta.OUT] / 30f;
+                    water |= d.at(d.shore, r.i[k] + off * dj / l - (d.oi - RiverRouter.origin(ci)), r.j[k] - off * di / l - (d.oj - RiverRouter.origin(cj))) <= 0f;
+                }
+            if (!water || !seaward(d, r.i[r.n - 1] - (d.oi - RiverRouter.origin(ci)), r.j[r.n - 1] - (d.oj - RiverRouter.origin(cj)))) shut++;
+        }
+        say(points > 0 && bare == 0 && shut == 0, "%s: %d arms looked at in %d places, %d run through open water over a stretch%s; %d mouths without a way out to sea; %d cells of bank set down, %d mouths kept open", name, arms, points, bare, where, shut,
+                d.growth.banked, d.growth.reopened);
+    }
+
+    /** The last vertex of an arm that lies on the delta: a mouth's goes on into the sea. */
+    private static int land(RiverRouter.Reach r) {
+        return r.n - 1 - (r.mouth ? RiverDelta.OUT : 0);
+    }
+
+    /** Whether the water nearest to a place (native pixels from the grid's corner) reaches the rim of the delta's grid. */
+    private static boolean seaward(RiverDelta d, float i, float j) {
+        int n = d.n, r = Math.max(0, Math.min(n - 1, (int) (i / d.px))), c = Math.max(0, Math.min(n - 1, (int) (j / d.px))), from = -1, best = Integer.MAX_VALUE;
+        for (int y = Math.max(0, r - 4); y <= Math.min(n - 1, r + 4); y++)
+            for (int x = Math.max(0, c - 4); x <= Math.min(n - 1, c + 4); x++) {
+                int w = (y - r) * (y - r) + (x - c) * (x - c);
+                if (d.shore[y * n + x] <= 0f && w < best) {
+                    best = w;
+                    from = y * n + x;
+                }
+            }
+        if (from < 0) return false;
+        boolean[] seen = new boolean[n * n];
+        java.util.ArrayDeque<Integer> q = new java.util.ArrayDeque<>();
+        q.add(from);
+        seen[from] = true;
+        while (!q.isEmpty()) {
+            int x = q.poll(), y = x / n, z = x % n;
+            if (y == 0 || z == 0 || y == n - 1 || z == n - 1) return true;
+            for (int o : new int[]{x + 1, x - 1, x + n, x - n})
+                if (!seen[o] && d.shore[o] <= 0f) {
+                    seen[o] = true;
+                    q.add(o);
+                }
+        }
+        return false;
     }
 
     /** The ground in one piece, then in uneven pieces from the other end, of deltas grown afresh. */
@@ -319,7 +494,7 @@ public final class RiverDeltaCheck {
                 if (!there) lost++;
                 boolean other = c.oi != fi || c.oj != fj;
                 if (other) beyond++;
-                if (k >= a.n - 8) continue;
+                if (k >= a.n - 8 || a.braid != null && a.braid[k] > 0f) continue;   // (the islands in a wide arm lie dry)
                 int z = (int) Math.floor(i * s), x = (int) Math.floor(j * s), tz = Math.floorDiv(z, 256) * 256, tx = Math.floorDiv(x, 256) * 256;
                 if (!tiles.contains(((long) tz << 32) ^ (tx & 0xffffffffL)) && (other ? far++ : near++) >= 4) continue;
                 tiles.add(((long) tz << 32) ^ (tx & 0xffffffffL));
@@ -417,7 +592,7 @@ public final class RiverDeltaCheck {
         one(p, "waves", 40f, 1f, 0.05f);
         one(p, "tide", 40f, 0.12f, 170f);
         brief(p, "river", 60f, 0.15f, 0.05f);
-        metres("river", 60f, 0.15f, 0.05f);
+        metres("river", 75f, 0.05f, 0.05f);   // (one that reaches cells which count from elsewhere)
         if (!only.isEmpty() && only.stream().noneMatch(t -> t.contains("flat land"))) end();
         // the lowest valley of a large river on flat land, as it falls by less than a metre a kilometre
         StandInModels.flat = 60f;
