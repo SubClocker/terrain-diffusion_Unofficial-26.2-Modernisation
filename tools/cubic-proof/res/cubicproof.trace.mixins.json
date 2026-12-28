@@ -1,2 +1,2 @@
 {"required": true, "package": "cubicproof.trace.mixin", "plugin": "cubicproof.trace.TracePlugin", "compatibilityLevel": "JAVA_21",
- "mixins": ["CliffTraceMixin"], "injectors": {"defaultRequire": 1}}
+ "mixins": ["CliffTraceMixin", "StepTraceMixin", "DecorateTraceMixin"], "injectors": {"defaultRequire": 1}}

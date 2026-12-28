@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class CliffTraceMixin {
     @Inject(method = "column", at = @At("HEAD"))
     private static void cubicproof$asked(int x, int z, int surface, CallbackInfoReturnable<?> cir) {
-        Trace.asked(x, z);
+        Trace.asked();
     }
 
     @Inject(method = "column", at = @At(value = "FIELD", target = "Lcom/github/xandergos/terraindiffusionmc/worldgen/CliffRelief$ColumnState;x:I", opcode = Opcodes.PUTFIELD))
