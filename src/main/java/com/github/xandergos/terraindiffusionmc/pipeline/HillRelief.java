@@ -1446,8 +1446,12 @@ final class HillRelief {
     private static final float WALLS = 0.45f, TALL = 1.3f;
     /** Slopes (rise over run: 40 and 50 degrees) of a hillside from which pieces of a wall begin to stand calm, and from which all do that ever will. */
     private static final float GENTLE = 0.8391f, WALL_FULL = 1.1918f;
-    /** Rise over run of the ground across the faces of a wall, over 60 m, from which a wall of rock without beds begins to stand in cliffs between ledges, and all of it does. */
-    private static final float BACK = 2f, BACK_FULL = 2.6f;
+    /**
+     * Rise over run of the ground across the faces of a wall, over 60 m, from which a wall of rock without beds begins to stand
+     * in cliffs between ledges, and all of it does. Fitted, with the depth of the ledges, on lidar ground of the Teton Range and
+     * the Black Canyon of the Gunnison: the share of the height in steps of 30 m and more by the slope of the ground.
+     */
+    private static final float BACK = 2.1f, BACK_FULL = 2.8f;
     /** Slope (rise over run) of a hillside from which its blocks stand in even faces. */
     private static final float FACES = 0.65f;
     /** How much weaker the even faces are at most where a wall runs aslant to the blocks, and in thick sandstone. */
