@@ -251,14 +251,16 @@ rock hard: it leans on the foot of the wall as a slope of some 34°, higher wher
 
 ### Cliffs between ledges in granite
 
-New worlds (preview 40 and later) mend the gap at the steepest walls of rock without beds. On the real ground of the Teton Range and
-the Black Canyon of the Gunnison high steps go with how much a wall rises *across* its faces over some 60 m: where that is more than
-twice the way back, a quarter to a half of its height is in steps of eight blocks and more; along the faces of the same wall it is a
-tenth, however steep it is. So walls that are both high and very steep stand in cliffs between ledges some 14 m deep. Along the wall
-nothing changes, and a cliff ends below the gentle ground on top of it.
+New worlds (preview 40 and later) mend the gap at the steepest walls of rock without beds. Real walls of granite are not evenly steep:
+smooth upright faces stand over each other with ledges between them. So where such a wall is both high and very steep, a fifth of it
+stands four times as steep as the wall as a whole, and the rest lies back as ledges.
 
-- **Slope.** It begins where the ground rises by 2.1 blocks for each block back, and shows fully from 2.8 (some 65 to 70°).
-- **Rock.** Rock without beds only. The numbers are fitted to the two places named above.
+- **Along the ground.** Cliffs and ledges follow the wall whichever way it runs. They rise and fall by up to 40 m along it and fade in and out, some
+  80 m of height apart: they are cracks in the rock, not beds.
+- **No ribs.** Preview 39 let single blocks between joints stand out of such walls, which cut them into upright ribs. Those fade there now.
+- **Slope.** It begins where the ground rises by 1.85 blocks for each block back, over 30 m both up and down the hill, and shows fully
+  from 2.35 (62 to 67°). So no cliff stands at the brink of a wall, below gentle ground, or at its foot.
+- **Rock.** Rock without beds only: granite, gneiss and the like.
 
 ### Beds do not follow the walls
 

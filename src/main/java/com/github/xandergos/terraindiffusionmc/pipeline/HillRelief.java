@@ -1390,10 +1390,16 @@ final class HillRelief {
             }
         }
 
-        /** How far (0..1) the wall whose ground is {@code z} by block q, in rows of w, is high and very steep: by its rise over 60 m. */
+        /**
+         * How far (0..1) the wall whose ground is {@code z} by block q, in rows of w, is high and very steep: by its rise over the
+         * next 30 m, up the hill and down the hill. The lesser one counts: at the brink and at the foot of a wall there is no cliff.
+         */
         private float sheer(float[] z, int w, int q) {
-            float nx = z[q + around] - z[q - around], nz = z[q + around * w] - z[q - around * w];
-            return smoothstep(SHEER, SHEER_FULL, (float) Math.sqrt(nx * nx + nz * nz) / (2 * around * bm));
+            float here = z[q], a = z[q - around], b = z[q + around], c = z[q - around * w], d = z[q + around * w];
+            float upX = Math.max(0f, Math.max(a, b) - here), upZ = Math.max(0f, Math.max(c, d) - here);
+            float downX = Math.max(0f, here - Math.min(a, b)), downZ = Math.max(0f, here - Math.min(c, d));
+            float least = Math.min(upX * upX + upZ * upZ, downX * downX + downZ * downZ);
+            return smoothstep(SHEER, SHEER_FULL, (float) Math.sqrt(least) / (around * bm));
         }
 
         /** Gives each block of a wall its height in its face. */
@@ -1432,11 +1438,11 @@ final class HillRelief {
     /** Slopes (rise over run: 40 and 50 degrees) of a hillside from which pieces of a wall begin to stand calm, and from which all do that ever will. */
     private static final float GENTLE = 0.8391f, WALL_FULL = 1.1918f;
     /**
-     * Rise over run (63 and 68 degrees) over 60 m from which a wall of rock without beds begins to stand in cliffs between
+     * Rise over run (62 and 67 degrees) over 30 m to both sides from which a wall of rock without beds begins to stand in cliffs between
      * ledges, and all of it does. Fitted, with the numbers of {@link WallLedges}, on lidar ground of two granite walls
      * (Mount Stuart, Pingora Peak): the share of the height in steps of 30 m and more by the slope of the ground.
      */
-    private static final float SHEER = 2f, SHEER_FULL = 2.5f;
+    private static final float SHEER = 1.85f, SHEER_FULL = 2.35f;
     /** Slope (rise over run) of a hillside from which its blocks stand in even faces. */
     private static final float FACES = 0.65f;
     /** How much weaker the even faces are at most where a wall runs aslant to the blocks, and in thick sandstone. */
