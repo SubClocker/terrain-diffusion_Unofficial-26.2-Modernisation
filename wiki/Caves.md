@@ -117,6 +117,8 @@ would be thinner than a block. Rock layers, hills and rivers keep their real met
 - **No passage crosses the edge of a cell of the river network**, every 7.68 km. Inside a cell, passages go from region to region.
 - **No river sinks into a cave.** Shafts and sinks are dry.
 - **Flooded caves have no way through to the river.** In nature many end in a spring in the river bed.
+- **Low coasts have only flooded caves.** Where the land lies a few blocks above the sea, no passage finds a dry level, and none opens
+  to the air.
 - **Some dips along a bed are full to the roof**, and the way goes on under water. The search for passages avoids them, but not always.
 - **Spaces under fallen blocks, lava tubes and sea caves** are planned, not made. Clefts follow joints alone: the rock of today's worlds
   has no faults yet.
