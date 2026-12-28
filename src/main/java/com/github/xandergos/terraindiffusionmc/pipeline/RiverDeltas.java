@@ -311,8 +311,12 @@ public final class RiverDeltas implements RiverRouter.Deltas {
                 for (float x : new float[]{c.discharge(), c.level(), c.p5(), c.elev(), c.temperature(), c.precipitation(), c.dir(), c.flags()}) v[n++] = x;
             }
         System.arraycopy(hydro.basin(ci, cj), 0, v, n, 3);
-        return KeptDeltas.key(build + "\n" + com.github.xandergos.terraindiffusionmc.explorer.ExplorerTileStore.settings() + "\n" + LocalTerrainProvider.settings()
-                + "\n" + seed + " " + WorldScaleManager.getCurrentScale() + " " + ci + " " + cj, v);
+        return KeptDeltas.key(build + "\n" + world(seed) + " " + ci + " " + cj, v);
+    }
+
+    /** What the ground of a world hangs on besides the mod itself: its settings, seed and scale. */
+    static String world(long seed) {
+        return com.github.xandergos.terraindiffusionmc.explorer.ExplorerTileStore.settings() + "\n" + LocalTerrainProvider.settings() + "\n" + seed + " " + WorldScaleManager.getCurrentScale();
     }
 
     private Mouth find(int ci, int cj, boolean old) {

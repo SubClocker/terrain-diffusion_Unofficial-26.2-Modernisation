@@ -382,10 +382,11 @@ Where a river reaches the open sea:
   `terrain-diffusion/river_mouths.txt`; do not edit or delete that file. A new world has the new deltas everywhere and does
   not have the file.
 - **Kept with the world.** To find the river that ends in a cell takes some seconds, to grow its delta some more. Both are
-  worked out once and kept in `terrain-diffusion/deltas/` in the world's folder: a small file for each cell that may have a
-  large mouth, about 100 KB with a delta. A check number in it stands for what it was made from: the build of the mod, the
-  world's settings and the drainage network about the mouth. If that no longer fits, or the file is damaged or gone, the delta
-  is grown anew. The folder may be deleted.
+  worked out once and kept in `terrain-diffusion/deltas/` in the world's folder: a file of about 30 to 110 KB for each large
+  mouth, and one small file for all the cells that might have had one and have none. A check number stands for what they were
+  made from: the build of the mod, the world's settings and the drainage network about the mouth. If that no longer fits, or a
+  file is damaged or gone, the delta is grown anew. A game that ends while a file is written leaves the older one. The folder
+  may be deleted.
 - **Estuaries.** Every other river mouth widens into an estuary: the channel funnels out to three times its width
   over its last kilometre or more (at least eight channel widths).
 - **Tidal reaches wind.** Where a river has to run on over flat land at sea level to reach the open sea, it does so along

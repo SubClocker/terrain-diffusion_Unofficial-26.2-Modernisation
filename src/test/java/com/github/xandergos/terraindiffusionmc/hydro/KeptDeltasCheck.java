@@ -1,11 +1,15 @@
 package com.github.xandergos.terraindiffusionmc.hydro;
 
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.explorer.ExplorerTileStore;
+import com.github.xandergos.terraindiffusionmc.pipeline.RiverDeltas;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldCachesCheck;
+import com.github.xandergos.terraindiffusionmc.world.WorldBrooks;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -19,8 +23,9 @@ import java.util.stream.Stream;
 /**
  * Self-checking test of the river mouths kept with a world ({@link KeptDeltas}): a delta read from its file is the one that was grown, in
  * every field, also in those that somebody adds later; a file made from something else, or a damaged one, is not used. Run its main, some
- * seconds; {@code -Dfault=true} changes one number of what was read, {@code -DfaultCode=true} adds a class that is not in the key: the check has to
- * find both.
+ * seconds; {@code -Dkills=n} sets how often a program is stopped while it writes; {@code -Dfault=true} changes one number of what was
+ * read, {@code -DfaultCode=true} adds a class that is not in the key, {@code -DfaultPut=true} (with 20 kills) writes straight into the
+ * file: the check has to find each.
  */
 public final class KeptDeltasCheck {
     /** What only the growing needs, and what the ground and the waves were: a kept delta does without. */
@@ -150,7 +155,110 @@ public final class KeptDeltasCheck {
         check(!Arrays.equals(one, two) && !Arrays.equals(one, set), "one byte of the code, one letter of the settings: another key");
     }
 
+    /** A world's folder copied: the copy uses the files; with another option, in a world of another age, or at another scale it does not. */
+    private static void worlds(Path world, KeptDeltas.Mouth m) throws Exception {
+        java.lang.reflect.Method of = RiverDeltas.class.getDeclaredMethod("world", long.class);
+        of.setAccessible(true);
+        Path copy = Files.createDirectories(world.resolve("copy"));
+        String was = (String) of.invoke(null, 7L);
+        KeptDeltas.write(7, 5, 5, KeptDeltas.key(was, 1f), m);
+        Files.createDirectories(copy.resolve("deltas"));
+        Files.copy(world.resolve("deltas").resolve("5_5.bin"), copy.resolve("deltas").resolve("5_5.bin"));
+        KeptDeltas.open(copy, 7);
+        boolean same = KeptDeltas.read(7, 5, 5, KeptDeltas.key((String) of.invoke(null, 7L), 1f)) != null;
+        String option = "worldgen.river_meanders", has = TerrainDiffusionConfig.all().get(option);
+        TerrainDiffusionConfig.set(option, String.valueOf(!Boolean.parseBoolean(has)));
+        TerrainDiffusionConfig.worldOpens();   // (when it comes into force)
+        boolean set = KeptDeltas.read(7, 5, 5, KeptDeltas.key((String) of.invoke(null, 7L), 1f)) != null;
+        TerrainDiffusionConfig.set(option, has);
+        TerrainDiffusionConfig.worldOpens();
+        int brooks = WorldBrooks.version();
+        WorldBrooks.set(brooks == 0 ? 1 : brooks - 1);
+        boolean age = KeptDeltas.read(7, 5, 5, KeptDeltas.key((String) of.invoke(null, 7L), 1f)) != null;
+        WorldBrooks.set(brooks);
+        boolean back = was.equals(of.invoke(null, 7L));
+        check(same && !set && !age && back, "a copied world uses the files (%b); with another option it does not (%b), nor where the brooks are of another age (%b)", same, set, age);
+        KeptDeltas.open(world, 7);
+    }
+
+    /** The cells without a mouth: one file for all of them, read back whole, also after a line that was cut off or damaged, and another key's not used. */
+    private static void none(Path world, byte[] key, byte[] other, KeptDeltas.Mouth m) throws Exception {
+        KeptDeltas.Mouth none = new KeptDeltas.Mouth();
+        for (int k = 0; k < 3000; k++) KeptDeltas.write(7, k, -k, k % 2 == 0 ? key : other, none);
+        long files;
+        try (Stream<Path> all = Files.list(world.resolve("deltas"))) {
+            files = all.count();
+        }
+        Path f = world.resolve("deltas").resolve("none.bin");
+        byte[] b = Files.readAllBytes(f);
+        int[] lost = new int[3];
+        for (int t = 0; t < 3; t++) {
+            byte[] e = t == 0 ? b : t == 1 ? Arrays.copyOf(b, b.length - 7) : b.clone();
+            if (t == 2) e[b.length / 2] ^= 1;
+            Files.write(f, e);
+            KeptDeltas.open(world, 7);
+            for (int k = 1; k < 3000; k++) if (KeptDeltas.read(7, k, -k, k % 2 == 0 ? key : other) == null) lost[t]++;
+            if (t == 0) for (int k = 1; k < 3000; k++) if (KeptDeltas.read(7, k, -k, k % 2 == 0 ? other : key) != null) lost[t] = -9999;
+            KeptDeltas.write(7, 4000, 4000, key, none);
+            KeptDeltas.open(world, 7);
+            if (KeptDeltas.read(7, 4000, 4000, key) == null) lost[t] += 1000;
+        }
+        // a mouth where there was none, and none where there was a mouth
+        KeptDeltas.write(7, 1, -1, other, m);
+        KeptDeltas.write(7, 0, 0, key, none);
+        KeptDeltas.open(world, 7);
+        KeptDeltas.Mouth now = KeptDeltas.read(7, 1, -1, other), gone = KeptDeltas.read(7, 0, 0, key);
+        check(files <= 3 && lost[0] == 0 && lost[1] == 1 && lost[2] == 1, "3,000 cells without a mouth: %d files in all; lost: %d, with the last line cut off %d, with one damaged %d", files, lost[0], lost[1], lost[2]);
+        check(gone != null && gone.river == null && !Files.exists(world.resolve("deltas").resolve("0_0.bin")) && now != null, "a mouth that is no longer one leaves no file");
+        KeptDeltas.write(7, 0, 0, key, m);
+    }
+
+    /** What a game leaves that ends while it writes: another program writes one mouth after the other and is stopped anywhere. */
+    private static void killed(Path world, byte[] key, KeptDeltas.Mouth m) throws Exception {
+        Path f = world.resolve("deltas").resolve("9_9.bin");
+        byte[] one = KeptDeltas.bytes(m, key);
+        m.q += 1f;
+        byte[] two = KeptDeltas.bytes(m, key);
+        m.q -= 1f;
+        Files.write(world.resolve("one"), one);
+        Files.write(world.resolve("two"), two);
+        int whole = 0, times = Integer.getInteger("kills", 3), wrote = 0, cut = 0;
+        for (int t = 0; t < times; t++) {
+            Files.write(f, one);
+            Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx64m", "-DfaultPut=" + Boolean.getBoolean("faultPut"), "-cp", System.getProperty("java.class.path"),
+                    KeptDeltasCheck.class.getName(), "write", world.toString()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            Path go = world.resolve("go");
+            for (int k = 0; k < 600 && !Files.exists(go); k++) Thread.sleep(50);
+            if (Files.exists(go)) wrote++;
+            Thread.sleep(40 + 37L * t);
+            p.destroyForcibly().waitFor();
+            Files.deleteIfExists(go);
+            byte[] b = Files.readAllBytes(f);
+            if (Arrays.equals(b, one) || Arrays.equals(b, two)) whole++;
+            Path fresh = f.resolveSibling("9_9.bin.tmp");
+            if (Files.exists(fresh) && Files.size(fresh) != one.length) cut++;
+        }
+        check(whole == times && wrote == times, "a program stopped while it writes, %d times: %d times the older file or the whole new one is there (%d half-written files beside it)", times, whole, cut);
+    }
+
+    /** The program that is stopped: writes two files in turn under one name, as {@link KeptDeltas} does. */
+    private static void write(Path world) throws Exception {
+        java.lang.reflect.Method put = KeptDeltas.class.getDeclaredMethod("put", Path.class, Path.class, byte[].class);
+        put.setAccessible(true);
+        byte[] one = Files.readAllBytes(world.resolve("one")), two = Files.readAllBytes(world.resolve("two"));
+        Path f = world.resolve("deltas").resolve("9_9.bin");
+        for (int k = 0; ; k++) {
+            byte[] b = k % 2 == 0 ? two : one;
+            if (Boolean.getBoolean("faultPut")) try (OutputStream o = Files.newOutputStream(f)) {
+                for (int at = 0; at < b.length; at += 512) o.write(b, at, Math.min(512, b.length - at));
+            }
+            else put.invoke(null, f, f.resolveSibling("9_9.bin.tmp"), b);
+            if (k == 5) Files.write(world.resolve("go"), new byte[1]);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        if (args.length == 2 && args[0].equals("write")) write(Path.of(args[1]));
         WorldCachesCheck.game();
         code();
         DeltaGrowth.Site s = site();
@@ -203,8 +311,13 @@ public final class KeptDeltasCheck {
             KeptDeltas.write(7, 3, -5, key, none);
             KeptDeltas.Mouth q = KeptDeltas.read(7, 3, -5, key);
             check(q != null && q.river == null && q.old, "a cell without a mouth is kept as one");
+            Files.write(f, b);
+            m = KeptDeltas.read(7, 0, 0, key);   // (laying a delta lets go of what only it needed)
+            worlds(world, m);
+            none(world, key, other, m);
             KeptDeltas.close();
             check(KeptDeltas.read(7, 3, -5, key) == null, "no world open: nothing read");
+            killed(world, key, m);
         } finally {
             KeptDeltas.close();
             try (Stream<Path> all = Files.walk(world)) {

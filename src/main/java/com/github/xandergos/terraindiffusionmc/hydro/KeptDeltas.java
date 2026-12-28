@@ -8,17 +8,22 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.CRC32C;
 import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
@@ -27,9 +32,13 @@ import java.util.zip.InflaterInputStream;
 
 /**
  * What was found at the river mouths of a world, kept in its folder as {@code terrain-diffusion/deltas/<row>_<column>.bin}, a file for
- * each cell that may have a mouth: the river that ends there (or that none does), and the delta grown from it. Both take seconds to work
- * out, come out the same every time, and were worked out again whenever the world was opened. Nobody needs the files: without one, or with
- * one that does not fit or is damaged, the mouth is worked out anew.
+ * each cell in which a large river ends: that river, and the delta grown from it. The cells that might have had one and have none stand
+ * together in {@code none.bin}, for there are as many of them again. All this takes seconds to work out, comes out the same every time,
+ * and was worked out again whenever the world was opened. Nobody needs the files: without one, or with one that does not fit or is
+ * damaged, the mouth is worked out anew.
+ *
+ * <p>They are written on the terrain's own thread, never on the server's. A file is whole on the disk before it takes its name, so a game
+ * that ends in the middle leaves the older file or none.
  *
  * <p>Whether a file fits says its key: a check number over the code of the classes that made it ({@link #CODE}) and over what the caller
  * gives: the build of the mod, for the ground under the delta takes nearly all of its code, the world's settings, and the drainage network
@@ -51,7 +60,8 @@ public final class KeptDeltas {
     static final List<String> CODE = List.of(
             "hydro.DeltaGrowth", "hydro.DeltaGrowth$Arm", "hydro.DeltaGrowth$Shore", "hydro.DeltaGrowth$Site", "hydro.HydroNetwork",
             "hydro.HydroNetwork$1", "hydro.HydroNetwork$2", "hydro.HydroNetwork$Block", "hydro.HydroNetwork$Cell", "hydro.HydroNetwork$CoarseSource",
-            "hydro.HydroNetwork$Flow", "hydro.HydroNetwork$Region", "hydro.KeptDeltas", "hydro.KeptDeltas$Mouth", "hydro.KeptDeltas$Place",
+            "hydro.HydroNetwork$Flow", "hydro.HydroNetwork$Region", "hydro.KeptDeltas", "hydro.KeptDeltas$Mouth", "hydro.KeptDeltas$None",
+            "hydro.KeptDeltas$Nones", "hydro.KeptDeltas$Place",
             "hydro.RiverDelta", "hydro.RiverRouter", "hydro.RiverRouter$1", "hydro.RiverRouter$2", "hydro.RiverRouter$3", "hydro.RiverRouter$4",
             "hydro.RiverRouter$5", "hydro.RiverRouter$6", "hydro.RiverRouter$7", "hydro.RiverRouter$Branch", "hydro.RiverRouter$CellRivers",
             "hydro.RiverRouter$Crossing", "hydro.RiverRouter$Deltas", "hydro.RiverRouter$DrainBase", "hydro.RiverRouter$ExitInfo",
@@ -66,7 +76,89 @@ public final class KeptDeltas {
     }
 
     /** The world that is open: its folder for the deltas, and its seed (the explorer may show another world's land; that is not kept). */
-    private record Place(Path dir, long seed) {
+    private record Place(Path dir, long seed, Nones nones) {
+    }
+
+    /** That no large river ends in a cell: whether it was looked for as one that keeps the form it had, and the key. */
+    private record None(boolean old, byte[] key) {
+    }
+
+    /** The cells without a mouth, in one file: a line of bytes for each, the later one counts. Read at the first question. */
+    private static final class Nones {
+        static final String FILE = "none.bin", FRESH = "none.bin.tmp";
+        /** Bytes of a line (row, column, older form, key, check number), and most lines in the file. */
+        static final int LINE = 4 + 4 + 1 + 32 + 4, MOST = 1 << 15;
+        private Map<Long, None> of;
+        /** Lines in the file, and whether each of them can be read (else it is written anew). */
+        private int lines;
+        private boolean clean = true;
+
+        private void load(Path dir) {
+            if (of != null) return;
+            of = new LinkedHashMap<>();
+            try {
+                Path f = dir.resolve(FILE);
+                if (!Files.isRegularFile(f)) return;
+                long size = Files.size(f);
+                byte[] all = size > (long) LINE * MOST * 2 ? new byte[1] : Files.readAllBytes(f);
+                clean = all.length % LINE == 0;
+                lines = all.length / LINE;
+                for (int k = 0; k < lines; k++) {
+                    ByteBuffer b = ByteBuffer.wrap(all, k * LINE, LINE);
+                    int ci = b.getInt(), cj = b.getInt();
+                    boolean old = b.get() != 0;
+                    byte[] key = new byte[32];
+                    b.get(key);
+                    if (b.getInt() == sum(all, k * LINE)) of.put(place(ci, cj), new None(old, key));
+                    else clean = false;
+                }
+            } catch (IOException | RuntimeException e) {
+                LOG.warn("Terrain Diffusion: {} cannot be read and is begun anew ({})", dir.resolve(FILE), e.toString());
+                clean = false;
+            }
+        }
+
+        synchronized None get(Path dir, int ci, int cj) {
+            load(dir);
+            return of.get(place(ci, cj));
+        }
+
+        synchronized void put(Path dir, int ci, int cj, None none) throws IOException {
+            load(dir);
+            if (of.size() >= MOST) {
+                of.clear();   // (more than a world has: begun anew)
+                clean = false;
+            }
+            of.put(place(ci, cj), none);
+            if (clean && lines > 0 && lines < 2 * of.size() + 64) {
+                Files.write(dir.resolve(FILE), line(ci, cj, none), StandardOpenOption.APPEND);
+                lines++;
+                return;
+            }
+            clean = false;
+            ByteArrayOutputStream all = new ByteArrayOutputStream(LINE * of.size());
+            for (Map.Entry<Long, None> e : of.entrySet()) all.write(line((int) (e.getKey() >> 32), (int) (long) e.getKey(), e.getValue()));
+            KeptDeltas.put(dir.resolve(FILE), dir.resolve(FRESH), all.toByteArray());
+            lines = of.size();
+            clean = true;
+        }
+
+        private static byte[] line(int ci, int cj, None none) {
+            byte[] b = new byte[LINE];
+            ByteBuffer.wrap(b).putInt(ci).putInt(cj).put((byte) (none.old ? 1 : 0)).put(none.key, 0, 32).putInt(0);
+            ByteBuffer.wrap(b).putInt(LINE - 4, sum(b, 0));
+            return b;
+        }
+
+        private static int sum(byte[] b, int at) {
+            CRC32C c = new CRC32C();
+            c.update(b, at, LINE - 4);
+            return (int) c.getValue();
+        }
+
+        private static long place(int ci, int cj) {
+            return ((long) ci << 32) ^ (cj & 0xffffffffL);
+        }
     }
 
     private static volatile Place place;
@@ -87,7 +179,7 @@ public final class KeptDeltas {
 
     /** A world is opened, before its land is made: {@code kept} is the mod's folder in the world's. */
     public static void open(Path kept, long seed) {
-        place = new Place(kept.resolve("deltas"), seed);
+        place = new Place(kept.resolve("deltas"), seed, new Nones());
     }
 
     public static void close() {
@@ -152,6 +244,12 @@ public final class KeptDeltas {
     public static Mouth read(long seed, int ci, int cj, byte[] key) {
         Place p = place;
         if (p == null || p.seed != seed || key == null) return null;
+        None none = p.nones.get(p.dir, ci, cj);
+        if (none != null && Arrays.equals(none.key, key)) {
+            Mouth m = new Mouth();
+            m.old = none.old;
+            return m;
+        }
         try {
             Path f = file(p, ci, cj);
             if (Files.size(f) > MOST_BYTES) throw new IOException("too large");
@@ -168,17 +266,37 @@ public final class KeptDeltas {
     public static void write(long seed, int ci, int cj, byte[] key, Mouth m) {
         Place p = place;
         if (p == null || p.seed != seed || key == null) return;
-        Path f = file(p, ci, cj), fresh = f.resolveSibling(f.getFileName() + ".tmp");
+        Path f = file(p, ci, cj);
         try {
+            // (the world's own folder must be there: one that was deleted meanwhile is not made again)
+            Path world = p.dir.getParent().getParent();
+            if (!Files.isDirectory(world)) throw new NoSuchFileException(world.toString());
             Files.createDirectories(p.dir);
-            Files.write(fresh, bytes(m, key));
-            Files.move(fresh, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            if (m.river == null) {
+                p.nones.put(p.dir, ci, cj, new None(m.old, key));
+                Files.deleteIfExists(f);   // (made by an older build)
+            } else {
+                put(f, f.resolveSibling(f.getFileName() + ".tmp"), bytes(m, key));
+            }
         } catch (IOException | RuntimeException e) {
             LOG.warn("Terrain Diffusion: the river mouth {}, {} cannot be kept with the world ({})", ci, cj, e.toString());
+        }
+    }
+
+    /** Puts a file in its place when it is whole on the disk: a game that ends in the middle leaves what was there. */
+    private static void put(Path f, Path fresh, byte[] all) throws IOException {
+        try {
+            try (FileOutputStream o = new FileOutputStream(fresh.toFile())) {
+                o.write(all);
+                o.getFD().sync();
+            }
+            Files.move(fresh, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException | RuntimeException e) {
             try {
                 Files.deleteIfExists(fresh);
-            } catch (IOException | RuntimeException ignored) {
+            } catch (IOException | RuntimeException ignored) {   // (the next one takes its name)
             }
+            throw e;
         }
     }
 
