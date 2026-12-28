@@ -71,9 +71,9 @@ knowledge, no single source).
 - **One planet in five misses one limit:** in the inner folds of its mountain belts the middle dip of the beds is 65.5 degrees, and our
   own ceiling for a single planet was 55. With it the mean of the five is 27.0 degrees, without it 17.4. It is a low, flat planet
   where no continents collided. Each of the 20 endless worlds is within every limit.
-- How much volcanic rock a world shows differs widely: from 0.4 to 12 % of the land, on average 5 % in the endless worlds and 4 % on
-  the planets. The planet with least is that same flat one, and none of its lava lies at its volcanic arcs, where it belongs. On the
-  other four planets lava is 10 to 87 times as common at arcs, rifts and lava floods as elsewhere.
+- That round is from before the young volcanoes laid rock of their own. **Volcanic rock** was counted again since, so far in endless
+  worlds only: on average it lies on 6.5 % of the land (40 worlds, 500 places in each), in single worlds on 3 to 16 %. Two thirds
+  of it is older lava, outside of today's volcanic ground.
 
 ## At a glance
 

@@ -4192,7 +4192,7 @@ function pointRows(key) {
   const on = id => LAYER[id] && LAYER[id].on && !whyOff(LAYER[id]);
   const w = d.weather || {};
   if (on('koppen') && d.koppen) rows.push(['Köppen', escapeHtml(d.koppen)]);
-  if (on('rock') && d.rock) rows.push(['Surface rock', escapeHtml(d.rock)]);
+  if (on('rock') && d.rock) rows.push([escapeHtml(LAYER.rock.name), escapeHtml(d.rock)]);
   if (on('ice')) rows.push(['Ice', d.ice || 'none']);
   if ((on('plates') || on('seafloor_age')) && d.tectonics) {
     const t = d.tectonics;

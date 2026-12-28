@@ -121,7 +121,7 @@ these biomes needs a warm summer any more.
 
 Things that follow the same field automatically: **black sand** on volcanic coasts and near young centres, **andosols**
 in humid volcanic country, the **fertile volcanic soil** bonus for farms, the volcanic **strata** (thick lobed
-flows), and the explorer's **Surface rock** layer. In new worlds whose rock has a history the strata follow that history: young
+flows), and the explorer's **Surface rock** layer (**Rock provinces (rough)** where the rock has a history). In new worlds whose rock has a history the strata follow that history: young
 volcanoes lay lava and ash there too, but old volcanic ground and floods of basalt mostly lie on other rock (see [[Geology]]).
 
 ## Endless worlds

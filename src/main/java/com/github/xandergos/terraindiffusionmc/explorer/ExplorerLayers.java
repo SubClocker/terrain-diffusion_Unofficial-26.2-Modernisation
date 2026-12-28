@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.explorer;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.PlanetMap;
 import com.github.xandergos.terraindiffusionmc.weather.GlobalWeatherField;
+import com.github.xandergos.terraindiffusionmc.world.WorldRock;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -107,7 +108,7 @@ final class ExplorerLayers {
             new Layer("timezones", "Time zones", "Weather now", "Nautical time zones of 15° (UTC−12 to UTC+12, offset = round(longitude / 15) h), the date line at ±180°, each zone's clock now, and the day, twilights and night of the moment.",
                     "server", "server", "raster", SUN | LA, false, 0.9, true),
             // ---- Geology
-            new Layer("rock", "Surface rock", "Geology", "Rock province at the surface, which the biomes go by. Where the rock has a history (worldgen.rock_history), other rock can lie there.",
+            new Layer("rock", "Surface rock", "Geology", "Rock province at the surface (the strata the world generator lays).",
                     "server", "server", "raster", T | R, false, 0.65, false),
             new Layer("ice", "Ice & sea ice", "Geology", "Ice sheets, ice shelves and sea ice.",
                     "server", "server", "raster", T | B, false, 0.9, false),
@@ -142,7 +143,20 @@ final class ExplorerLayers {
     }
 
     static Layer get(String id) {
-        return BY_ID.get(id);
+        return named(BY_ID.get(id));
+    }
+
+    /**
+     * The layer "rock" in worlds whose rock has a history ({@link WorldRock}): it draws the provinces there too, but it is the biomes that go by
+     * them. So it has another name, and nobody takes it for the rock.
+     */
+    private static final String REAL_ROCK = "The real rock lies in layers under it.";
+    private static final Layer ROUGH_ROCK = new Layer("rock", "Rock provinces (rough)", "Geology", "The regions the biomes go by. " + REAL_ROCK,
+            "server", "server", "raster", T | R, false, 0.65, false);
+
+    /** The layer as it is called in the world that is open. */
+    private static Layer named(Layer l) {
+        return l != null && l.id.equals(ROUGH_ROCK.id) && WorldRock.history() ? ROUGH_ROCK : l;
     }
 
     /** Whether this world has plates to show. */
@@ -283,7 +297,8 @@ final class ExplorerLayers {
             case "rock" -> {
                 String[][] p = new String[ExplorerPaint.PROVINCE.length][];
                 for (int i = 0; i < p.length; i++) p[i] = new String[]{ExplorerPaint.PROVINCE[i][1], ExplorerPaint.PROVINCE[i][2]};
-                classes(m, "Surface rock (province)", p);
+                classes(m, WorldRock.history() ? ROUGH_ROCK.name : "Surface rock (province)", p);
+                if (WorldRock.history()) m.put("note", REAL_ROCK);
             }
             case "ice" -> classes(m, "Ice", new String[][]{{"Ice sheet", hex(ExplorerPaint.ICE_SHEET_RGB)},
                     {"Ice shelf", hex(ExplorerPaint.ICE_SHELF_RGB)}, {"Sea ice (pack)", hex(ExplorerPaint.SEA_ICE_RGB)}});
@@ -381,7 +396,8 @@ final class ExplorerLayers {
     /** The registry for the page: every layer with its groups, views, availability and legend. */
     static Map<String, Object> json(ExplorerPaint.Options o) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Layer l : LAYERS) {
+        for (Layer listed : LAYERS) {
+            Layer l = named(listed);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", l.id);
             m.put("name", l.name);
