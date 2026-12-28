@@ -78,13 +78,13 @@ def is_plant_cf(cf) -> bool:
     t, cfg = cf["type"], cf.get("config", {})
     if t in PLANT_TYPES or t.endswith(":tree") and "trunk_placer" in cfg:
         return True
-    if t in ("minecraft:simple_block", "minecraft:block_column"):
+    if t in ("minecraft:simple_block", "minecraft:block_column", "terrain-diffusion-mc:standing_column"):
         names = set()
         block_names(cfg, names)
         # plants, and dead standing trees (log columns: snags)
         return (any(PLANT_BLOCK.search(n) or n.endswith("_log") for n in names)
                 and not names <= {"minecraft:snow"})
-    if t == "minecraft:vegetation_patch":
+    if t in ("minecraft:vegetation_patch", "terrain-diffusion-mc:standing_patch"):
         names = set()
         block_names(cfg.get("ground_state", {}), names)
         return bool(ORGANIC_GROUND.search(" ".join(names))) or (
