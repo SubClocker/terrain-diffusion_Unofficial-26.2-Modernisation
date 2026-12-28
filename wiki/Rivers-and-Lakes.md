@@ -570,6 +570,16 @@ this out again in the background, around each player and wherever frost would fr
   walls](#wakes-behind-rocks-piers-and-walls).
 - **Falling water.** Where the surface drops by one or more blocks, a sheet of water curves over the edge and falls, white
   as the river above it at first and whiter as it falls.
+  With Photon the upright sides of the falling water are a curtain too: clear at the lip, with a few white threads, closed
+  but for gaps further down, all froth where it goes into the pool. What the river carries over the lip in one moment stays
+  together on its way down, so the pattern falls as a body falls (after h blocks at the root of v0² + 2 g h, 7.7 blocks a
+  second below a three-block step) and is drawn out as it gets faster, for one block or for ten. It runs on round the
+  corners of the blocks. Water poured from a bucket stays as the pack draws it.
+  The blocks' corners are not seen: the sheet is drawn smooth, through the blocks of the curtain, rounded where the lip has a
+  corner, and its threads run on round it; from below its upper edge is one line, not a row of steps. In the gaps the ground behind
+  the fall shows, dark under a film of water; at the lip itself, where the river's own deep water stands behind, the sheet is
+  whole and has the river's colour. From the river above the lip the curtain is not seen: the water darkens over the last block, breaks white along the edge and runs over it
+  out of sight.
 - With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
   shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
   *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.

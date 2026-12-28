@@ -1632,14 +1632,15 @@ public final class SurfMesh {
     /**
      * Adds the water that falls where a river's surface drops: a sheet that leaves the upper edge level, bends over and
      * comes down before the step's wall, white by its speed and height; its froth runs down at the speed of the fall.
+     * most: the highest fall to be drawn (blocks).
      */
-    void falls(RiverSurface r, double ex, double ez, int radius) {
+    void falls(RiverSurface r, double ex, double ez, int radius, double most) {
         int n = RiverSurface.N;
         for (int e = 0; e < r.falls.size(); e++) {
             int[] f = r.falls.get(e);
             float top = r.fallTop[e];
             double drop = top - r.fallFoot[e];
-            if (!(drop > 0)) continue;   // (NaN: no water falls there)
+            if (!(drop > 0) || drop > most) continue;   // (NaN: no water falls there)
             int x = f[0], z = f[1], dx = f[2], dz = f[3], k = z * n + x;
             double mx = r.ox + x + 0.5 + 0.5 * dx, mz = r.oz + z + 0.5 + 0.5 * dz, away = Math.hypot(mx - ex, mz - ez);
             if (away > radius) continue;

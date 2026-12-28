@@ -67,7 +67,7 @@ public final class ShaderPackInstaller {
             "photon/td_photon_puddles.glsl", "photon/td_photon_sky.glsl", "photon/td_photon_upscaling.glsl",
             "photon/td_photon_grade.glsl", "photon/td_photon_fog.glsl", "photon/td_photon_waves.glsl",
             "photon/td_photon_water_normal.glsl", "photon/td_photon_heave.glsl", "photon/td_photon_surf.glsl",
-            "photon/td_photon_river.glsl", "photon/td_photon_lee.glsl", "photon/td_photon_wake.glsl",
+            "photon/td_photon_river.glsl", "photon/td_photon_lee.glsl", "photon/td_photon_wake.glsl", "photon/td_photon_fall.glsl",
             "photon/td_photon_surf_vertex.glsl", "photon/td_photon_water_colour.glsl", "photon/td_photon_caustics.glsl",
             "photon/td_photon_far.glsl", "photon/td_photon_far_vertex.glsl", "photon/td_photon_far_fragment.glsl"};
 
@@ -438,6 +438,9 @@ public final class ShaderPackInstaller {
                 Edit.absent(ANY_FILE, "cameraPositionFract"),
                 new Edit(gt, "    bool is_water = material_mask == MATERIAL_WATER;\n",
                         "    float td_wave_fp = max(length(dFdx(position_scene)), length(dFdy(position_scene))); " + tag
+                                + "#if defined PROGRAM_GBUFFERS_WATER\n"
+                                + "    vec2 td_light = material_mask == MATERIAL_WATER && td_waves_on() ? td_fall_light(light_levels, position_scene, tbn[2]) : light_levels;\n"
+                                + "#define light_levels td_light\n#endif\n"
                                 + "    bool is_water = material_mask == MATERIAL_WATER;\n"),
                 new Edit(wn, "vec3 get_water_normal(\n", "vec3 td_photon_get_water_normal(\n"),
                 new Edit(wn, "vec2 get_water_parallax_coord(\n", "vec2 td_photon_get_water_parallax_coord(\n"),
@@ -449,12 +452,19 @@ public final class ShaderPackInstaller {
                                 + "                isEyeInWater == 1 ? -1.0 : layer_dist * abs(direction_world.y), light_levels.y);\n"
                                 + "#ifdef WATER_PARALLAX\n            vec3 direction_tangent = direction_world * tbn_fixed;\n"),
                 new Edit(gt, "            normal = tbn_fixed * normal_tangent;\n",
-                        "            normal = tbn_fixed * normal_tangent;\n            td_wave_material(material, fragment_color.a); " + tag),
+                        "            normal = tbn_fixed * normal_tangent;\n            td_wave_material(material, fragment_color.a); " + tag
+                                + "            if (td_fall_level) layer_dist = max(layer_dist + length(position_scene) - length(td_fall_scene), 0.1);\n"
+                                + "            layer_dist = td_wave_falls ? td_fall_deep : mix(layer_dist, min(layer_dist, 3.5), td_fall_lip);\n"),
+                // (the sides of a fall's blocks are lit as the smooth sheet that is drawn on them)
+                new Edit(gt, "    // Shadows\n\n#ifndef NO_NORMAL\n",
+                        "#if defined PROGRAM_GBUFFERS_WATER " + tag + "    mat3 td_tbn = mat3(tbn[0], tbn[1], td_fall_found ? td_fall_side : td_fall_level ? vec3(0.0, 1.0, 0.0) : tbn[2]);\n"
+                                + "    vec3 td_at = td_fall_found || td_fall_level ? td_fall_scene : position_scene;\n#define tbn td_tbn\n#define position_scene td_at\n#endif\n\n"
+                                + "    // Shadows\n\n#ifndef NO_NORMAL\n"),
                 new Edit(gt, "    if (material.ssr_multiplier > eps) {\n",
                         "    td_wave_reflection_material(material, normal); " + tag + "    if (material.ssr_multiplier > eps) {\n"),
                 new Edit(gt, "    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n",
                         "#if defined PROGRAM_GBUFFERS_WATER\n    if (is_water) td_water_through = 1.0 - fragment_color.a;\n"
-                                + "    if (is_water) fragment_color.a = mix(fragment_color.a, 1.0, td_wave_foam); " + tag
+                                + "    if (is_water) fragment_color.a = td_wave_falls ? td_fall_film : mix(fragment_color.a, 1.0, max(td_wave_foam, 0.85 * td_fall_lip)); " + tag
                                 + "#endif\n\n    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n"),
                 new Edit(dw, "#ifdef WATER_WAVES\n    if (flat_normal.y > eps) {\n",
                         "    td_wave_context(water_surface_pos - cameraPosition, tbn, -1.0, layer_distance * abs(direction_world.y),\n"
@@ -492,6 +502,13 @@ public final class ShaderPackInstaller {
                                 + "out vec4 td_surf0;\nout vec4 td_surf1;\nout vec3 td_surf_normal;\nout vec2 td_surf_drift;\nout vec3 td_surf_bed;\n#endif\n"),
                 new Edit(gv, "attribute vec2 mc_midTexCoord;\n",
                         "attribute vec2 mc_midTexCoord;\n#if defined PROGRAM_GBUFFERS_WATER " + tag + "attribute vec4 at_midBlock;\n#endif\n"),
+                // (falling water seen from below: the upper edge of its smooth sheet)
+                new Edit(gv, "#include \"/include/vertex/displacement.glsl\"\n",
+                        "#include \"/include/vertex/displacement.glsl\"\n#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "#include \"/include/td/td_photon_fall.glsl\"\n#endif\n"),
+                new Edit(gv, "#if defined PROGRAM_GBUFFERS_WATER\n    // Fix issue where the normal of the bottom of the water surface is flipped\n",
+                        "#if defined PROGRAM_GBUFFERS_WATER\n    if (material_mask == MATERIAL_WATER) position_scene.y += td_fall_raise(position_scene, tbn[2]); " + tag
+                                + "    // Fix issue where the normal of the bottom of the water surface is flipped\n"),
                 new Edit(gv, "    tbn = get_tbn_matrix();\n",
                         "    tbn = get_tbn_matrix();\n#if defined PROGRAM_GBUFFERS_WATER " + tag
                                 + "#include \"/include/td/td_photon_surf_vertex.glsl\"\n#endif\n"),
@@ -499,7 +516,7 @@ public final class ShaderPackInstaller {
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
                                 + "    td_surf_eye = length(position_scene);\n"
                                 + "    td_surf_layer(layer_dist, direction_world);\n"
-                                + "    if (td_surf_gone()) { discard; return; }\n"
+                                + "    if (td_surf_gone() || material_mask == MATERIAL_WATER && !td_surf_on() && td_fall_hidden(position_scene, tbn[2], isEyeInWater != 1)) { discard; return; }\n"
                                 + "#endif\n\n    // Get material and normal\n"),
                 new Edit(gt, "    // Specular reflections\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
