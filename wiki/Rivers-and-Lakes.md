@@ -316,6 +316,13 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
   ground stays as high as under its guide (1.5 m either way at scale 8), and at most half the way to its neighbour or
   to another stretch of itself. Where two still come too near, both swing less until they do not. Older worlds keep the
   courses they have (`feature_versions` key `brooks`).
+- **Through shallow ponds, in worlds made after preview 39.** A brook that comes to a small pond ends at its shore, and the
+  one that flows out begins on the other side. The pond between them stands in blocks only where it is about a block deep;
+  many are shallower, and there the brook used to end at dry ground and begin again some hundred blocks further on. Now a channel
+  leads through: from where the water comes in to where it goes out, over the deepest ground, in the bends of a stream on
+  level land. Where several brooks come in, the smaller ones join the largest. Where the pond is deep enough to stand by
+  itself there is no channel. Older worlds keep their dry stretches, so that no edge runs through a pond half explored
+  (`feature_versions` key `brooks`, 2 in new worlds).
 - **How the bends were checked** (scale 8, 3.75 m a block). *Real ground* here is 30 m ground from the terrain model,
   recorded in three test worlds, in cells of 7.7 km. *Made-up ground* is plain noise, without the model; it was used
   where more places were wanted than are recorded.
@@ -381,6 +388,12 @@ Where a river reaches the open sea:
   been half explored, and no arm through a town. Otherwise it gets the new delta. The answers stand in the world's folder, in
   `terrain-diffusion/river_mouths.txt`; do not edit or delete that file. A new world has the new deltas everywhere and does
   not have the file.
+- **Kept with the world.** To find the river that ends in a cell takes some seconds, to grow its delta some more. Both are
+  worked out once and kept in `terrain-diffusion/deltas/` in the world's folder: a file of about 30 to 110 KB for each large
+  mouth, and one small file for all the cells that might have had one and have none. A check number stands for what they were
+  made from: the build of the mod, the world's settings and the drainage network about the mouth. If that no longer fits, or a
+  file is damaged or gone, the delta is grown anew. A game that ends while a file is written leaves the older one. The folder
+  may be deleted.
 - **Estuaries.** Every other river mouth widens into an estuary: the channel funnels out to three times its width
   over its last kilometre or more (at least eight channel widths).
 - **Tidal reaches wind.** Where a river has to run on over flat land at sea level to reach the open sea, it does so along
@@ -465,6 +478,14 @@ lagoon, the part of it beside the delta is filled up as well; the filling ends i
 
 Above its arms the river runs as wide and as deep as its water makes it. It does not funnel out over its last kilometre as it does at
 an estuary, for the sea it once widened towards is land now.
+
+**The last way to the first fork, in worlds made after preview 39.** Rivers cross the edge between two cells of the router straight, so
+that both sides meet, and the short piece from there to the first fork had kept a corner at either end. Its course is now a
+running mean of itself over about its own width. The brooks that ended on the old shore and run on over the new land wind like other
+brooks (see *Bend by bend* above). And the low bank that rivers build beside them no longer ends in a step where a river at the
+sea's level runs along such an edge. Worlds made with preview 39 keep what they have (`feature_versions` key `deltas`: 1 there, 2 in
+new worlds). In still older worlds a mouth that has its delta from preview 39 keeps it as it is, and one that is first asked for later
+gets the new form; `river_mouths.txt` holds the number of the form for each mouth.
 
 All mouths together carry what the river brings. Where waves could carry off more than six times the river's sand it builds nothing.
 Of two mouths close together the larger river has the delta.

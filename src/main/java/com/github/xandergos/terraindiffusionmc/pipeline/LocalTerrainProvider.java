@@ -381,6 +381,11 @@ public final class LocalTerrainProvider {
                     || r.priority == AHEAD && !INFERENCE_EXECUTOR.getQueue().isEmpty())) throw new Unwanted();
             Behind.giveWay();   // (only for its own jobs: the distant view has a place of its own after them)
         };
+        // (seconds may lie between two windows: the coast's and the glaciers' ground, the streams)
+        com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforePiece = () -> {
+            Job<?> r = RUNNING.get();
+            if (r != null && r.priority == AHEAD && (r.unwanted() || !INFERENCE_EXECUTOR.getQueue().isEmpty())) throw new Unwanted();
+        };
     }
 
     /** Whether anything but the distant view stands in the inference thread's queue. */
@@ -915,7 +920,7 @@ public final class LocalTerrainProvider {
 
     /**
      * The versions of the features added after the ground version that change a tile, packed (0 = all classic). Each has
-     * bits of its own; 21 and 22 are taken by work still to come, 24 to 30 are free.
+     * bits of its own; 28 to 30 are free, 21, 22, 24 and 25 are kept for work still to come.
      * Plants by species, soils and disturbance are not here: they change no tile.
      */
     private static int laterOptions() {
@@ -933,8 +938,10 @@ public final class LocalTerrainProvider {
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldDunes.grown() ? 0 : 1) << 14;   // 1 bit (off, as above)
         f |= (CoastEvolution.on() ? 1 : 0) << 15;                                            // 1 bit
         f |= (RiverDeltas.on() ? 1 : 0) << 16;                                               // 1 bit
-        f |= com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() << 17;      // 1 bit
-        f |= com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() << 18;      // 1 bit (which mouths get them)
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() & 1) << 17;   // 2 bits: this one,
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() >> 1) << 26;  // and this one
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() & 1) << 18;  // 2 bits (which mouths get them, and their form): this one,
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() >> 1) << 27;  // and this one
         f |= com.github.xandergos.terraindiffusionmc.world.WorldShapes.version() << 19;      // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldSeaDepth.version() << 20;    // 1 bit (rivers are cut in blocks)
         f |= com.github.xandergos.terraindiffusionmc.world.WorldReefs.version() << 23;       // 1 bit

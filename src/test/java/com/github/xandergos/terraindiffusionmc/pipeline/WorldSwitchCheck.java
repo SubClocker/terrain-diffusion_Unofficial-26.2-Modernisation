@@ -74,6 +74,8 @@ public final class WorldSwitchCheck {
             WorldTectonics.set(WorldTectonics.PLATES);
             WorldReefs.set(WorldReefs.NONE);
         });
+        setting("brooks_of_39", () -> WorldBrooks.set(WorldBrooks.BENDS));
+        setting("mouths_of_39", () -> WorldDeltas.set(WorldDeltas.ALL));
         setting("biomes_off", () -> AzonalBiomeToggles.setDisabled(AzonalBiomeToggles.TOGGLEABLE));
         option("coastline_evolution", "true");
         option("river_meanders", TerrainDiffusionConfig.riverMeanders() ? "false" : "true");

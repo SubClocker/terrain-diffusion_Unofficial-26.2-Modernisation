@@ -186,6 +186,81 @@ public final class DeltaGrowth {
         s.z = s.energy = null;
     }
 
+    /** Writes the finished delta, before {@link #trim}: all that {@link RiverDelta} is made from ({@link KeptDeltas}). */
+    void write(java.io.DataOutputStream o) throws java.io.IOException {
+        o.writeInt(n);
+        for (float v : new float[]{s.dx, s.dirR, s.dirC, s.q, s.sand, s.waveSand, s.tide, s.years, s.most, years, waveShare, length}) o.writeFloat(v);
+        o.writeInt(s.lattice);
+        o.writeLong(s.seed);
+        for (int v : new int[]{steps, banked, reopened}) o.writeInt(v);
+        KeptDeltas.numbers(o, s.courseR);
+        KeptDeltas.numbers(o, s.courseC);
+        for (float[] f : new float[][]{before, land, born, open}) KeptDeltas.numbers(o, f);
+        o.writeInt(arms.size());
+        for (int a = 0; a < arms.size(); a++) {
+            Arm m = arms.get(a);
+            KeptDeltas.numbers(o, Arrays.copyOf(m.r, m.n));
+            KeptDeltas.numbers(o, Arrays.copyOf(m.c, m.n));
+            for (int v : new int[]{m.given, m.from}) o.writeInt(v);
+            for (float v : new float[]{m.share, m.was, m.born, below[a]}) o.writeFloat(v);
+            o.writeBoolean(m.mouth);
+            o.writeBoolean(m.dead);
+        }
+    }
+
+    /** A delta as it was written, without the ground and the waves it was grown from. */
+    static DeltaGrowth read(java.io.DataInputStream o) throws java.io.IOException {
+        Site s = new Site();
+        s.n = KeptDeltas.cells(o);
+        float[] v = new float[12];
+        for (int k = 0; k < v.length; k++) v[k] = KeptDeltas.number(o);
+        s.dx = v[0];
+        s.dirR = v[1];
+        s.dirC = v[2];
+        s.q = v[3];
+        s.sand = v[4];
+        s.waveSand = v[5];
+        s.tide = v[6];
+        s.years = v[7];
+        s.most = v[8];
+        if (!(s.dx >= 1f && s.dx <= 1e4f)) throw new java.io.IOException("cells of " + s.dx + " m");
+        s.lattice = o.readInt();
+        s.seed = o.readLong();
+        int steps = o.readInt(), banked = o.readInt(), reopened = o.readInt(), nn = s.n * s.n;
+        s.courseR = KeptDeltas.course(o, s.n);
+        s.courseC = KeptDeltas.course(o, s.n);
+        DeltaGrowth g = new DeltaGrowth(s);
+        g.steps = steps;
+        g.banked = banked;
+        g.reopened = reopened;
+        g.years = v[9];
+        g.waveShare = v[10];
+        g.length = v[11];
+        g.before = KeptDeltas.field(o, nn);
+        System.arraycopy(KeptDeltas.field(o, nn), 0, g.land, 0, nn);
+        g.born = KeptDeltas.field(o, nn);
+        g.open = KeptDeltas.field(o, nn);
+        int count = KeptDeltas.arms(o);
+        g.below = new float[count];
+        for (int a = 0; a < count; a++) {
+            Arm m = new Arm();
+            m.r = KeptDeltas.course(o, s.n);
+            m.c = KeptDeltas.course(o, s.n);
+            m.n = m.r.length;
+            m.given = o.readInt();
+            m.from = o.readInt();
+            m.share = KeptDeltas.number(o);
+            m.was = KeptDeltas.number(o);
+            m.born = KeptDeltas.number(o);
+            g.below[a] = KeptDeltas.number(o);
+            m.mouth = o.readBoolean();
+            m.dead = o.readBoolean();
+            if (m.c.length != m.n || m.given < 0 || m.given > m.n + 1 || m.from < -1 || m.from >= count) throw new java.io.IOException("arm " + a);
+            g.arms.add(m);
+        }
+        return g;
+    }
+
     /** Grows the delta of a site. */
     public static DeltaGrowth grow(Site s) {
         DeltaGrowth g = new DeltaGrowth(s);

@@ -13,9 +13,12 @@ import java.util.Map;
  *   <li>No water lies under the sheets of two shores, or twice under one (but for places smaller than a block).</li>
  *   <li>Level water looks up, and a low sheet therefore looks like the sea beside it. (Its normals once followed the order of
  *       the paths, which waves along a shore mix up: the sheet then shone as a wave's steep face does.)</li>
+ *   <li>None of the game's own water lies open where the sheet should cover it: in the corners of the shore's blocks, which
+ *       stand out over the smooth shore line, and between two parts of the sheet; and its border does not end at once.</li>
  *   <li>On a straight shore the waves lie at the breaking point as Snell's law says, from 0 to 80 degrees off the shore's
  *       normal at sea.</li>
  * </ul>
+ * Its argument is a pattern for the shores' names, or "short": every shore under one sea only (Gradle's check).
  */
 public class SurfShoreCheck {
     private static final int N = SurfField.N;
@@ -28,20 +31,31 @@ public class SurfShoreCheck {
 
     public static void main(String[] args) {
         double[][] places = {{0, 0}, {1715534, 1956319}, {4286217, 1723985}};
+        boolean brief = args.length > 0 && args[0].equals("short");
+        double[] dirs = {0, 60, 120, 200, 290};
+        int n = 0;
         for (Map.Entry<String, Shape> e : shores().entrySet()) {
-            if (args.length > 0 && !e.getKey().matches(args[0])) continue;
+            if (args.length > 0 && !brief && !e.getKey().matches(args[0])) continue;
             Count c = new Count();
-            for (double[] p : places) {
-                for (double dir : new double[]{0, 60, 120, 200, 290}) {
-                    c.add(field(e.getValue(), p, 1.4, 5.3, dir), p);
-                    c.add(field(e.getValue(), p, 3.4, 9.6, dir), p);
+            if (brief) {
+                double[] p = places[n % 3];
+                c.add(field(e.getValue(), p, n % 2 == 0 ? 1.4 : 3.4, n % 2 == 0 ? 5.3 : 9.6, dirs[n % 5]), p);
+                n++;
+            } else {
+                for (double[] p : places) {
+                    for (double dir : dirs) {
+                        c.add(field(e.getValue(), p, 1.4, 5.3, dir), p);
+                        c.add(field(e.getValue(), p, 3.4, 9.6, dir), p);
+                    }
                 }
             }
-            boolean ok = c.folds == 0 && c.two + c.once <= 6 && c.down < 0.02 * c.level;
+            double seas = Math.max(1, c.seas);
+            boolean ok = c.folds == 0 && c.two + c.once <= 6 && c.down < 0.02 * c.level && c.open[0] + c.open[1] < 0.02 * seas && c.open[2] < RIM * seas;
             if (!ok) bad++;
-            System.out.printf("%s %-36s %3d sheets, folded %d, under two sheets %d, twice under one %d of %d, looking down %.2f %%%n", ok ? "PASS" : "FAIL",
-                    e.getKey(), c.sheets, c.folds, c.two, c.once, c.points, 100 * c.down / Math.max(1, c.level));
+            System.out.printf("%s %-36s %3d sheets, folded %d, under two sheets %d, twice under one %d of %d, looking down %.2f %%; open squares a sea: corners %.3f, between %.3f, at the border %.2f%n",
+                    ok ? "PASS" : "FAIL", e.getKey(), c.sheets, c.folds, c.two, c.once, c.points, 100 * c.down / Math.max(1, c.level), c.open[0] / seas, c.open[1] / seas, c.open[2] / seas);
         }
+        planted(places[0]);
         if (args.length == 0) for (double[] p : places) turn(p);
         System.out.println(bad == 0 ? "PASS" : bad + " FAILED");
         System.exit(bad == 0 ? 0 : 1);
@@ -106,12 +120,109 @@ public class SurfShoreCheck {
         return m;
     }
 
+    /** The count must see it when faces are missing. */
+    private static void planted(double[] p) {
+        SurfField f = field((x, z) -> 30 - x, p, 1.4, 5.3, 0);
+        SurfMesh m = mesh(f, p);
+        double[] whole = open(m, f);
+        // (a hole of two blocks in a face of the middle of the sheet, and one of the blocks along the shore line)
+        double sea = hole(m, f, p[0] + 15, p[1] + 3), shore = hole(mesh(f, p), f, p[0] + 29.5, p[1] + 3.5);
+        boolean ok = whole[0] + whole[1] == 0 && sea > 0.5 && shore > 0.2;
+        if (!ok) bad++;
+        System.out.printf("%s a sheet with a hole: %.2f squares open in the sea, %.2f at the shore%n", ok ? "PASS" : "FAIL", sea, shore);
+    }
+
+    private static double hole(SurfMesh m, SurfField f, double x, double z) {
+        for (int i = 0; i < m.indexCount; i += 3) {
+            double mx = 0, mz = 0;
+            for (int q = 0; q < 3; q++) {
+                mx += m.vertices[m.indices[i + q] * SurfMesh.STRIDE] / 3;
+                mz += m.vertices[m.indices[i + q] * SurfMesh.STRIDE + 2] / 3;
+            }
+            if (Math.abs(mx + m.originX - x) < 1 && Math.abs(mz + m.originZ - z) < 1) m.indices[i + 1] = m.indices[i + 2] = m.indices[i];
+        }
+        double[] open = open(m, f);
+        return open[0] + open[1];
+    }
+
+    /** So many squares along the sheet's border may lie open beside water that is drawn by more than 0.3 (a sea's mean). */
+    private static final double RIM = 4;
+
+    /** Places to a block, either way, at which {@link #open} looks. */
+    private static final int F = 8;
+
+    /**
+     * Squares of the game's own water that no face covers though the sheet beside them is drawn (by more than 0.3; where it
+     * runs out into the still sea it may end): {in blocks that touch land, on its side of the shore line; further out between
+     * two parts of the sheet; along its border, where it ends too soon}.
+     */
+    static double[] open(SurfMesh m, SurfField f) {
+        int w = N * F;
+        byte[] on = new byte[w * w];   // 1: covered, 2: by water of the sheet that is drawn
+        float[] v = m.vertices;
+        for (int i = 0; i < m.indexCount; i += 3) {
+            int a = m.indices[i] * SurfMesh.STRIDE, b = m.indices[i + 1] * SurfMesh.STRIDE, c = m.indices[i + 2] * SurfMesh.STRIDE;
+            float kind = Math.max(v[a + SurfMesh.KIND], Math.max(v[b + SurfMesh.KIND], v[c + SurfMesh.KIND]));
+            if (kind >= 1) continue;
+            double ox = (m.originX - f.ox) * F - 0.5, oz = (m.originZ - f.oz) * F - 0.5;
+            double x0 = v[a] * F + ox, z0 = v[a + 2] * F + oz, x1 = v[b] * F + ox - x0, z1 = v[b + 2] * F + oz - z0, x2 = v[c] * F + ox - x0, z2 = v[c + 2] * F + oz - z0, det = x1 * z2 - z1 * x2;
+            if (Math.abs(det) < 1e-9) continue;
+            for (int z = (int) Math.max(0, Math.ceil(z0 + Math.min(0, Math.min(z1, z2)))), za = (int) Math.min(w - 1, Math.floor(z0 + Math.max(0, Math.max(z1, z2)))); z <= za; z++) {
+                for (int x = (int) Math.max(0, Math.ceil(x0 + Math.min(0, Math.min(x1, x2)))), xa = (int) Math.min(w - 1, Math.floor(x0 + Math.max(0, Math.max(x1, x2)))); x <= xa; x++) {
+                    double p = ((x - x0) * z2 - (z - z0) * x2) / det, q = (x1 * (z - z0) - z1 * (x - x0)) / det;
+                    if (p < -1e-6 || q < -1e-6 || p + q > 1 + 1e-6) continue;
+                    float k = v[a + SurfMesh.KIND], here = (float) (k + p * (v[b + SurfMesh.KIND] - k) + q * (v[c + SurfMesh.KIND] - k));
+                    on[z * w + x] = (byte) Math.max(on[z * w + x], here > 0.35f * 0.3f ? 2 : 1);
+                }
+            }
+        }
+        // from the sheet's edge into the open water, a block and a half at most
+        int[] list = new int[w * w];
+        byte[] steps = new byte[w * w];
+        int n = 0;
+        for (int i = w; i < w * w - w; i++) {
+            if (on[i] != 0 || !water(f, i, w)) continue;
+            if (on[i - 1] == 2 || on[i + 1] == 2 || on[i - w] == 2 || on[i + w] == 2) {
+                steps[i] = 1;
+                list[n++] = i;
+            }
+        }
+        double[] sum = new double[3];
+        for (int k = 0; k < n; k++) {
+            int i = list[k], x = i % w / F, z = i / w / F;
+            boolean land = false;
+            for (int q = 0; q < 9; q++) land |= f.ground[Math.clamp(z + q / 3 - 1, 0, N - 1) * N + Math.clamp(x + q % 3 - 1, 0, N - 1)] >= 0;
+            int kind = land ? 0 : beside(on, i, 1) && beside(on, i, -1) || beside(on, i, w) && beside(on, i, -w) ? 1 : 2;
+            sum[kind] += 1.0 / F / F;
+            if (steps[i] >= 12) continue;
+            for (int to : new int[]{i - 1, i + 1, i - w, i + w}) {
+                if (to < w || to >= w * w - w || on[to] != 0 || steps[to] != 0 || !water(f, to, w)) continue;
+                steps[to] = (byte) (steps[i] + 1);
+                list[n++] = to;
+            }
+        }
+        return sum;
+    }
+
+    /** Whether the drawn sheet lies within a block of a place on that side. */
+    private static boolean beside(byte[] on, int i, int step) {
+        for (int k = 1; k <= F; k++) if (i + k * step >= 0 && i + k * step < on.length && on[i + k * step] == 2) return true;
+        return false;
+    }
+
+    private static boolean water(SurfField f, int i, int w) {
+        return f.ground[i / w / F * N + i % w / F] < 0;
+    }
+
     private static final class Count {
         long folds, two, once, points, sheets;
         double level, down;
+        int seas;
+        final double[] open = new double[3];
 
         void add(SurfField f, double[] p) {
             sheets += f.chains.size();
+            seas++;
             int[] whose = new int[2 * N * N];
             int sheet = 0;
             for (List<SurfField.Ray> chain : f.chains) {
@@ -134,6 +245,8 @@ public class SurfShoreCheck {
             }
             if (f.chains.isEmpty()) return;
             SurfMesh m = mesh(f, p);
+            double[] o = open(m, f);
+            for (int i = 0; i < 3; i++) open[i] += o[i];
             for (int i = 0; i < m.indexCount; i += 3) {
                 int a = m.indices[i] * SurfMesh.STRIDE, b = m.indices[i + 1] * SurfMesh.STRIDE, c = m.indices[i + 2] * SurfMesh.STRIDE;
                 float[] v = m.vertices;

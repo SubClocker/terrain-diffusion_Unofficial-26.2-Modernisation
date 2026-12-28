@@ -64,6 +64,17 @@ public final class PlayerWaitsCheck {
         }
         say("gaps shorter than that do not end his wait", on);
 
+        // he is sent on before the ten seconds are over: they begin anew
+        PlayerWaits.State v = new PlayerWaits.State();
+        on = true;
+        for (int k = 0; k < 5; k++) {
+            for (int i = 0; i < PlayerWaits.NOBODY - 1; i++) on &= v.goesOn(false, now += TICK);
+            v.elsewhere();
+        }
+        say("the ten seconds begin anew at every place he is sent to", on);
+        for (int i = 0; i < PlayerWaits.NOBODY; i++) on &= v.goesOn(false, now += TICK);
+        say("and end where he stays", on && !v.goesOn(false, now += TICK));
+
         // a server that has fallen behind runs its ticks one right after the other
         for (int i = 0; i < 9000; i++) on &= t.goesOn(false, now += 1_000_000);
         say("nor do thousands of ticks that a server makes up for in nine seconds", on);

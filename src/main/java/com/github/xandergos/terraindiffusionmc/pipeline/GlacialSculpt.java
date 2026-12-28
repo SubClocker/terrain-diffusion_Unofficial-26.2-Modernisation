@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
+import com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor;
 import com.github.xandergos.terraindiffusionmc.world.WorldGlacial;
 import java.lang.ref.SoftReference;
 import java.util.ArrayDeque;
@@ -131,6 +132,7 @@ final class GlacialSculpt {
             Blk d = ref == null ? UNTOUCHED.get(k) : ref.get();
             if (d != null) return d;
         }
+        InfiniteTensor.beforePiece.run();
         Blk d = compute(p, bi, bj, dep);
         synchronized (CACHE) {
             if (d == NONE) UNTOUCHED.put(k, d);
