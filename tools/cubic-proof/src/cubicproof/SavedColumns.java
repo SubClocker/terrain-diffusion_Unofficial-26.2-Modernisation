@@ -86,7 +86,7 @@ final class SavedColumns {
         return (marked == 0 ? "" : marked + " blocks wait for their neighbours") + (ticks == 0 ? "" : (marked == 0 ? "" : ", ") + ticks + " ticks wait");
     }
 
-    private static void each(Path save, java.util.function.Consumer<CompoundTag> to) {
+    static void each(Path save, java.util.function.Consumer<CompoundTag> to) {
         Path dir = save.resolve("dimensions/minecraft/overworld/region");
         try (var list = Files.list(dir)) {
             for (Path f : list.filter(p -> p.toString().endsWith(".mca")).sorted().toList()) {
@@ -117,9 +117,13 @@ final class SavedColumns {
     }
 
     /** The blocks of one saved section as the game's numbers. */
-    private static int[] blocks(CompoundTag section) {
+    static int[] blocks(CompoundTag section) {
+        return blocks(section, t -> BlockState.CODEC.parse(NbtOps.INSTANCE, t).getOrThrow());
+    }
+
+    static int[] blocks(CompoundTag section, java.util.function.Function<Tag, BlockState> state) {
         CompoundTag c = section.getCompoundOrEmpty("block_states");
-        List<Integer> names = c.getListOrEmpty("palette").stream().map(t -> Block.getId(BlockState.CODEC.parse(NbtOps.INSTANCE, t).getOrThrow())).toList();
+        List<Integer> names = c.getListOrEmpty("palette").stream().map(t -> Block.getId(state.apply(t))).toList();
         int[] ids = unpack(c.getLongArray("data").orElse(null), 4096, names.size());
         for (int k = 0; k < 4096; k++) ids[k] = names.get(ids[k]);
         return ids;

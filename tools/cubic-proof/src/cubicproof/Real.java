@@ -118,6 +118,7 @@ final class Real {
                 int[] at0 = shore(sp, x, z);
                 stand(ctx, sp, at0[0], at0[1]);
                 count(sp, at0[0], at0[1], "coast");
+                cliff(sp, at0[0] >> 4, at0[1] >> 4);
                 look(sp, at0[0], at0[1], R + 1);
                 shot(ctx, "coast");
                 last = standing(sp);
@@ -149,6 +150,10 @@ final class Real {
                 stand(ctx, sp, p.getX(), p.getZ());
                 loaded(sp, save, file, file.keySet(), "after loading, all columns");
                 named(sp, save, file);
+                if (Boolean.getBoolean("td.clouds")) {
+                    String no = Skies.look(ctx, sp);
+                    must(no.isEmpty(), "clouds: at the weather's base and over the highest ground in view" + (no.isEmpty() ? "" : ", but " + no));
+                }
             }
         }
         result();
@@ -348,11 +353,30 @@ final class Real {
         Proof.say(String.format("81 columns stand after %.0f s; ", (System.nanoTime() - t) / 1e9) + Worlds.clocks() + "; " + Waits.ticks());
     }
 
+    /** The finished cliff against its rule, both ways round; then with a block taken away that belongs there and one put where the cliff took it away. */
+    private static void cliff(TestSingleplayerContext sp, int cx, int cz) {
+        sp.getServer().runOnServer(s -> {
+            var l = s.overworld();
+            CliffGround.Found f = CliffGround.judge(cx, cz, R, l::getBlockState, b -> true);
+            must(f.good() && f.gone() > 0 && f.gone() == f.explained(), "the cliff stands as its rule says: " + f);
+            BlockPos[] at = CliffGround.plants(cx, cz, R);
+            var was = new net.minecraft.world.level.block.state.BlockState[]{l.getBlockState(at[0]), l.getBlockState(at[1])};
+            l.setBlock(at[0], Blocks.AIR.defaultBlockState(), 2 | 16);
+            l.setBlock(at[1], Blocks.STONE.defaultBlockState(), 2 | 16);
+            CliffGround.Found g = CliffGround.judge(cx, cz, R, l::getBlockState, b -> true);
+            for (int k = 0; k < 2; k++) l.setBlock(at[k], was[k], 2 | 16);
+            String names = String.join("; ", g.names());
+            must(g.missing() == f.missing() + 1 && g.standing() == f.standing() + 1, "both planted faults in the cliff are told: one taken away at " + at[0].toShortString() + ", one put at " + at[1].toShortString() + ": " + g.missing() + " missing, " + g.standing() + " standing: " + names);
+        });
+    }
+
     /** What the 9 x 9 columns are made of. */
     private static Map<String, Long> count(TestSingleplayerContext sp, int x, int z, String name) {
         Map<String, Long> sums = new TreeMap<>();
         String text = sp.getServer().computeOnServer(s -> {
-            int own = 0, lo = 99_999, hi = -99_999, wrong = 0, wet = 0, all = 0, deep = 0;
+            int own = 0, lo = 99_999, hi = -99_999, wrong = 0, wet = 0, all = 0, deep = 0, taken = 0;
+            var land = new TerrainDiffusionDensityFunction();
+            StringBuilder where = new StringBuilder();
             int[] rows = new int[3];
             for (int cx = (x >> 4) - R; cx <= (x >> 4) + R; cx++) for (int cz = (z >> 4) - R; cz <= (z >> 4) + R; cz++) {
                 LevelChunk c = s.overworld().getChunk(cx, cz);
@@ -371,16 +395,18 @@ final class Real {
                     lo = Math.min(lo, rows[0]);
                     hi = Math.max(hi, rows[0]);
                     all++;
-                    // the ground block that the tile names: solid, whatever grows on it; and far below it rock
-                    if (c.getBlockState(new BlockPos(bx, rows[0] - 1, bz)).isAir()) wrong++;
+                    // the ground block that the tile names: solid, whatever grows on it, unless a cliff or a landform has taken it away (its rule
+                    // says so for this very block); and far below it rock
+                    if (rows[1] <= rows[2] && land.compute(new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(bx, rows[0] - 1, bz)) <= 0) taken++;
+                    else if (c.getBlockState(new BlockPos(bx, rows[0] - 1, bz)).isAir() && wrong++ < 12) where.append("; ").append(bx).append(' ').append(rows[0] - 1).append(' ').append(bz);
                     if (c.getBlockState(new BlockPos(bx, rows[0] - 300, bz)).isAir() || c.getBlockState(new BlockPos(bx, c.getMinY(), bz)) != Blocks.BEDROCK.defaultBlockState()) deep++;
                     if (RiverWater.surface(bx, bz) != Integer.MIN_VALUE) wet++;
                     sum = sum * 31 + c.getHeight(Heightmap.Types.MOTION_BLOCKING, k & 15, k >> 4);
                 }
                 sums.put(cx + " " + cz, sum);
             }
-            return String.format("%d columns: ground from %d to %d m; %.1f sections of their own each; %d of %d places without ground where the tile has it, %d without rock 300 m deeper or without the world's floor; %d with river or lake",
-                    sums.size(), lo, hi, own / (double) sums.size(), wrong, all, deep, wet);
+            return String.format("%d columns: ground from %d to %d m; %.1f sections of their own each; %d of %d places without ground where the tile has it (%d more where a cliff or a landform took it away), %d without rock 300 m deeper or without the world's floor; %d with river or lake",
+                    sums.size(), lo, hi, own / (double) sums.size(), wrong, all, taken, deep, wet) + where;
         });
         Proof.say(name + ": " + text);
         must(text.contains("; 0 of ") && text.contains(" 0 without rock"), "ground and rock, " + name + ": ground where the terrain has it, rock down to the world's floor everywhere");

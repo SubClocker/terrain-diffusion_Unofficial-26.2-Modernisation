@@ -98,7 +98,7 @@ final class GroundCheck {
                         BlockPos b = new BlockPos(at.getMinBlockX() + 7, y, at.getMinBlockZ() + 3);
                         BlockState was = fast.getBlockState(b);
                         fast.setBlockState(b, Blocks.GLASS.defaultBlockState());
-                        int found = compare(fast, null, at, land, settings, fluids, new int[9]), want = y < 0 ? 1 : 2; // (in the air it is the column's new top as well)
+                        int found = compare(fast, null, at, land, settings, fluids, new int[9]), want = y < 11_000 ? 1 : 2; // (in the air it is the column's new top as well)
                         planted++;
                         if (found != want) {
                             wrong++;

@@ -92,6 +92,10 @@ public class Proof implements FabricClientGameTest {
             Feel.run(ctx);
             return;
         }
+        if (System.getProperty("td.run", "").equals("flight")) {
+            Flight.run(ctx);
+            return;
+        }
         if (System.getProperty("td.run", "").equals("around")) {
             Around.run(ctx);
             return;

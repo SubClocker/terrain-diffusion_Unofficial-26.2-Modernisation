@@ -19,17 +19,28 @@ import java.nio.file.Path;
 final class BedCheck {
     /** A metre world on the Earth, for checks without a game. */
     static void open() throws Exception {
+        open(WorldScaleManager.METRE, false);
+    }
+
+    /** One world for the whole program: the kept windows belong to one. */
+    static void open(int blocks, boolean endless) throws Exception {
+        boolean metre = blocks == WorldScaleManager.METRE;
+        ContinentSize size = endless ? ContinentSize.DEFAULT : ContinentSize.EARTH;
         WidePos.on = true;
         long seed = Long.getLong("td.seed", 5225971578199142948L);
         var scale = WorldScaleManager.class.getDeclaredField("currentScale");
         scale.setAccessible(true);
-        scale.set(null, WorldScaleManager.METRE);
-        ExactPlaces.set(true);
-        ContinentSize.set(ContinentSize.EARTH);
+        scale.set(null, blocks);
+        ExactPlaces.set(metre);
+        ContinentSize.set(size);
         FeatureVersions.applyNew();
+        if (endless) { // (the kept windows of the endless world were made without either)
+            com.github.xandergos.terraindiffusionmc.world.WorldTectonics.set(com.github.xandergos.terraindiffusionmc.world.WorldTectonics.PLACED);
+            com.github.xandergos.terraindiffusionmc.world.WorldRivers.set(false);
+        }
         WorldFalls.set(WorldFalls.CURRENT);
         WorldSoils.set(WorldSoils.CURRENT);
-        WorldPlanet.set(WorldPlanet.CURRENT, ContinentSize.EARTH, WorldScaleManager.METRE);
+        WorldPlanet.set(endless ? WorldPlanet.ENDLESS : WorldPlanet.CURRENT, size, blocks);
         LocalTerrainProvider.init(seed);
     }
 
@@ -38,7 +49,7 @@ final class BedCheck {
         String at = System.getProperty("td.places");
         if (at.startsWith("@")) {
             Path file = Path.of(at.substring(1));
-            if (!Files.exists(file)) Files.writeString(file, Boolean.getBoolean("td.big") ? big() : rivers());
+            if (!Files.exists(file)) Files.writeString(file, System.getProperty("td.cells") != null ? along() : Boolean.getBoolean("td.big") ? big() : rivers());
             at = Files.readString(file);
         }
         String[] places = at.split(";");
@@ -199,5 +210,24 @@ final class BedCheck {
         System.out.printf("[bed] %d cells looked at, %d classes above 60 m3/s%n", cells, tiles.size());
         if (tiles.isEmpty()) throw new IllegalStateException("no river over 60 m3/s found");
         return String.join(";", tiles.values());
+    }
+
+    /** Tiles along the largest river of each of the cells -Dtd.cells=i,j;i,j: a quarter, half and three quarters of the way, each tile once. */
+    private static String along() throws Exception {
+        java.util.LinkedHashSet<String> tiles = new java.util.LinkedHashSet<>();
+        for (String c : System.getProperty("td.cells").split(";")) {
+            int ci = Integer.parseInt(c.split(",")[0]), cj = Integer.parseInt(c.split(",")[1]);
+            var cr = LocalTerrainProvider.getRiverCells(ci, cj, ci + 1, cj + 1)[0];
+            if (cr == null) continue;
+            var most = cr.reaches.stream().filter(r -> r.discharge != null && r.n >= 6).max(java.util.Comparator.comparingDouble(r -> r.discharge[r.n / 2])).orElse(null);
+            if (most == null) continue;
+            for (int q = 1; q <= 3; q++) {
+                int k = most.n * q / 4, x = (int) Math.floor((cr.oj + (double) most.j[k]) * 30) & ~255, z = (int) Math.floor((cr.oi + (double) most.i[k]) * 30) & ~255;
+                System.out.printf("[bed] cell %s: river of %.1f m3/s, %.0f m wide, reach depth %.2f m: tile %d,%d%n", c, most.discharge[k], 2 * most.halfWidth[k], most.depth[k], x, z);
+                tiles.add(x + "," + z);
+            }
+        }
+        if (tiles.isEmpty()) throw new IllegalStateException("no river in these cells");
+        return String.join(";", tiles);
     }
 }

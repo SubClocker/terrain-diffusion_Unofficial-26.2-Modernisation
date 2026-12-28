@@ -24,22 +24,7 @@ final class Feel {
 
     static void run(ClientGameTestContext ctx) {
         Worlds.clocks(ctx);
-        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_CLIENT_TICK.register(mc -> {
-            if (!flying || mc.player == null || mc.level == null) return;
-            if (clock > 0) { // so many metres by the clock, however slowly the ticks come
-                long now = System.nanoTime();
-                speed = Math.min(10, clock * (now - before) / 1e9);
-                before = now;
-            }
-            mc.player.setDeltaMovement(speed, 0, 0);
-            int x = mc.player.getBlockX(), z = mc.player.getBlockZ(), cx = x >> 4, cz = z >> 4;
-            for (int i = cx - look; i <= cx + look; i++) for (int j = cz - look; j <= cz + look; j++)
-                if (!Arrived.here(mc, i, j)) nearest = Math.min(nearest, Math.max(Math.max(0, Math.max((i << 4) - x, x - (i << 4) - 15)), Math.max(0, Math.max((j << 4) - z, z - (j << 4) - 15))));
-            if (nearest < 32 && behind == 0) behind = System.nanoTime();
-        });
-        cubicproof.rock.Steps.register();
-        cubicproof.rock.Share.register();
-        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((l, c) -> came++);
+        listen();
         for (int round = 0; round < 2; round++) for (String kind : new String[]{"plain", "metre"}) {
             try (TestSingleplayerContext sp = Proof.create(ctx, kind)) {
                 Worlds.quiet(sp);
@@ -83,11 +68,52 @@ final class Feel {
         Proof.say("RESULT feel: done");
     }
 
+    /** What a flight is measured with; once a game. */
+    static void listen() {
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_CLIENT_TICK.register(mc -> {
+            if (!flying || mc.player == null || mc.level == null) return;
+            if (clock > 0) { // so many metres by the clock, however slowly the ticks come
+                long now = System.nanoTime();
+                speed = Math.min(10, clock * (now - before) / 1e9);
+                before = now;
+            }
+            mc.player.setDeltaMovement(speed, 0, 0);
+            int x = mc.player.getBlockX(), z = mc.player.getBlockZ(), cx = x >> 4, cz = z >> 4;
+            for (int i = cx - look; i <= cx + look; i++) for (int j = cz - look; j <= cz + look; j++)
+                if (!Arrived.here(mc, i, j)) nearest = Math.min(nearest, Math.max(Math.max(0, Math.max((i << 4) - x, x - (i << 4) - 15)), Math.max(0, Math.max((j << 4) - z, z - (j << 4) - 15))));
+            if (nearest < 32 && behind == 0) behind = System.nanoTime();
+        });
+        cubicproof.rock.Steps.register();
+        cubicproof.rock.Share.register();
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((l, c) -> came++);
+    }
+
     private static final int[] VIEWS = {5, 10};
     private static final Map<String, String[]> CLOCK = new TreeMap<>();
     private static volatile double clock;
     private static volatile long before, behind;
     private static volatile int look = 4, came;
+
+    /** Flies east from a place where the player is already, so many metres a second by the clock, and says how the land kept up. */
+    static String fly(ClientGameTestContext ctx, int v, double from, double fast, int seconds) {
+        look = v;
+        nearest = 16 * v;
+        behind = 0;
+        int n = came, ticks = 0;
+        long t = before = System.nanoTime();
+        cubicproof.rock.Share.reset();
+        clock = fast;
+        flying = true;
+        for (; System.nanoTime() - t < seconds * 1_000_000_000L; ticks++) ctx.waitTicks(1);
+        flying = false;
+        clock = 0;
+        String share = cubicproof.rock.Share.heard();
+        double s = (System.nanoTime() - t) / 1e9;
+        double x = ctx.computeOnClient(mc -> mc.player.getX()) - from;
+        ctx.runOnClient(mc -> mc.player.setDeltaMovement(0, 0, 0));
+        return String.format("%.0f m in %.1f s at %.1f ticks a second, %.1f columns a second came (%.0f a second are needed to keep up); nearest missing column %s; %s", x, s, ticks / s, (came - n) / s, x / s / 16 * (2 * v + 1),
+                nearest >= 16 * v ? "none within " + 16 * v + " m" : nearest + " m", behind == 0 ? "never nearer than 32 m" : String.format("nearer than 32 m after %.1f s", (behind - t) / 1e9)) + "; " + share;
+    }
 
     /** 35 m a second by the clock for 20 s: does the land keep up? In both worlds, so that the machine's part is known. */
     private static void byTheClock(ClientGameTestContext ctx, TestSingleplayerContext sp, String kind) {
@@ -102,23 +128,7 @@ final class Feel {
                 if (last == came) break;
                 last = came;
             }
-            look = v;
-            nearest = 16 * v;
-            behind = 0;
-            int n = came, ticks = 0;
-            long t = before = System.nanoTime();
-            cubicproof.rock.Share.reset();
-            clock = 35;
-            flying = true;
-            for (; System.nanoTime() - t < 20_000_000_000L; ticks++) ctx.waitTicks(1);
-            flying = false;
-            clock = 0;
-            String share = cubicproof.rock.Share.heard();
-            double s = (System.nanoTime() - t) / 1e9;
-            double x = ctx.computeOnClient(mc -> mc.player.getX()) - 5_000.5;
-            ctx.runOnClient(mc -> mc.player.setDeltaMovement(0, 0, 0));
-            out[i] = String.format("%.0f m in %.1f s at %.1f ticks a second, %.1f columns a second came (%.0f a second are needed to keep up); nearest missing column %s; %s", x, s, ticks / s, (came - n) / s, x / s / 16 * (2 * v + 1),
-                    nearest >= 16 * v ? "none within " + 16 * v + " m" : nearest + " m", behind == 0 ? "never nearer than 32 m" : String.format("nearer than 32 m after %.1f s", (behind - t) / 1e9)) + "; " + share;
+            out[i] = fly(ctx, v, 5_000.5, 35, 20);
             Proof.say(kind + ", 35 m/s by the clock, view distance " + v + ": " + out[i] + "; " + Arrived.load());
         }
         CLOCK.put(kind, out);

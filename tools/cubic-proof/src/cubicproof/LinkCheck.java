@@ -55,6 +55,9 @@ public class LinkCheck implements PreLaunchEntrypoint {
                 else if (c.equals("ground")) GroundCheck.main(null);
                 else if (c.equals("bed")) BedCheck.main(null);
                 else if (c.equals("wait")) WaitCheck.main(null);
+                else if (c.equals("cliffsaved")) CliffGround.main(null);
+                else if (c.equals("order")) OrderCheck.main(null);
+                else if (c.equals("cliffs")) CliffCheck.main(null);
                 else if (c.equals("bank")) BankCheck.main(null);
                 else if (c.equals("notes")) NotesCheck.main(null);
                 else if (c.equals("ahead")) AheadCheck.main(null);
