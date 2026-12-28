@@ -88,6 +88,14 @@ public interface RockField {
      * thick along the line may be missed if the same rock lies above and below it.
      */
     default void beds(double x, double z, double yLow, double yHigh, RockBeds out) {
+        beds(x, z, yLow, yHigh, 1, 0.1, out);
+    }
+
+    /**
+     * The same more cheaply: a layer less than {@code least} metres thick along the line may be missed if the same rock lies above
+     * and below it, and faces are found to within {@code fine} metres.
+     */
+    default void beds(double x, double z, double yLow, double yHigh, double least, double fine, RockBeds out) {
         out.count = 0;
         out.top = yHigh;
         if (!(yHigh > yLow)) return;
@@ -96,11 +104,11 @@ public interface RockField {
         out.add(yLow, below);
         double y0 = yLow;
         while (y0 < yHigh) {
-            double y1 = Math.min(yHigh, y0 + 1);
+            double y1 = Math.min(yHigh, y0 + least);
             at(x, y1, z, KIND, here);
             if (here.layer != below.layer || here.kind != below.kind) {
                 double lo = y0, hi = y1;
-                while (hi - lo > 0.1) {
+                while (hi - lo > fine) {
                     double m = 0.5 * (lo + hi);
                     at(x, m, z, KIND, mid);
                     if (mid.layer == below.layer && mid.kind == below.kind) lo = m;

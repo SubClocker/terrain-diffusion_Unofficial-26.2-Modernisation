@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Formation;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Sequence;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockKind;
 
 /**
  * How the rock shapes a steep hillside: which beds stand as cliffs, which lie back as slopes and benches, and how the
@@ -44,9 +45,9 @@ public final class RockFaces {
     /** How unevenly a hillside's run is spent between hard and soft beds, on steep and on moderate hillsides. */
     private static final double CONTRAST_STEEP = 2.1, CONTRAST_MODERATE = 2.2;
     /** The same in sandstone country of new worlds (see the walls measured in the wiki, Hills and Cliffs). */
-    private static final double SANDSTONE_STEEP = 3.0, SANDSTONE_MODERATE = 2.6;
+    static final double SANDSTONE_STEEP = 3.0, SANDSTONE_MODERATE = 2.6;
     /** Half width (m, standard deviation) of the window of rock over which the mean slope is kept. */
-    private static final double KEEP = 85.0;
+    static final double KEEP = 85.0;
 
     /** Rock mass of a formation, by name (blocks do not tell: a stone "shale" is as weak as shale). */
     private static double[] mass(String formation) {
@@ -64,6 +65,14 @@ public final class RockFaces {
     static float resistance(Formation f) {
         double[] m = mass(f.name());
         return m == MASSIVE ? 1f : m == STRONG ? 0.7f : m == FAIR ? 0f : m == WEAK ? -0.7f : -1f;
+    }
+
+    /**
+     * Whether a wall of this rock stands by its joints and not by its beds: massive rock, and lava, whose flows part along columns.
+     * (Hills in worlds whose rock has a history.)
+     */
+    public static boolean bedless(RockKind k) {
+        return k.group == RockKind.Group.VOLCANIC || k.group == RockKind.Group.PLUTONIC || k.mass == RockKind.Mass.MASSIVE;
     }
 
     /** The steepest gradient (rise over run) a face of height h (m) in this rock mass holds. */
@@ -321,7 +330,7 @@ public final class RockFaces {
     }
 
     /** Least thickness (m) of a formation of sandstone whose joints stand far apart, as in the Navajo Sandstone of Zion. */
-    private static final double THICK = 200;
+    static final double THICK = 200;
 
     /** Whether a depth below the datum of a pile lies in a thick massive sandstone. */
     public static boolean thickSandstone(int pile, double depth) {
@@ -377,6 +386,18 @@ public final class RockFaces {
         r.crystalTop = (float) Math.max(-1e4, top);
         double res = c.res;
         r.crystalDatum = (float) (0.28 * c.across + 45f * SHEET.GetNoise((float) (x * res / 420.0), (float) (z * res / 420.0)));
+        return r;
+    }
+
+    /** The same at world metres where the beds are read from the rock itself ({@link WallColumn}): only its joints and ledges. */
+    public static Rock joints(double mx, double mz) {
+        Rock r = new Rock();
+        r.pile = -1;
+        r.crystalTop = -1e4f;
+        double[] f = foliation(mx, mz);
+        r.along = f[0];
+        r.across = f[1];
+        r.crystalDatum = (float) (0.28 * r.across + 45f * SHEET.GetNoise((float) (mx / 420.0), (float) (mz / 420.0)));
         return r;
     }
 

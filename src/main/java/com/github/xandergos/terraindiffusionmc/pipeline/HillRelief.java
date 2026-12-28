@@ -5,13 +5,19 @@ import com.github.xandergos.terraindiffusionmc.lem.HillslopeEvolution;
 import com.github.xandergos.terraindiffusionmc.world.WorldGround;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
+import com.github.xandergos.terraindiffusionmc.world.WorldRock;
 import com.github.xandergos.terraindiffusionmc.world.WorldShapes;
 import com.github.xandergos.terraindiffusionmc.world.WorldSlopes;
 import com.github.xandergos.terraindiffusionmc.worldgen.JointFaces;
 import com.github.xandergos.terraindiffusionmc.worldgen.RockFaces;
+import com.github.xandergos.terraindiffusionmc.worldgen.WallColumn;
 import com.github.xandergos.terraindiffusionmc.worldgen.WallFaces;
 import com.github.xandergos.terraindiffusionmc.worldgen.WallLedges;
 import com.github.xandergos.terraindiffusionmc.worldgen.WallPieces;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.Rock;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockField;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockKind;
 
 import java.util.Map;
 
@@ -66,6 +72,8 @@ final class HillRelief {
 
     // (72 blocks without rills, and 370 of rock: enough that a view of 16 x 16 tiles works out next to nothing twice)
     private static final Map<Key, Block> HILLS = WorldCaches.kept(new ByteStore<>(24L << 20, Block::bytes));
+    /** Beds under single points of the lattice (row, column), in worlds whose rock has a history. */
+    private static final Map<Key, WallColumn> COLUMNS = WorldCaches.kept(new ByteStore<>(12L << 20, WallColumn::bytes));
     private static final Map<Key, RockBlock> ROCKS = WorldCaches.kept(new ByteStore<>(11L << 20, b -> RockBlock.BYTES));
     /** Nanoseconds in the hill model, its inputs, the rock lattice and the block-scale step, and tiles made (for probes). */
     static final long[] TIMES = new long[5];
@@ -307,7 +315,7 @@ final class HillRelief {
                 float lnp = (float) Math.log(Math.max(20f, pEff) / 330f) / 0.75f;
                 float semi = (float) Math.exp(-lnp * lnp);
                 float lc, sc, d = 0.005f, hard, bad = 0f, layers = 0f;
-                switch (BiomeClassifier.province(mx, mz)) {
+                switch (RockCountry.at(mx, g[0][q], mz, 30)) {
                     case SOFT_SEDIMENT -> {
                         lc = 11f - 7.8f * semi;     // badlands where it is dry
                         d = 0.005f - 0.0038f * semi;
@@ -614,6 +622,8 @@ final class HillRelief {
         final float[] ga = new float[RB * RB], gb = new float[RB * RB];
         /** Slopes from which the beds begin to show, and show fully. */
         final float[] from = new float[RB * RB], full = new float[RB * RB];
+        /** Rise of the beds (m/m) along x and z at the ground, where the rock has a history; else null. */
+        float[] riseX, riseZ;
         /** A point: thirteen numbers, a reference, and its rock. */
         static final long BYTES = RB * RB * (13 * 4 + 4 + 48L);
     }
@@ -640,10 +650,17 @@ final class HillRelief {
             }
         }
         int m = RB + 4;
+        final boolean history = WorldRock.history();
+        final RockField field = history ? com.github.xandergos.terraindiffusionmc.worldgen.rock.Rocks.history() : null;
+        final Rock told = history ? new Rock() : null;
         RockFaces.Rock[] all = new RockFaces.Rock[m * m];
         for (int a = 0; a < m; a++) {
             for (int b = 0; b < m; b++) {
                 int r = pad + (a - 2) * S, c = pad + (b - 2) * S;
+                if (history) {
+                    all[a * m + b] = RockFaces.joints((j0 + (b - 2) * S + 0.5) * RES, (i0 + (a - 2) * S + 0.5) * RES);
+                    continue;
+                }
                 double tot = sum[(r + R + 1) * (n + 1) + c + R + 1] - sum[(r - R) * (n + 1) + c + R + 1]
                         - sum[(r + R + 1) * (n + 1) + c - R] + sum[(r - R) * (n + 1) + c - R];
                 float regional = (float) (tot / ((2 * R + 1) * (2 * R + 1)));
@@ -652,6 +669,10 @@ final class HillRelief {
             }
         }
         RockBlock out = new RockBlock();
+        if (history) {
+            out.riseX = new float[RB * RB];
+            out.riseZ = new float[RB * RB];
+        }
         for (int a = 0; a < RB; a++) {
             for (int b = 0; b < RB; b++) {
                 int r = pad + a * S, c = pad + b * S, q = r * n + c, o = a * RB + b;
@@ -676,7 +697,21 @@ final class HillRelief {
                 }
                 float t = g[1][q], dry = smoothstep(950f, 350f, effectiveRain(t, Math.max(0f, g[1][2 * n * n + q])));
                 float cold = smoothstep(5f, -2f, t);
-                float grass = RockFaces.mantled(k.pile) ? 0.35f * dry : dry;
+                boolean mantled = RockFaces.mantled(k.pile);
+                float one = border ? 0f : smoothstep(0.55f, 1f, same / 25f);
+                if (history) {
+                    field.at((j0 + b * S + 0.5) * RES, e[q], (i0 + a * S + 0.5) * RES, RockField.KIND | RockField.PLANE | RockField.FAULT, told);
+                    boolean bedless = RockFaces.bedless(told.kind);
+                    mantled = !bedless && told.kind.group == RockKind.Group.METAMORPHIC;
+                    if (told.layered && Math.abs(told.ny) > 0.05f) {
+                        out.riseX[o] = -told.nx / told.ny;
+                        out.riseZ[o] = -told.nz / told.ny;
+                    }
+                    // steep beds make ridges, not benches; and beside a fault the beds of the one side are not those of the other
+                    if (!bedless) one *= smoothstep((float) Math.cos(Math.toRadians(35)), (float) Math.cos(Math.toRadians(15)), Math.abs(told.ny));
+                    if (told.fault != null) one *= 1f - smoothstep(5f, 25f, (float) told.fault.slip()) * smoothstep(75f, 15f, told.faultDistance);
+                }
+                float grass = mantled ? 0.35f * dry : dry;
                 // soil hides the beds: on gentle slopes in dry country, on steep ones under forest; frost keeps high ground bare
                 float lo = Math.min(0.52f - 0.28f * grass, 0.52f - 0.15f * cold), hi = Math.min(1.0f - 0.5f * grass, 1.0f - 0.25f * cold);
                 float mn = Float.MAX_VALUE, mx = -Float.MAX_VALUE;
@@ -697,7 +732,7 @@ final class HillRelief {
                 out.gx[o] = gx;
                 out.gz[o] = gz;
                 out.dry[o] = dry;
-                out.one[o] = border ? 0f : smoothstep(0.55f, 1f, same / 25f);
+                out.one[o] = one;
                 out.bare[o] = smoothstep(lo, hi, s) * out.one[o];
             }
         }
@@ -742,6 +777,11 @@ final class HillRelief {
         private final float[] f;
         private final double[] fol;
         private final int[] pile;
+        /** Where the rock has a history: its beds under each lattice point, once asked for, the ground's heights they are made for, and their rise at the ground. */
+        private final boolean history = WorldRock.history();
+        private final WallColumn[] columns;
+        private final float[] rises;
+        private final long stamp;
         /** Whether another pile of beds lies within one point. */
         private final boolean[] mixed;
         // the row being read: its place and the fields and foliation of the lattice columns on it
@@ -761,6 +801,9 @@ final class HillRelief {
             fol = new double[na * nb * 2];
             pile = new int[na * nb];
             mixed = new boolean[na * nb];
+            columns = history ? new WallColumn[na * nb] : null;
+            rises = history ? new float[na * nb * 2] : null;
+            this.stamp = stamp;
             rf = new float[nb * FIELDS];
             rfol = new double[nb * 2];
             for (int bi = Math.floorDiv(a0, RB); bi <= Math.floorDiv(a0 + na - 1, RB); bi++) {
@@ -788,6 +831,10 @@ final class HillRelief {
                             pile[o] = r.pile;
                             fol[2 * o] = r.along;
                             fol[2 * o + 1] = r.across;
+                            if (history) {
+                                rises[2 * o] = k.riseX[s];
+                                rises[2 * o + 1] = k.riseZ[s];
+                            }
                         }
                     }
                 }
@@ -826,6 +873,9 @@ final class HillRelief {
         private int beds;
         /** World metres of the place. */
         private double mx, mz;
+        /** Column of the lattice nearest to the place, and the weights of the ones before, at and after it. */
+        private int column;
+        private float before, middle, after;
 
         private void row(double i) {
             row = i;
@@ -853,6 +903,10 @@ final class HillRelief {
             float t = (float) (v - b), w0 = 0.5f * (0.5f - t) * (0.5f - t), w1 = 0.75f - t * t, w2 = 0.5f * (0.5f + t) * (0.5f + t);
             int q = b * FIELDS, l = q - FIELDS, r = q + FIELDS;
             near0 = q;
+            column = b;
+            before = w0;
+            middle = w1;
+            after = w2;
             hillside = w0 * rf[l + SLOPE] + w1 * rf[q + SLOPE] + w2 * rf[r + SLOPE];
             show = w0 * rf[l + BARE] + w1 * rf[q + BARE] + w2 * rf[r + BARE];
             floor = w0 * rf[l + LOW] + w1 * rf[q + LOW] + w2 * rf[r + LOW];
@@ -890,6 +944,59 @@ final class HillRelief {
             return sum / all;
         }
 
+        /** The beds under lattice point o. */
+        private WallColumn column(int o) {
+            WallColumn k = columns[o];
+            if (k != null) return k;
+            Key key = new Key(stamp, a0 + o / nb, b0 + o % nb);
+            synchronized (COLUMNS) {
+                k = COLUMNS.get(key);
+            }
+            if (k == null) {
+                k = WallColumn.of(com.github.xandergos.terraindiffusionmc.worldgen.rock.Rocks.history(), (key.bj * S + 0.5) * RES, (key.bi * S + 0.5) * RES,
+                        f[o * FIELDS + LOW], f[o * FIELDS + HIGH]);
+                synchronized (COLUMNS) {
+                    COLUMNS.put(key, k);
+                }
+            }
+            return columns[o] = k;
+        }
+
+        /**
+         * What the beds say at height e (m) of the place read last: {@link #MOVES} or a kind of {@link WallColumn}, from the nine
+         * points around it. Each is asked where the bed that lies at that height here lies there, so a ledge follows its bed.
+         */
+        private float beds(int what, float e, float thin) {
+            float sum = 0f;
+            for (int d = -1; d <= 1; d++) {
+                float wr = d < 0 ? up : d > 0 ? down : mid;
+                for (int c = -1; c <= 1; c++) {
+                    float w = wr * (c < 0 ? before : c > 0 ? after : middle);
+                    int o = near + d * nb + column + c;
+                    WallColumn k = column(o);
+                    float y = e - k.rise(e, mx - ((b0 + o % nb) * S + 0.5) * RES, mz - ((a0 + o / nb) * S + 0.5) * RES);
+                    sum += w * (what == MOVES ? k.move(y, hillside, thin) : k.kind(what, y));
+                }
+            }
+            return sum;
+        }
+
+        private static final int MOVES = -1;
+
+        /** How far (0..1) the rock at height e (m) has beds that shape it. */
+        private float bedded(float e) {
+            return history ? 1f - beds(WallColumn.BEDLESS, e, 0f) : beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
+        }
+
+        /** How weak the rock at height e (m) is, and how good a cap (0..1). */
+        private float weakness(float e) {
+            return history ? beds(WallColumn.WEAK, e, 0f) : RockFaces.weakness(beds, datum - e);
+        }
+
+        private float cap(float e) {
+            return history ? beds(WallColumn.CAP, e, 0f) : RockFaces.cap(beds, datum - e);
+        }
+
         private int nearest(double i, double j) {
             return ((int) Math.round((i - 0.5) / S) - a0) * nb + (int) Math.round((j - 0.5) / S) - b0;
         }
@@ -902,6 +1009,10 @@ final class HillRelief {
         /** Cosine of the angle between the bedding near native pixel (i, j) and ground that rises by gx, gz (m/m) along x and z. */
         float along(double i, double j, float gx, float gz) {
             int o = nearest(i, j);
+            if (history) {
+                float rx = rises[2 * o], rz = rises[2 * o + 1];
+                return (1 + gx * rx + gz * rz) / (float) Math.sqrt((1 + gx * gx + gz * gz) * (1 + rx * rx + rz * rz));
+            }
             float dx = (f[(o + 1) * FIELDS + DATUM] - f[(o - 1) * FIELDS + DATUM]) / (2 * S * RES);
             float dz = (f[(o + nb) * FIELDS + DATUM] - f[(o - nb) * FIELDS + DATUM]) / (2 * S * RES);
             return (1 + gx * dx + gz * dz) / (float) Math.sqrt((1 + gx * gx + gz * gz) * (1 + dx * dx + dz * dz));
@@ -920,12 +1031,12 @@ final class HillRelief {
 
         /** How hard and bare the rock at height e (m) is where ice has cleaned it: 1 for unbedded rock, less for beds. */
         float hard(float e) {
-            return 1f - 0.85f * smoothstep(-10f, 25f, e - top);
+            return 1f - 0.85f * soft(e);
         }
 
         /** Whether the rock at height e (m) is bedded, so that ice made till of it (0..1). */
         float soft(float e) {
-            return smoothstep(-10f, 25f, e - top);
+            return history ? bedded(e) : smoothstep(-10f, 25f, e - top);
         }
 
         /**
@@ -933,14 +1044,14 @@ final class HillRelief {
          * shale fall to fines that wash away, and deserts have little frost and water to break rock.
          */
         float crumbles(float e) {
-            float fines = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top) * RockFaces.weakness(beds, datum - e);
+            float bedded = bedded(e), fines = bedded <= 0f ? 0f : bedded * weakness(e);
             return 1f - (1f - fines) * (1f - 0.7f * dry);
         }
 
         /** Share (0..1) by which beds at height e (m) keep sharp rims: in dry country, where no soil creeps over them. */
         float caps(float e) {
-            float bedded = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
-            return bedded <= 0f ? CAP_PLAIN : (1f - bedded) * CAP_PLAIN + bedded * dry * one * RockFaces.cap(beds, datum - e);
+            float bedded = bedded(e);
+            return bedded <= 0f ? CAP_PLAIN : (1f - bedded) * CAP_PLAIN + bedded * dry * one * cap(e);
         }
 
         /** Moves the ground at height e (m) by d (m), but not into the valley floor or over the summit near by. */
@@ -951,30 +1062,31 @@ final class HillRelief {
 
         /** Share (0..1) by which the ground at height e (m) turns into even faces along its joints: hard beds fully, clay and shale not at all. */
         float jointed(float e) {
-            float bedded = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
-            return bedded <= 0f ? EVEN_PLAIN : (1f - bedded) * EVEN_PLAIN + bedded * EVEN_IN_BEDS * (1f - smoothstep(0.35f, 0.75f, RockFaces.weakness(beds, datum - e)));
+            float bedded = bedded(e);
+            return bedded <= 0f ? EVEN_PLAIN : (1f - bedded) * EVEN_PLAIN + bedded * EVEN_IN_BEDS * (1f - smoothstep(0.35f, 0.75f, weakness(e)));
         }
 
         /** How far (0..1) the rock at height e (m) is one without beds. */
         float plain(float e) {
-            return beds <= 0 ? 1f : 1f - smoothstep(-10f, 25f, e - top);
+            return 1f - bedded(e);
         }
 
         /** Whether the rock at height e (m) is a thick sandstone whose joints stand far apart. */
         boolean thickSandstone(float e) {
+            if (history) return column(near + column).thickSandstone(e);
             return beds > 0 && e > top && RockFaces.thickSandstone(beds, datum - e);
         }
 
         /** Share (0..1) by which the rock at height e (m) breaks in great faces along its joints. */
         float massive(float e) {
-            float bedded = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
+            float bedded = bedded(e);
             return smoothstep(TALL, 1.8f, hillside) * ((1f - bedded) + bedded * GREAT_IN_BEDS);
         }
 
         /** How readily the rock at height e (m) fails in slides (0..1). */
         float weak(float e) {
-            if (beds <= 0) return 0f;
-            return one * (1f - 0.85f * dry) * smoothstep(-10f, 25f, e - top) * RockFaces.weakness(beds, datum - e);
+            if (history ? one * (1f - 0.85f * dry) <= 0f : beds <= 0) return 0f;
+            return one * (1f - 0.85f * dry) * bedded(e) * weakness(e);
         }
 
         /**
@@ -992,8 +1104,11 @@ final class HillRelief {
         }
 
         private float move(float e, float thin) {
-            float bedded = smoothstep(-10f, 25f, e - top), d = 0f;
-            if (bedded > 0f && beds > 0) {
+            float bedded = history ? bedded(e) : smoothstep(-10f, 25f, e - top), d = 0f;
+            if (history && bedded > 0f) {
+                // (nothing swells or thins here but what does so in the rock: the cliff has to stand in its bed)
+                d += bedded * RockFaces.outcrop(mx, mz, -e) * beds(MOVES, e, thin * Math.min(1f, 0.6f * dry + RockFaces.ledges(mx, mz, -e, hillside)));
+            } else if (bedded > 0f && beds > 0) {
                 float depth = (float) RockFaces.evenDepth(mx, mz, datum - e);
                 d += bedded * RockFaces.outcrop(mx, mz, depth)
                         * RockFaces.displacement(beds, depth, hillside, thin * Math.min(1f, 0.6f * dry + RockFaces.ledges(mx, mz, depth, hillside)));

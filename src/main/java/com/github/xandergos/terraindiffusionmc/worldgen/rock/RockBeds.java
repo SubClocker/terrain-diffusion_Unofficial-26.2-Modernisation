@@ -15,6 +15,8 @@ public final class RockBeds {
     /** As in {@link Rock}. */
     public int[] layer = new int[32];
     public float[] hard = new float[32], dissolves = new float[32];
+    /** At the lower face of each: metres over the base of its layer, and that layer's thickness, as in {@link Rock}; NaN in rock without beds. */
+    public float[] above = new float[32], thick = new float[32];
     /** Height (m) of the end of the line, the upper face of the last one. */
     public double top;
 
@@ -32,11 +34,15 @@ public final class RockBeds {
             layer = Arrays.copyOf(layer, n);
             hard = Arrays.copyOf(hard, n);
             dissolves = Arrays.copyOf(dissolves, n);
+            above = Arrays.copyOf(above, n);
+            thick = Arrays.copyOf(thick, n);
         }
         this.from[count] = from;
         kind[count] = of.kind;
         layer[count] = of.layer;
         hard[count] = of.hard;
-        dissolves[count++] = of.dissolves;
+        dissolves[count] = of.dissolves;
+        above[count] = of.above;
+        thick[count++] = of.thick;
     }
 }

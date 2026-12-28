@@ -291,6 +291,16 @@ def rockHistoryCheck = tasks.register('rockHistoryCheck', JavaExec) {
 }
 check.dependsOn rockHistoryCheck
 
+// Cliffs in the hard beds of a rock with a history, on made-up beds and without any model (half a minute).
+def wallColumnCheck = tasks.register('wallColumnCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the cliffs of a hillside do not stand in the hard beds of its rock.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.worldgen.WallColumnCheck'
+    maxHeapSize = '300m'
+}
+check.dependsOn wallColumnCheck
+
 // The question about rock, answered by the layers worlds have now, on made-up ground and without any model (a minute or two).
 def rockFieldCheck = tasks.register('rockFieldCheck', JavaExec) {
     group = 'verification'
