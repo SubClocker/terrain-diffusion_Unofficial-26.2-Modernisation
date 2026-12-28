@@ -43,6 +43,27 @@ final class BedCheck {
         WorldSoils.set(WorldSoils.CURRENT);
         WorldPlanet.set(endless ? WorldPlanet.ENDLESS : WorldPlanet.CURRENT, size, blocks);
         LocalTerrainProvider.init(seed);
+        if (System.getProperty("td.dem") != null) recorded(seed, size, blocks);
+    }
+
+    /**
+     * -Dtd.dem=file,x,z,temperature,rain,variation: recorded ground (128 x 128 heights 30 m apart, mirrored for ever) in place of what the
+     * terrain models give, its north-west corner at block x, z. The class HFake that does it and a pipeline that leaves the recorded
+     * ground as it is were made by the helper for hills; they are put before the mod's own classes for this alone.
+     */
+    private static void recorded(long seed, ContinentSize size, int blocks) throws Exception {
+        String[] q = System.getProperty("td.dem").split(",");
+        float[] dem = new float[128 * 128];
+        ByteBuffer.wrap(Files.readAllBytes(Path.of(q[0]))).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(dem);
+        var live = LocalTerrainProvider.class.getDeclaredMethod("livePipeline");
+        live.setAccessible(true);
+        LocalTerrainProvider.getInstance();
+        var pipeline = (com.github.xandergos.terraindiffusionmc.pipeline.WorldPipeline) live.invoke(null);
+        Class.forName("com.github.xandergos.terraindiffusionmc.pipeline.HFake")
+                .getMethod("install", com.github.xandergos.terraindiffusionmc.pipeline.WorldPipeline.class, float[].class, int.class, int.class, int.class, float.class, float.class, float.class)
+                .invoke(null, pipeline, dem, 128, Integer.parseInt(q[2]) / blocks, Integer.parseInt(q[1]) / blocks, Float.parseFloat(q[3]), Float.parseFloat(q[4]), Float.parseFloat(q[5]));
+        pipeline.setWorld(seed + 1, size); // (so that nothing is kept of the ground before)
+        pipeline.setWorld(seed, size);
     }
 
     static void main(String[] a) throws Exception {
