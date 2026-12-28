@@ -182,7 +182,7 @@ corners between the faces stand far too high. In the thick sandstone, whose own 
 one tall sheer face, 30 to 75 % of the height of a strip some 75 m wide and 200 m long, with slabs above and below it. The
 faces follow whichever of four joint directions runs nearest to the wall.
 
-**Walls in blocks.** Four walls in finished blocks, laid by the mod's own steps outside the game: after the rows of the cliffs have
+**Walls in blocks.** Five walls in finished blocks, laid by the mod's own steps outside the game: after the rows of the cliffs have
 moved (see below) and loose blocks are gone. Each is a square of 512 blocks at scale 8, looked at from above as the
 survey plane does, on slopes of 50 to 62°. The ground under all of them is lidar ground averaged to the 30 m of the terrain model, so
 everything finer is the mod's own. Each cell reads lidar ground cut into the same blocks · worlds made before · new worlds:
@@ -193,14 +193,25 @@ everything finer is the mod's own. Each cell reads lidar ground cut into the sam
 | Teton Range | 4.7 · 2.4 · 1.4 | 14 · 11 · 9 | 13 · 20 · 18 | 63 · 57 · 60 | 7 · 4 · 6 | 14 · 12 · 11 |
 | Longs Peak | 1.5 · 4.9 · 2.2 | 8 · 11 · 9 | 13 · 22 · 17 | 67 · 58 · 62 | 3 · 2 · 4 | 9 · 13 · 11 |
 | Zion | 6.2 · 7.9 · 4.6 | 13 · 19 · 12 | 12 · 30 · 24 | 63 · 46 · 56 | 9 · 2 · 2 | 16 · 17 · 15 |
+| Canyonlands | 13.3 · 8.0 · 2.8 | 25 · 22 · 12 | 7 · 22 · 21 | 71 · 53 · 54 | 9 · 3 · 4 | 26 · 15 · 9 |
 
 *High steps* are steps of eight blocks and more, as a share of all height, and the next column is the same for five to seven blocks.
 *Lone columns* are tall steps (three blocks and more) one block wide, and the two after it are tall steps that stand in faces of that width.
 *Level steps* are places where the wall does not rise from one block to the next, as a share of all.
 
-Lone columns are fewer at all four places, still more than on the real ground, and at Zion twice as many. At the Teton Range the steps
+Lone columns are fewer at the first four places, still more than on the real ground, and at Zion twice as many. At the Teton Range the steps
 came out lower than they were and than they should be. One-block shafts did not get rarer at the Grand Canyon (7 to 8 to the km² before and
 now, none on the real ground); single blocks are at most 1.4 to the km² everywhere.
+
+**Canyonlands is far off, and further than before** (by 12.8 percentage points in the mean, against 9.8 in worlds made before and 2 to 5 at the other four now). Its real
+walls stand in tall sheer steps with level benches between them; the mod's walls there rise in many small steps. Moving the rows only half as far (below) is what cost it its high steps. It was
+counted in finished blocks only after that had been set, and had no part in the choice.
+
+High steps are missing where the ground is steepest. In granite and gneiss (Teton Range, Longs Peak, Mount Whitney, the Black Canyon of the Gunnison, Yosemite
+and Liberty Bell in Washington together) the share of all height in steps of eight blocks and more is about right on ground that rises by less than 70° over 30 m. From 70 to 75° it is
+6 % against 14 % on the real ground, and above 75° it is 7 % against 39 %.
+
+Before a place is counted, look at how much of it lies between 50 and 62°: Mesa Verde has too little for a number, though its cliffs are well known.
 
 **Rows of the cliffs.** After the shape of the ground is made, each row of blocks in a cliff is moved in or out by the hardness of its rock, up to 13 m, and
 notches at the foot and alcoves are cut. That gives the overhangs. In new worlds the ground has ledges and faces of its own, and rows moved the full way
@@ -208,19 +219,21 @@ broke them up again. So there they move half as far; notches and alcoves are as 
 
 The table shows how far each state is from the real walls: the mean difference over the six columns above, in percentage points (less is better).
 
-| In finished blocks | Grand Canyon | Teton Range | Longs Peak | Zion | Mean |
-|---|---|---|---|---|---|
-| Worlds made before | 5.9 | 4.2 | 4.8 | 8.7 | 5.9 |
-| New ground, rows moved the full way | 6.0 | 3.3 | 4.2 | 8.1 | 5.4 |
-| **New ground, rows moved half as far (new worlds)** | 3.0 | 3.3 | 2.3 | 5.0 | 3.4 |
-| New ground, rows moved a quarter as far | 2.3 | 2.9 | 2.0 | 4.5 | 2.9 |
-| New ground, rows not moved, notches and alcoves cut | 3.2 | 2.8 | 2.2 | 3.6 | 2.9 |
-| New ground, neither rows, notches nor alcoves | 2.7 | 2.8 | 2.2 | 4.2 | 2.9 |
+| In finished blocks | Grand Canyon | Teton Range | Longs Peak | Zion | Mean of these four | Canyonlands |
+|---|---|---|---|---|---|---|
+| Worlds made before | 5.9 | 4.2 | 4.8 | 8.7 | 5.9 | 9.8 |
+| New ground, rows moved the full way | 6.0 | 3.3 | 4.2 | 8.1 | 5.4 | 10.1 |
+| **New ground, rows moved half as far (new worlds)** | 3.0 | 3.3 | 2.3 | 5.0 | 3.4 | 12.8 |
+| New ground, rows moved a quarter as far | 2.3 | 2.9 | 2.0 | 4.5 | 2.9 | 13.6 |
+| New ground, rows not moved, notches and alcoves cut | 3.2 | 2.8 | 2.2 | 3.6 | 2.9 | 13.3 |
+| New ground, neither rows, notches nor alcoves | 2.7 | 2.8 | 2.2 | 4.2 | 2.9 | not measured |
 
 The half was picked by a rule set before the weaker rows were measured (rows moved the full way and not at all had been seen at the Grand
 Canyon by then): the largest share that comes within a tenth of not moving the rows at all, at
-the Grand Canyon and the Teton Range. Longs Peak and Zion had no part in it and only had to confirm it. A quarter comes nearer at all four; it is
-left for a later version, to be tried on other walls first.
+the Grand Canyon and the Teton Range. Longs Peak and Zion had no part in it and only had to confirm it. A quarter came nearer at all four, so
+it was tried on four granite walls that had no part in either choice (Mount Whitney, the Black Canyon of the Gunnison, Yosemite, Liberty Bell). The full way is off by 3.5 there in the mean,
+half by 2.6, a quarter by 2.5 and no move by 2.9: the half stays. Of all nine places it is nearer than the full way at six, the same at the Teton Range and Liberty Bell and worse at Canyonlands, whose thick
+sandstone wants the full way. Which rock wants which is not settled: the Grand Canyon and Zion have beds too and are nearer with the half.
 
 It has a price: fewer overhangs. The share of columns on walls with air under rock falls from 5.5 to 4.1 % at the Grand Canyon,
 from 9.0 to 5.4 % at Zion and from 0.6 and 1.0 to 0.1 and 0.2 % in the granite of the Teton Range and Longs Peak. How many there should be is not known yet: a survey from above does not see them.
