@@ -1,7 +1,8 @@
 # Places in the world that become a 32-bit float (CoordinateFloatCheck). One line for each method:
 #   file | method (* = all of the file, each) | how many | why it does no harm
 # OPEN marks what still has to be repaired for worlds of one block to a metre; such a line may only shrink.
-client/ambient/ChunkSummary.java | addPos | 2 | OPEN sound: the sea edge's place, half a block at 5 million; counts from the chunk once the nature sounds are in
+client/ambient/ChunkSummary.java | addPos | 2 | counted from the corner of its chunk, 0 to 16
+client/ambient/NatureSounds.java | weather | 1 | no place: how many dry leaves lie about at this time of the year
 client/far/FarLand.java | whiten | 1 | no place: the share of snow in a colour
 client/map/CloudCoverLayer.java | fields | 1 | no place: distance from the edge of the near table
 client/map/MiddleRafts.java | noise2 | 4 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
@@ -154,7 +155,6 @@ village/PlanGrowth.java | beads | 1 | no place: a step of the ground, held betwe
 village/PlanStreets.java | streetCost | 1 | no place: a value of a noise that reckons in double
 village/building/Kit.java | stand | 1 | no place: an animal's height above the floor it stands on
 weather/ClientPages.java | diagnose | 3 | no place: values of the air and the climate looked up for one
-weather/ClientWeather.java | gustAt | 2 | gusts: waves of several hundred metres
 weather/LegacyRegionalView.java | fill | 3 | no place: values of the air and the climate looked up for one
 weather/LightningField.java | events | 2 | no place: values of the air and the climate looked up for one
 weather/MicroTerrain.java | input | 1 | no place: values of the air and the climate looked up for one
