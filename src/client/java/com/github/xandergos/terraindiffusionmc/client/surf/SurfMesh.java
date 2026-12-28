@@ -1281,6 +1281,14 @@ public final class SurfMesh {
                 double h0 = Math.max(0.02, 0.6 * field.sea.hs() * r.edge);
                 film = Math.max(film, Math.min(height(h0, r.beach, l0) * (1 + 0.26 * SurfField.noise(r.along / 9.5, 4.7, 34)), 1.4 * h0 + 0.1) * on / r.beach);
             }
+            if (!r.cliff && field.rough != null) {
+                // (grass and plants brake it)
+                double deep = braked(r);
+                reach = field.through(r, reach, deep);
+                film = field.through(r, film, deep);
+                furthest = field.through(r, furthest, deep);
+                behind = field.through(r, behind, deep);
+            }
             double land = Math.max(0, Math.min(r.land, LAND - 3)), low = 0;
             // (the lowest sand: where the line cuts through a block of water it begins a step further on)
             for (int k = 0; k < 3 && low <= 0; k++) low = Math.max(0, r.ground[Math.min(r.n - 1, r.shore + k)]);
@@ -1328,6 +1336,11 @@ public final class SurfMesh {
         }
         for (int i = 0; i < rows; i++) most = Math.max(most, rays.get(use[a + i]).cliff ? wet[i] > 0.05f ? 5 : 0 : wet[i]);
         return most;
+    }
+
+    /** How deep the water is that runs up this shore, where plants brake it (blocks): our own choice, a fifth of the waves' height. */
+    private double braked(SurfField.Ray r) {
+        return Math.max(0.05, 0.2 * Math.min(1, field.sea.hs() * r.edge));
     }
 
     private static double frac(double x) {
@@ -2303,6 +2316,11 @@ public final class SurfMesh {
                 far = x;
                 speed = u0 - g * b * age;
                 high = h0;
+            }
+            if (!r.cliff && far > 0) {
+                double deep = braked(r), over = field.through(r, far, deep);
+                speed *= Math.min(1, (field.through(r, far + 0.1, deep) - over) / 0.1);
+                far = over;
             }
             // (between two waves it lies still at the foot of the shore)
             int k = (int) Math.min(r.n - 1, r.shore + (r.cliff ? 0 : Math.min(far, Math.max(0, r.land))));

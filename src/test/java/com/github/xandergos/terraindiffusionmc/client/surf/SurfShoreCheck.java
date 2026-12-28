@@ -56,6 +56,7 @@ public class SurfShoreCheck {
                     ok ? "PASS" : "FAIL", e.getKey(), c.sheets, c.folds, c.two, c.once, c.points, 100 * c.down / Math.max(1, c.level), c.open[0] / seas, c.open[1] / seas, c.open[2] / seas);
         }
         planted(places[0]);
+        grass(places[0]);
         if (args.length == 0) for (double[] p : places) turn(p);
         System.out.println(bad == 0 ? "PASS" : bad + " FAILED");
         System.exit(bad == 0 ? 0 : 1);
@@ -118,6 +119,26 @@ public class SurfShoreCheck {
         t.advance(20 - span[1], 63 - span[0], f.sea.hs(), f.sea.tp(), 0);
         for (double s = 58.5; s <= 60; s += 0.1) m.build(t, s, p[0], 20, p[1], 0f, 96, true);
         return m;
+    }
+
+    /** Grass and plants shorten the run-up, the more the rougher they are; bare sand leaves it as it is, and more water always comes further. */
+    private static void grass(double[] p) {
+        SurfField f = field(shores().get("straight coast"), p, 1.4, 5.3, 0);
+        double[][] far = new double[3][31];
+        for (int kind = 0; kind < 3; kind++) {
+            SurfField g = kind == 0 ? f : field(shores().get("straight coast"), p, 1.4, 5.3, 0);
+            g.rough = new byte[SurfField.N * SurfField.N];
+            java.util.Arrays.fill(g.rough, kind == 0 ? 0 : kind == 1 ? SurfField.GRASS : SurfField.PLANTS);
+            SurfField.Ray r = g.chains.get(0).get(g.chains.get(0).size() / 2);
+            for (int k = 0; k < 31; k++) far[kind][k] = g.through(r, 0.8 * k, 0.2);
+        }
+        boolean ok = true;
+        for (int k = 1; k < 31; k++) {
+            ok &= Math.abs(far[0][k] - 0.8 * k) < 1e-6 && far[1][k] < far[0][k] && far[2][k] < far[1][k];
+            for (int kind = 0; kind < 3; kind++) ok &= far[kind][k] > far[kind][k - 1];
+        }
+        if (!ok) bad++;
+        System.out.printf("%s run-up of 24 blocks: %.1f over sand, %.1f over grass, %.1f through plants%n", ok ? "PASS" : "FAIL", far[0][30], far[1][30], far[2][30]);
     }
 
     /** The count must see it when faces are missing. */
