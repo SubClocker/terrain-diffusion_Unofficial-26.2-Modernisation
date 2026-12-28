@@ -612,8 +612,10 @@ How it is worked out:
 Wakes are shown up to about 56 blocks from you, for the nearest 400 things. They fade in, nearest first, and when the river
 rises or you build in it they run into their new shape. Eddies too small to be seen from where you stand are left out.
 
-*Wakes in Rivers* in **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves** (config key `river_wakes`,
-on by default) turns them off. The current is weaker behind things either way: that belongs to the world, not to the picture.
+*Wakes in Rivers* in **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves** (config key `river_wakes`)
+says how far they are drawn: Near 28 blocks, Medium 38, Far 56 (the default), fading out over the last fifth; Off draws none.
+In a river full of rocks a shorter reach is cheaper. The current is weaker behind things either way: that belongs to the
+world, not to the picture.
 Without a shader pack there are none yet. Boats, players and animals make none, and lakes and the sea have none: there the
 water does not run.
 

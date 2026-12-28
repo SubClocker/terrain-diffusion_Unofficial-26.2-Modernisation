@@ -222,4 +222,28 @@ float td_wake_heave(vec3 world_pos) {
     return fade * high.x * high.y;
 }
 
+#if defined PROGRAM_GBUFFERS_WATER && defined fsh
+/*
+    The back of a raised wave falls away from the viewer: what the game draws there is the underside of the water's faces
+    (they are there for who dives), seen through the wave before it. Such a pixel (p: scene, blocks) is left out where the
+    river goes on towards the eye until the way there has come out of any wave: beside a bank the water may stand higher than
+    the land, and there the underside is what shuts it.
+*/
+bool td_wake_behind(vec3 p) {
+    if (uWakeBox.z <= 0.0 || uRiverBox.z <= 0.0) return false;
+    vec3 out_of = cross(dFdx(p), dFdy(p));
+    // (a raised face never stands steeper than this; the side of a step in the water does)
+    if (p.y >= 0.0 || out_of.y >= -0.3 * length(out_of) || td_surf_on()) return false;
+    vec3 way = gbufferModelViewInverse[3].xyz - p;
+    way /= max(length(way.xz), 1e-3);
+    vec2 at = cameraPositionFract.xz + p.xz - uRiverBox.xy;
+    // (a texel's mean is one only where the river has all four blocks round about; three blocks are half the longest wave)
+    for (int i = 0; i < 4; i++) {
+        if (td_river_texel((at + way.xz * float(i)) / uRiverBox.z).w < 0.999) return false;
+        if (way.y * float(i) > 0.5) break;
+    }
+    return true;
+}
+#endif
+
 #endif // TD_PHOTON_WAKE_INCLUDED

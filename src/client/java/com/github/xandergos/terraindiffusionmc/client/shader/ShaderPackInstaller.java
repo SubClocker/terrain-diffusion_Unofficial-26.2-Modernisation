@@ -500,6 +500,7 @@ public final class ShaderPackInstaller {
                                 + "    td_surf_eye = length(position_scene);\n"
                                 + "    td_surf_layer(layer_dist, direction_world);\n"
                                 + "    if (td_surf_gone()) { discard; return; }\n"
+                                + "    if (material_mask == MATERIAL_WATER && td_wake_behind(position_scene)) { discard; return; }\n"
                                 + "#endif\n\n    // Get material and normal\n"),
                 new Edit(gt, "    // Specular reflections\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
