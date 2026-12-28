@@ -2,7 +2,6 @@ package com.github.xandergos.terraindiffusionmc.client.shader.waves;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.ShortBuffer;
 import java.util.SplittableRandom;
 
 /**
@@ -80,6 +79,7 @@ public final class SeaTiles {
         double length, turn;        // the tile's side (m), how the tile lies (rad)
         double sum;                 // the shape's variance before it was made one (m^2)
         boolean shaped;
+        Sea of;                     // the sea it was shaped for
     }
 
     private final Band[] bands = new Band[BANDS];
@@ -94,6 +94,9 @@ public final class SeaTiles {
     private final float[] re = new float[N * N], im = new float[N * N];
     private final float[][] field = new float[4][N * N];
     private final float[][] half = new float[4][N * N / 4];
+    private final float[] small = new float[N * N / 4];
+    private final short[][] whole = new short[4][CELL_W * CELL_H];   // the band's rectangle, number by number
+    private final long[] packed = new long[CELL_W * CELL_H];
     private static final int[] REV = new int[N];
     private static final float[] TWC = new float[N / 2], TWS = new float[N / 2];
 
@@ -285,18 +288,31 @@ public final class SeaTiles {
         nextShape = (nextShape + 1) % BANDS;
         for (int b = 0; b < BANDS; b++) {
             Band o = bands[b];
-            if (!o.shaped || b == nextShape) shape(o, sea);
+            if (!o.shaped || b == nextShape && differs(o.of, sea)) {
+                shape(o, sea);
+                o.of = sea;
+            }
             o.driftX += o.cgx * dt;
             o.driftZ += o.cgz * dt;
             f.active[b] = b < finest && EDGE_M[b + 1] < 2.2 * longestM;
             if (f.active[b]) {
                 transform(o, t);
                 if (f.texels[b] == null) f.texels[b] = ByteBuffer.allocateDirect(CELL_W * CELL_H * 8).order(ByteOrder.nativeOrder());
-                pack(f.texels[b].asShortBuffer());
+                pack(f.texels[b].asLongBuffer());
             }
             put(f, b, o, mpb);
         }
         return f;
+    }
+
+    /** Whether a sea is another than the one a band was shaped for, by more than a thousandth. */
+    private static boolean differs(Sea a, Sea b) {
+        return a == null || other(a.hsWs, b.hsWs) || other(a.tpWs, b.tpWs) || other(a.hsSw, b.hsSw) || other(a.tpSw, b.tpSw) || other(a.wind, b.wind)
+                || Math.abs(SeaStateMemory.angle(a.dirWs, b.dirWs)) + Math.abs(SeaStateMemory.angle(a.dirSw, b.dirSw)) + Math.abs(SeaStateMemory.angle(a.dirWind, b.dirWind)) > 1e-3;
+    }
+
+    private static boolean other(double a, double b) {
+        return Math.abs(a - b) > 1e-3 * Math.max(Math.abs(a), Math.abs(b)) + 1e-6;
     }
 
     /** The shape's sea runs after the player's within some ten seconds (a page of the weather is five). */
@@ -408,19 +424,20 @@ public final class SeaTiles {
         }
     }
 
-    /** The tile and its smaller copies into the band's rectangle; each repeats its first row and column at the end. */
-    private void pack(ShortBuffer out) {
+    /**
+     * The tile and its smaller copies into the band's rectangle; each repeats its first row and column at the end. Number by
+     * number into arrays first (loops the compiler can run many at a time), then all four together.
+     */
+    private void pack(java.nio.LongBuffer out) {
         float[][] src = field;
         int n = N, x0 = 0, y0 = 0;
         for (int l = 0; l < LEVELS; l++) {
-            for (int z = 0; z <= n; z++) {
-                int row = (z % n) * n, to = ((y0 + z) * CELL_W + x0) * 4;
-                for (int x = 0; x <= n; x++, to += 4) {
-                    int i = row + (x == n ? 0 : x);
-                    out.put(to, texel(src[0][i]));
-                    out.put(to + 1, texel(src[1][i]));
-                    out.put(to + 2, texel(src[2][i]));
-                    out.put(to + 3, texel(src[3][i]));
+            for (int c = 0; c < 4; c++) {
+                short[] to = whole[c];
+                for (int z = 0; z <= n; z++) {
+                    int at = (y0 + z) * CELL_W + x0;
+                    texels(src[c], (z % n) * n, to, at, n);
+                    to[at + n] = to[at];
                 }
             }
             if (l == LEVELS - 1) break;
@@ -433,24 +450,31 @@ public final class SeaTiles {
             }
             n /= 2;
         }
+        short[] heights = whole[0], q = whole[1], sx = whole[2], sz = whole[3];
+        if (ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN) {
+            for (int i = 0; i < packed.length; i++) packed[i] = heights[i] & 0xffffL | (q[i] & 0xffffL) << 16 | (sx[i] & 0xffffL) << 32 | (long) sz[i] << 48;
+        } else {
+            for (int i = 0; i < packed.length; i++) packed[i] = sz[i] & 0xffffL | (sx[i] & 0xffffL) << 16 | (q[i] & 0xffffL) << 32 | (long) heights[i] << 48;
+        }
+        out.put(0, packed);
     }
 
-    private static short texel(float v) {
-        return (short) Math.round(Math.max(-1f, Math.min(1f, v / RANGE)) * 32767f);
+    private static void texels(float[] from, int at, short[] to, int o, int n) {
+        // (rounded to the nearest: cut off above zero)
+        for (int x = 0; x < n; x++) to[o + x] = (short) ((int) (Math.max(-32767f, Math.min(32767f, from[at + x] * (32767f / RANGE))) + 32768.5f) - 32768);
     }
 
     /** Half the size, each texel from (1 2 1) / 4 in both directions round the one it stands on. In place when {@code to} is {@code from}. */
-    private static void shrink(float[] from, float[] to, int n) {
-        float[] out = new float[n * n / 4];
+    private void shrink(float[] from, float[] to, int n) {
+        int m = n / 2;
         for (int z = 0; z < n; z += 2) {
-            int a = ((z + n - 1) % n) * n, b = z * n, c = (z + 1) * n;
-            for (int x = 0; x < n; x += 2) {
-                int l = (x + n - 1) % n, r = x + 1;
-                out[z / 2 * (n / 2) + x / 2] = 0.0625f * (from[a + l] + 2 * from[a + x] + from[a + r]
-                        + 2 * (from[b + l] + 2 * from[b + x] + from[b + r]) + from[c + l] + 2 * from[c + x] + from[c + r]);
+            int a = (z == 0 ? n - 1 : z - 1) * n, b = z * n, c = b + n, o = z / 2 * m;
+            for (int x = 0, l = n - 1; x < n; l = x + 1, x += 2) {
+                small[o++] = 0.0625f * (from[a + l] + 2 * from[a + x] + from[a + x + 1]
+                        + 2 * (from[b + l] + 2 * from[b + x] + from[b + x + 1]) + from[c + l] + 2 * from[c + x] + from[c + x + 1]);
             }
         }
-        System.arraycopy(out, 0, to, 0, out.length);
+        System.arraycopy(small, 0, to, 0, m * m);
     }
 
     /*

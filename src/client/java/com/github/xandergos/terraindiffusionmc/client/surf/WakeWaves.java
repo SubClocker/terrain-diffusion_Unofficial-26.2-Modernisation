@@ -34,10 +34,16 @@ final class WakeWaves {
     /** Tables kept (190 KB each), and how many may be made for one picture: beyond that the next like one serves. */
     private static final int KEEP = 96, FRESH = 64;
 
-    /** The pattern of one kind of thing: height over the still water (blocks) and the white water of the waves that break (0..1). */
+    /** How much of the white water stays as a thin veil when the rest is gone. */
+    private static final double VEIL = 0.48;
+
+    /**
+     * The pattern of one kind of thing: height over the still water (blocks), and the white water (0..255) of the first wave
+     * with what the stream takes along of it, and of those after it.
+     */
     static final class Table {
         final short[] height = new short[W * H];
-        final short[] foam = new short[W * H];
+        final byte[] foam = new byte[W * H], later = new byte[W * H];
         double u;
     }
 
@@ -260,17 +266,21 @@ final class WakeWaves {
                 t.height[j * W + i] = Float.floatToFloat16(high[j * W + i]);
             }
         }
-        // where the water climbs a wave too steeply, it breaks on the side it comes from, and carries the foam on
-        double last = 0.3 + 0.35 * u, less = Math.exp(-ds / last);
+        // where the water climbs a wave too steeply, it breaks on the side it comes from, and carries the foam on: most of it
+        // is gone after half a second, but a thin veil stays for two or three and drifts down the river
+        double less = Math.exp(-ds / (0.3 + 0.35 * u)), thin = Math.exp(-ds / (1.0 + 2.2 * u)), wave = 0.64 * u * u;
         for (int j = 0; j < H; j++) {
-            float carried = 0;
+            double now = 0, left = 0, after = 0;
             for (int i = 1; i < W - 1; i++) {
                 int o = j * W + i;
                 double sl = (high[o + 1] - high[o - 1]) / (2 * ds), sn = (high[Math.min(j + 1, H - 1) * W + i] - high[Math.abs(j - 1) * W + i]) / (2 * ds);
                 double steep = sl > 0 ? Math.hypot(sl, 0.7 * sn) : 0.4 * Math.abs(sn);
-                float src = (float) WakeFlow.smooth((steep - 0.30) / 0.36);
-                carried = Math.max(src, (float) (carried * less));
-                t.foam[o] = Float.floatToFloat16(carried);
+                double src = WakeFlow.smooth((steep - 0.30) / 0.36), far = Math.max(0, i * ds - BEFORE - 0.5 * l) / wave, first = Math.exp(-far * far);
+                now = Math.max(src * first, now * less);
+                left = Math.max(VEIL * src * first, left * thin);
+                after = Math.max(src * (1 - first), after * less);
+                t.foam[o] = (byte) Math.round(255 * Math.max(now, left));
+                t.later[o] = (byte) Math.round(255 * after);
             }
         }
         return t;

@@ -55,6 +55,19 @@ public final class WeatherSounds {
     public static final SoundEvent AMBIENT_SURF_SLAP = event("nature.surf.slap");
     public static final SoundEvent AMBIENT_SURF_BREAK = event("nature.surf.break");
     public static final SoundEvent AMBIENT_SURF_CRASH = event("nature.surf.crash");
+    public static final SoundEvent AMBIENT_SURF_ROAR = event("nature.surf.roar");
+    public static final SoundEvent AMBIENT_SURF_RUSH = event("nature.surf.rush");
+    public static final SoundEvent AMBIENT_SURF_HOLLOW = event("nature.surf.hollow");
+    public static final SoundEvent AMBIENT_SURF_RIP = event("nature.surf.rip");
+    public static final SoundEvent AMBIENT_SURF_THUMP = event("nature.surf.thump");
+    public static final SoundEvent AMBIENT_SURF_SPIT = event("nature.surf.spit");
+    public static final SoundEvent AMBIENT_SURF_CLAP = event("nature.surf.clap");
+    public static final SoundEvent AMBIENT_SHORE_HISS = event("nature.shore.hiss");
+    public static final SoundEvent AMBIENT_SHORE_LAP = event("nature.shore.lap");
+    public static final SoundEvent AMBIENT_SHORE_DRIP = event("nature.shore.drip");
+    public static final SoundEvent AMBIENT_SHORE_PEBBLES = event("nature.shore.pebbles");
+    public static final SoundEvent AMBIENT_SHORE_GURGLE = event("nature.shore.gurgle");
+    public static final SoundEvent AMBIENT_SHORE_FAR = event("nature.shore.far");
     public static final SoundEvent AMBIENT_SURF_DISTANT = event("nature.surf.distant");
     public static final SoundEvent AMBIENT_WIND_WHISTLE = event("nature.wind.whistle");
 
@@ -62,6 +75,8 @@ public final class WeatherSounds {
             AMBIENT_LEAVES_BROADLEAF_LIGHT, AMBIENT_LEAVES_BROADLEAF_STRONG, AMBIENT_LEAVES_NEEDLES_LIGHT,
             AMBIENT_LEAVES_NEEDLES_STRONG, AMBIENT_GRASS, AMBIENT_SAND, AMBIENT_RIVER_BABBLE, AMBIENT_RIVER_RUSH,
             AMBIENT_RIVER_RAPIDS, AMBIENT_LAKE, AMBIENT_SURF_WASH, AMBIENT_SURF_SLAP, AMBIENT_SURF_BREAK, AMBIENT_SURF_CRASH,
+            AMBIENT_SURF_ROAR, AMBIENT_SURF_RUSH, AMBIENT_SURF_HOLLOW, AMBIENT_SURF_RIP, AMBIENT_SURF_THUMP, AMBIENT_SURF_SPIT, AMBIENT_SURF_CLAP,
+            AMBIENT_SHORE_HISS, AMBIENT_SHORE_LAP, AMBIENT_SHORE_DRIP, AMBIENT_SHORE_PEBBLES, AMBIENT_SHORE_GURGLE, AMBIENT_SHORE_FAR,
             AMBIENT_SURF_DISTANT, AMBIENT_WIND_WHISTLE};
 
     private static SoundEvent[][] thunder() {

@@ -203,6 +203,7 @@ vec3 td_river_water_normal(TdRiver river, vec3 flat_normal, float skylight) {
     vec3 n = flat_normal * sign(flat_normal.y);
     n = normalize(vec3(n.x / max(n.y, 0.3) - grad.x, 1.0, n.z / max(n.y, 0.3) - grad.y));
     n = normalize(mix(vec3(0.0, 1.0, 0.0), n, river.on));
+    if (td_wave_scene.y < 0.0) n = td_river_facing(n, normalize(td_wave_scene));   // (from above)
     td_wave_foam = foam * river.on * clamp(uWaveCtl.x, 0.0, 1.0);
     td_wave_foam_light = light;
     td_wave_air = clamp(1.3 * river.white + td_river_air, 0.0, 1.0) * river.on;
@@ -219,7 +220,7 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     td_wave_footprint_ensure();
     if (td_surf1.w > 0.5) {
         td_wave_foam = 1.0;
-        td_wave_foam_light = 1.05;
+        td_wave_foam_light = 1.05 * td_surf_dusk;
         td_wave_roughness = 0.6;
         return n0 * td_wave_tbn;
     }
@@ -235,8 +236,9 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     TdWaveSurface s = td_wave_surface(st, td_wave_p(td_wave_scene.xz + td_wave_offset + td_surf_warp(td_wave_scene.xz) * (1.0 - keep)), td_wave_footprint);
     vec2 g = -s.normal.xz / max(s.normal.y, 0.2);
     g = mix(g, 0.62 * g + td_surf_ripples(td_wave_scene.xz, 0.75 * sqrt(s.mss), td_wave_footprint), 1.0 - keep);
-    // (the wave's face is stretched smooth as it stands up)
+    // (the wave's face is stretched smooth as it stands up; the film that runs over the sand is too thin for more than small ripples)
     g *= 1.0 - 0.65 * smoothstep(0.10, 0.45, 1.0 - n0.y);
+    if (td_surf_sand()) g *= mix(0.25, 1.0, smoothstep(0.01, 0.12, td_surf0.z));
     vec2 relief;
     float light;
     float foam = td_surf_foam(td_wave_scene.xz, td_wave_footprint, relief, light) * clamp(uWaveCtl.x, 0.0, 1.0);
@@ -272,7 +274,9 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     td_wave_foam = foam;
     td_wave_foam_light = light;
     td_wave_air = td_surf0.y;
-    td_wave_roughness = sqrt(0.002 * 0.002 + s.rest + td_surf_rest);
+    td_wave_roughness = sqrt(0.002 * 0.002 + s.rest * (1.0 - 0.9 * td_surf_near) + td_surf_rest);
+    // (wet sand the water has left shines dully, by its grains)
+    if (td_surf_sand()) td_wave_roughness = max(td_wave_roughness, 0.22 * (1.0 - smoothstep(0.005, 0.04, td_surf0.z)));
     // (the open sea's, up to the sheet's border)
     if (keep > 0.0 && n.y > 0.1 && s.rest > 0.0) {
         vec2 q = td_wave_seen_slope(-n.xz / n.y, s.rest * keep, v, st.wind_dir);
@@ -303,9 +307,22 @@ vec3 get_water_normal(
     // (where the sheet carries no wave of its own it is the sea itself, drawn as the blocks beside it)
     if (td_surf_on() && (td_surf0.w > 0.001 || td_surf1.w != 0.0)) return td_surf_water_normal(world_pos, flat_normal, skylight);
 #endif
+    // (a river's water where it runs out into the sea: how much of it, its look, its foam, that one's light, bubbles, roughness)
+    float runs = 0.0;
+    vec3 run = vec3(0.0);
+    vec4 ran = vec4(0.0);
     if (td_waves_on() && td_wave_has_context && abs(flat_normal.y) > 0.5) {
         TdRiver river = td_river(td_wave_scene.xz);
-        if (river.on > 0.0) return td_river_water_normal(river, flat_normal, skylight);
+        if (river.on > 0.0) {
+            if (river.mouth < 0.99 && td_wave_applies(flat_normal, flowing_water)) {
+                runs = river.on;
+                river.on = 1.0;
+            }
+            vec3 n = td_river_water_normal(river, flat_normal, skylight);
+            if (runs <= 0.0) return n;
+            run = td_wave_tbn * n;
+            ran = vec4(td_wave_foam, td_wave_foam_light, td_wave_air, td_wave_roughness);
+        }
     }
     if (!td_wave_applies(flat_normal, flowing_water)) {
         return td_photon_get_water_normal(world_pos, flat_normal, coord, flow_dir, skylight, flowing_water);
@@ -329,6 +346,15 @@ vec3 get_water_normal(
     if (n.y > 0.1 && s.rest > 0.0) {
         vec2 g = td_wave_seen_slope(-n.xz / n.y, s.rest, normalize(td_wave_scene), td_wave_state.wind_dir);
         td_wave_seen = normalize(vec3(-g.x, 1.0, -g.y));
+    }
+    if (runs > 0.0) {
+        n = normalize(mix(n, run, runs));
+        td_wave_seen = normalize(mix(td_wave_seen, run, runs));
+        float white = mix(td_wave_foam, ran.x, runs);
+        td_wave_foam_light = mix(td_wave_foam_light, ran.y, runs * ran.x / max(white, 1e-3));
+        td_wave_foam = white;
+        td_wave_air = mix(td_wave_air, ran.z, runs);
+        td_wave_roughness = mix(td_wave_roughness, ran.w, runs);
     }
     return n * td_wave_tbn;
 }
