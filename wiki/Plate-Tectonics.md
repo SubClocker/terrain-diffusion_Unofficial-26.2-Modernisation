@@ -407,6 +407,9 @@ The sea floor of Earth 3997601788640906987 (plates on):
 | Building the planet | 17.0 s (17.2 s before) | |
 | Abyssal hills at the native scale | 0.15-0.18 s per 1024 x 1024 tile of ocean | |
 
+The islands and atolls in this table are those of the plates' own map. In worlds made up to preview 39 the terrain model is told
+that they are sea, 30 m deep or more, so don't expect to find them there as land.
+
 ## Kept with the world
 
 When the planet map of a new world is finished, it is written to `terrain-diffusion/planet/map.bin` in the world's folder,

@@ -74,6 +74,9 @@ the flattened sea is already deeper than the true one near the coast, and they k
 and 9 m. The price at scale 8: between 200 m and 2,000 m the floor falls only half to two thirds as steeply as in older worlds, so the
 slope down to the deep sea looks flatter.
 
+A chunk of shallow sea holds up to three times as much water as before at scale 8, and takes about 1 % longer to build (its blocks and
+light, measured on made-up ground). That is without plants on the sea floor; what kelp and seagrass add on a deeper floor isn't measured.
+
 Worlds made before keep their floor, which is flattened everywhere, as at scales 1 and 2. So do new worlds with
 `worldgen.true_sea_depth=false`.
 
