@@ -15,6 +15,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.CastleLayout.Use
 import com.github.xandergos.terraindiffusionmc.village.building.CastleLayout.Ward;
 import com.github.xandergos.terraindiffusionmc.village.building.Frame.Box;
 import com.github.xandergos.terraindiffusionmc.village.building.Frame.Face;
+import com.github.xandergos.terraindiffusionmc.world.WorldCastles;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -53,14 +54,30 @@ public final class Castle {
     /** In how many forms a castle can be laid out on the same ground ({@link CastleLayout#form}). */
     public static final int FORMS = 5;
 
-    /** Lays a castle out on its ground (columns of the rectangle at (x0, z0), row by row) in one of {@link #FORMS} forms; null where nothing fits. */
+    /**
+     * Lays a castle out on its ground (columns of the rectangle at (x0, z0), row by row) in one of {@link #FORMS} forms; null where nothing fits.
+     * Where a yard would run out into a point it is laid out once more with a wall across, unless the world is older than that ({@link WorldCastles}).
+     */
     public static Castle of(Castles.Site s, Palette pal, int x0, int z0, int w, int d, short[] ground, boolean[] wet, int form) {
-        CastleLayout l = new CastleLayout(s, pal, x0, z0, w, d, ground, wet, form);
-        return l.plan() ? new Castle(l, x0, z0) : null;
+        CastleLayout l = new CastleLayout(s, pal, x0, z0, w, d, ground, wet, form, 0);
+        if (!l.plan()) return null;
+        if (WorldCastles.ended() && l.pointed()) {
+            CastleLayout best = null;
+            for (int ends = 1; ends <= 2 && (best == null || best.most < l.most); ends++) {
+                CastleLayout t = new CastleLayout(s, pal, x0, z0, w, d, ground, wet, form, ends);
+                if (t.plan() && !t.pointed() && (best == null || t.most > best.most)) best = t;
+            }
+            if (best == null) return null;
+            l = best;
+        }
+        return new Castle(l, x0, z0);
     }
 
     /** The largest stage there is room for. */
     public int most() { return l.most; }
+
+    /** Whether a yard runs out into a point between two walls at any stage. */
+    public boolean pointed() { return l.pointed(); }
 
     /** The way out of the outermost gate at a stage: {x, z, level, direction out (2D index), half width}, the first column before gate and ditch. */
     public int[] gate(int stage) {

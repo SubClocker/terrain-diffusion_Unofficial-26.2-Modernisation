@@ -2,7 +2,6 @@ package com.github.xandergos.terraindiffusionmc.village.building;
 
 import com.github.xandergos.terraindiffusionmc.village.Castles;
 import com.github.xandergos.terraindiffusionmc.village.Castles.Place;
-import com.github.xandergos.terraindiffusionmc.world.WorldCastles;
 import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
@@ -255,11 +254,12 @@ final class CastleLayout {
     final boolean water;
     /** What is tried where the ground lets the castle not grow as it might, or its way goes far round: 0 the gates towards the neck, 1 towards the road, 2 the first gate on the next best side, 3 a wide ward in place of the first, 4 the first gate on the third best side. */
     private final int form;
-    /** Whether yards end in a wall across where they would run out into a point ({@link WorldCastles}). */
-    private final boolean ended = WorldCastles.ended();
+    /** What is done where a yard would run out into a point: 0 nothing, 1 a wall across cuts the point off, 2 the ward grows once more and that side of it only as far as there is width. */
+    private final int ends;
 
-    CastleLayout(Castles.Site s, Palette pal, int x0, int z0, int w, int d, short[] g, boolean[] wet, int form) {
+    CastleLayout(Castles.Site s, Palette pal, int x0, int z0, int w, int d, short[] g, boolean[] wet, int form, int ends) {
         this.form = form;
+        this.ends = ends;
         busy = new byte[2][w * d];
         this.s = s;
         this.pal = pal;
@@ -426,6 +426,16 @@ final class CastleLayout {
         return worst;
     }
 
+    /** Whether a yard runs out into a point at any stage. */
+    boolean pointed() {
+        for (int st = 0; st <= most; st++) {
+            int now = st;
+            List<Ward> l = wards.stream().filter(o -> o.lives(now)).toList();
+            for (Ward q : l) if (point(q, l) != null) return true;
+        }
+        return false;
+    }
+
     /** By how much a wall turns from one direction to another, 0 to pi; below 0 where that is more than half round. */
     private static double turn(int a, int b) { return Math.atan2(N[a][0] * N[b][1] - N[a][1] * N[b][0], N[a][0] * N[b][0] + N[a][1] * N[b][1]); }
 
@@ -450,16 +460,15 @@ final class CastleLayout {
     }
 
     /**
-     * {@link #grow}, but no yard runs out into a point: along a narrow crest a short side costs next to nothing and is pushed on until nothing is left of
-     * it, and a corner like that holds nobody. Where that happens the ward grows once more and that side goes only as far as the crest is wide enough, so that it
-     * takes its ground elsewhere. A ward without a point is the same as from {@code grow}.
+     * {@link #grow}, but where the ward would run out into a point it grows once more and that side goes only as far as the crest is wide enough, so that it
+     * takes its ground elsewhere.
      */
     private Ward grown(int ax, int az, boolean[] may, int[] most, int target, int ref, double limit, int salt, List<Ward> within, int thick, double least) {
         int[] lim = most.clone();
         Ward last = null;
         for (int guard = 0; guard < 7; guard++) {
             Ward q = grow(ax, az, may, lim, target, ref, limit, salt, within);
-            if (q == null || !ended) return last == null ? q : last;
+            if (q == null || ends < 2) return last == null ? q : last;
             last = q;
             q.thick = thick;
             Ward t = copy(q);
@@ -481,13 +490,13 @@ final class CastleLayout {
     }
 
     /**
-     * Ends a ward that still runs out into a point with a wall across, if the side of the gate, {@code keep}, stays at least {@code gate} blocks long.
-     * A ward without a point stays as it is.
+     * Ends a ward with a wall across where it would run out into a point: along a narrow crest a short side costs next to nothing and is pushed on until
+     * nothing is left of it, and a corner like that holds nobody. Not where the side of the gate, {@code keep}, would become shorter than {@code gate} blocks.
      *
      * @param room blocks the wall has to stay away from the ward's middle
      */
     private void blunt(Ward q, int keep, double gate, double room, List<Ward> others) {
-        for (int guard = 0; guard < 4 && ended; guard++) {
+        for (int guard = 0; guard < 4 && ends > 0; guard++) {
             int[] e = point(q, others);
             if (e == null) return;
             int k = across(q, e);
@@ -568,7 +577,11 @@ final class CastleLayout {
             prune(a, 6.5, -1);
             kg = gateSide(a, form == 2 ? 1 : form == 4 ? 2 : 0);
             if (!widen(a, kg, 13)) { a = null; want = 0; }
-            else { prune(a, 7, kg); blunt(a, kg, 13, -10, List.of()); }
+            else {
+                prune(a, 7, kg);
+                blunt(a, kg, 13, -10, List.of());
+                if (a.area < 330) { a = null; want = 0; }   // (too little is left)
+            }
         }
         if (a == null) kg = gateSide(null);
         // the first tower and its yard
@@ -624,7 +637,7 @@ final class CastleLayout {
                     b.from = 2;
                     a.until = 2;
                     gate(b, kb, 2);
-                    if (gateFree(b)) { wards.add(b); last = b; } else { a.until = NEVER; widens = false; }
+                    if (b.area > 1100 && gateFree(b)) { wards.add(b); last = b; } else { a.until = NEVER; widens = false; }
                 } else widens = false;
             } else widens = false;
         }
@@ -859,7 +872,8 @@ final class CastleLayout {
             }
             List<Ward> older = wards.stream().filter(o -> o.lives(st)).toList();
             Ward q = grown(ax, az, directions(flat, 100 + 20 * st), lim, target, ground(ax, az), 3.8, 400 + 40 * st, older, 3, 9);
-            if (q == null || q.area < (st == 3 ? Math.min(1000, 0.4 * target) : Math.min(600, 0.5 * target))) continue;
+            double enough = st == 3 ? Math.min(1000, 0.4 * target) : Math.min(600, 0.5 * target);
+            if (q == null || q.area < enough) continue;
             prune(q, 9, -1);
             int kg = gateSide(q);
             if (axis(kg) == t.out.getOpposite()) continue;
@@ -875,6 +889,7 @@ final class CastleLayout {
             }
             prune(q, 8, kg);
             blunt(q, kg, pair ? 21 : 15, -10, older);
+            if (q.area < enough) continue;
             q.no = st;
             q.from = st;
             q.high = st == 3 ? 8 : 9;
