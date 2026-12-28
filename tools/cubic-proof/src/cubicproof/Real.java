@@ -686,6 +686,40 @@ final class Real {
         });
     }
 
+    /**
+     * The time of day at which the sun of this place and season lights a view best: at least 25 degrees high (or four fifths of its highest where it
+     * never gets there), and behind the eye to one side, so that slopes show. "Noon" is another hour at every longitude.
+     */
+    static int light(ClientGameTestContext ctx, double x, double z, double turn) {
+        return ctx.computeOnClient(mc -> {
+            var sky = new com.github.xandergos.terraindiffusionmc.weather.sun.CelestialFrame.Sky();
+            double phi = com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun.phiAtBlock(mc.level, x, z);
+            double ahead = com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun.longitudeOffsetHours(mc.level, x) * com.github.xandergos.terraindiffusionmc.weather.core.SolarTime.TICKS_PER_HOUR;
+            double vx = -Math.sin(Math.toRadians(turn)), vz = Math.cos(Math.toRadians(turn)), highest = -99, best = 99, altitude = 0;
+            int at = 6_000;
+            for (int pass = 0; pass < 2; pass++) for (int t = 0; t < 24_000; t += 100) {
+                com.github.xandergos.terraindiffusionmc.weather.sun.CelestialFrame.compute(t + ahead, phi, sky);
+                if (pass == 0) highest = Math.max(highest, sky.sunAltitudeDeg);
+                else if (sky.sunAltitudeDeg >= Math.min(25, 0.8 * highest)) {
+                    double h = Math.hypot(sky.sunDir.x, sky.sunDir.z), off = Math.abs((sky.sunDir.x * vx + sky.sunDir.z * vz) / Math.max(1e-6, h) + 0.45);
+                    if (off < best) {
+                        best = off;
+                        at = t;
+                        altitude = sky.sunAltitudeDeg;
+                    }
+                }
+            }
+            Proof.say(String.format(java.util.Locale.ROOT, "light: latitude %.1f, sun at most %.1f degrees high; picture at tick %d, sun %.1f degrees high", phi, highest, at, altitude));
+            return at;
+        });
+    }
+
+    /** The same views, each at the hour that lights it best. */
+    static double[][] lit(ClientGameTestContext ctx, double[][] spots) {
+        for (int i = 0; i < spots.length; i++) if (spots[i].length < 6) spots[i] = new double[]{spots[i][0], spots[i][1], spots[i][2], spots[i][3], spots[i][4], light(ctx, spots[i][0], spots[i][2], spots[i][3])};
+        return spots;
+    }
+
     /** The hour (and the turn) at which the sun of this place and season stands about 5 degrees high, as nearly over the sea as it gets. */
     private static void lowSun(ClientGameTestContext ctx, double[] spot) {
         double sea = Math.toRadians(spot[3]), sx = -Math.sin(sea), sz = Math.cos(sea);

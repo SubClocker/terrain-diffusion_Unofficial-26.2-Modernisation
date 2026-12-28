@@ -13,6 +13,11 @@ import java.util.TreeMap;
 final class Life {
     /** The night is looked for, not taken to be at 18000: the mod's sun stands by the longitude, and near the poles there is none in summer. */
     static void come(ClientGameTestContext ctx, TestSingleplayerContext sp, String name) {
+        come(ctx, sp, name, true);
+    }
+
+    /** @param animals whether there is ground for them: on rock and snow there is none, and only monsters are asked for */
+    static void come(ClientGameTestContext ctx, TestSingleplayerContext sp, String name, boolean animals) {
         BlockPos at = sp.getServer().computeOnServer(s -> s.getPlayerList().getPlayers().get(0).blockPosition());
         int dark = -1;
         long night = 0;
@@ -47,7 +52,7 @@ final class Life {
             others = Math.max(others, all - m);
             now = sp.getServer().computeOnServer(s -> s.overworld().getGameTime());
         }
-        Real.must(monsters > 0 && others > 0, String.format(Locale.ROOT, "monsters and animals come, %s: in the darkest hour there is (tick %d, sky darkened by %d) within %d ticks at most %d monsters and %d other animals at once; %s", name, night, dark, now - start, monsters, others, kinds));
+        Real.must(monsters > 0 && (others > 0 || !animals), String.format(Locale.ROOT, (animals ? "monsters and animals come" : "monsters come (animals are not asked for on rock and snow)") + ", %s: in the darkest hour there is (tick %d, sky darkened by %d) within %d ticks at most %d monsters and %d other animals at once; %s", name, night, dark, now - start, monsters, others, kinds));
         for (String c : new String[]{"gamerule spawn_mobs false", "gamemode spectator @a", "kill @e[type=!player]", "time set 6000"}) sp.getServer().runCommand(c);
     }
 

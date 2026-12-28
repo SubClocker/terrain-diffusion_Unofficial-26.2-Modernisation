@@ -200,7 +200,11 @@ final class Photon {
         Waits.ticks(50);
         Proof.say("checks to come: " + CHECKS);
         for (String m : new String[]{"sodium", "iris"}) Proof.say(m + " " + FabricLoader.getInstance().getModContainer(m).map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("IS MISSING"));
-        Real.must(FabricLoader.getInstance().isModLoaded("sodium") && FabricLoader.getInstance().isModLoaded("iris") && !FabricLoader.getInstance().isModLoaded("distanthorizons"), "sodium and iris are there, distant horizons is not");
+        Real.must(FabricLoader.getInstance().isModLoaded("sodium") && FabricLoader.getInstance().isModLoaded("iris") , "sodium and iris are there");
+        boolean dh = FabricLoader.getInstance().isModLoaded("distanthorizons");
+        Proof.say(dh ? "Distant Horizons is in the mods folder as well" : "Distant Horizons is not there");
+        String[] outside = dh ? Dh.outside() : null;
+        net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave save;
         String[] at = System.getProperty("td.spawn").split(",");
         int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
         ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
@@ -210,6 +214,8 @@ final class Photon {
             Real.small(ctx, true);
             Real.game = sp;
             Real.must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE, "scale: the world knows that it is one of 1 block = 1 metre");
+            save = sp.getWorldSave();
+            if (dh) Dh.rests("the world is open");
             Worlds.quiet(sp);
             for (String c : new String[]{"time set noon", "weather clear", "gamemode spectator @a"}) sp.getServer().runCommand(c);
             if (System.getProperty("td.mountain") != null) {
@@ -296,6 +302,10 @@ final class Photon {
             }
             ends(ctx);
         }
+        ctx.waitTicks(20);
+        if (dh) Dh.back(outside[0], outside[1]);
+        again(ctx, save, dh);
+        if (dh) Dh.back(outside[0], outside[1]);
         Real.result();
     }
 
@@ -338,6 +348,7 @@ final class Photon {
         for (int i = 0; i < spots.length; i++) {
             if (!want.contains(names[i])) continue;
             fly(ctx, sp, spots[i]);
+            sp.getServer().runCommand("time set " + Real.light(ctx, spots[i][0], spots[i][2], spots[i][3]));
             Real.await(ctx, sp, (int) (Math.PI * VIEW * VIEW * 0.95));
             distant(ctx);
             drawn(ctx, names[i]);
@@ -354,6 +365,25 @@ final class Photon {
             Proof.say(String.format(Locale.ROOT, "HEIGHTS %s: the eye at %.0f m, the summit at %d m, the valley at %d m; %.1f km from the eye to the summit, near blocks as far as %d m", names[i], spots[i][1] + 1.6, high[2], foot,
                     Math.hypot(high[0] - spots[i][0], high[1] - spots[i][2]) / 1000, VIEW * 16));
         }
+    }
+
+    /** As a player comes in: the pack is in use on the title screen already, without the distant view, and has to have it in the world. */
+    private static void again(ClientGameTestContext ctx, net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave save, boolean dh) {
+        ctx.waitTicks(5);
+        Proof.say("on the title screen: packs were told of a distant view: " + ctx.computeOnClient(mc -> get(null, view(), "told")));
+        long t = System.nanoTime();
+        try (TestSingleplayerContext sp = save.open()) {
+            if (dh) Dh.rests("opened again, the pack in use");
+            ctx.waitTicks(100);
+            boolean told = ctx.computeOnClient(mc -> (boolean) get(null, view(), "told"));
+            Real.must(told, String.format("opened again, the pack in use: it was told of the distant view (%.0f s after the click)", (System.nanoTime() - t) / 1e9));
+            distant(ctx);
+            Real.small(ctx, false);
+            picture(ctx, "opened_again", new double[]{0, 0, 0, 0, 0}, LEAST);
+            Real.small(ctx, true);
+            ends(ctx);
+        }
+        ctx.waitTicks(20);
     }
 
     private static void ends(ClientGameTestContext ctx) {
@@ -404,7 +434,7 @@ final class Photon {
             for (Object id : new ArrayList<>(tiles.keySet())) levels[(int) ((Long) id >>> 56) & 15]++;
             int lacked = ((Set<?>) get(null, of("com.github.xandergos.terraindiffusionmc.infinitetensor.MemoryTileStore"), "LACKED")).size();
             return String.format("%s tiles made, %s to go, %d could not be made for want of %d windows of the models; by level: 30 m %d, 60 m %d, 120 m %d, 240 m %d, coarse cells %d; gave way %s times",
-                    get(l, c, "made"), get(l, c, "missing"), ((Set<?>) get(l, c, "none")).size(), lacked, levels[0], levels[1], levels[2], levels[3], levels[8], get(l, c, "gaveWay"));
+                    get(l, c, "made"), get(l, c, "missing"), ((Map<?, ?>) get(l, c, "none")).size(), lacked, levels[0], levels[1], levels[2], levels[3], levels[8], get(l, c, "gaveWay"));
         });
     }
 
@@ -415,7 +445,7 @@ final class Photon {
         while (true) {
             int[] now = ctx.computeOnClient(mc -> {
                 Object l = get(null, view(), "land");
-                return l == null ? new int[]{-1, -1} : new int[]{(int) get(l, l.getClass(), "made") + ((Set<?>) get(l, l.getClass(), "none")).size(), (int) get(l, l.getClass(), "missing")};
+                return l == null ? new int[]{-1, -1} : new int[]{(int) get(l, l.getClass(), "made") + ((Map<?, ?>) get(l, l.getClass(), "none")).size(), (int) get(l, l.getClass(), "missing")};
             });
             long n = System.nanoTime();
             if (now[0] > made) last = n;

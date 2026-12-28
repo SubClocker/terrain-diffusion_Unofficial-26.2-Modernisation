@@ -32,6 +32,8 @@ final class Peak {
     /** The highest block may be so many metres off the model's 30 m point: what the mod's own relief between the points may do. */
     private static final int OFF = 40;
     private static final String CHECKS = "scale; summit and the model's point; ground and rock at every stop; drawn at every stop; clouds at three places; temperature with height; snow line; drawn, four pictures; walking, flying, digging, building in the valley and on the summit; monsters and animals; none of the game's buildings; memory and files; after loading, all columns; shaft, pillar and torch after loading";
+    /** Only the summit: no way down, no valley, no hard end. */
+    private static final boolean SHORT = Boolean.getBoolean("td.short");
     private static volatile int came;
     private static volatile double nearest;
 
@@ -44,7 +46,7 @@ final class Peak {
         Worlds.clocks(ctx);
         Waits.ticks(50);
         ClientChunkEvents.CHUNK_LOAD.register((l, c) -> came++);
-        Proof.say("checks to come: " + CHECKS);
+        Proof.say("checks to come: " + (SHORT ? "scale; summit and the model's point; ground, rock and what is drawn there; clouds; drawn, four pictures; digging and building on the summit; monsters; none of the game's buildings; memory and files; after loading, all columns; shaft, pillar and torch after loading" : CHECKS));
         int[] top = place("td.spawn"), valley = place("td.valley");
         ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
         java.nio.file.Path save;
@@ -69,14 +71,22 @@ final class Peak {
             Real.clouds = CloudStatus.FANCY; // as a player has them
             double[] ridge = ridge(sp, high), down = new double[]{valley[0] - high[0], valley[1] - high[1]};
             double n = Math.hypot(down[0], down[1]);
-            Real.views(ctx, sp, new double[][]{{high[0], high[2] + 1, high[1], Real.turn(down[0], down[1]), 14},
-                    {high[0] - 70 * ridge[0], Math.max(high[2], ground(sp, high[0] - 70 * ridge[0], high[1] - 70 * ridge[1])) + 14, high[1] - 70 * ridge[1], Real.turn(ridge[0], ridge[1]), 12}}, new String[]{"summit", "along_the_ridge"}, VIEW);
+            if (SHORT) {
+                double ux = down[0] / n, uz = down[1] / n, bx = high[0] + 130 * ux, bz = high[1] + 130 * uz;
+                int below = ground(sp, bx, bz);
+                Proof.say(String.format(Locale.ROOT, "HEIGHTS: summit %d m, 130 m along the way down %d m, 180 m from the summit all round: %s m", high[2], below, round(sp, high, 180)));
+                Real.views(ctx, sp, Real.lit(ctx, new double[][]{
+                        {high[0], high[2] + 1, high[1], Real.turn(ux, uz), 14}, {high[0], high[2] + 1, high[1], Real.turn(-ux, -uz), 14},
+                        {high[0] - 100 * ridge[0], high[2] + 60, high[1] - 100 * ridge[1], Real.turn(ridge[0], ridge[1]), 31},
+                        {bx, below + 1, bz, Real.turn(-ux, -uz), -0.8 * Math.toDegrees(Math.atan2(high[2] - below, 130))}}), new String[]{"summit_towards_the_valley", "summit_the_other_way", "over_the_summit", "from_below_up"}, VIEW);
+            } else Real.views(ctx, sp, Real.lit(ctx, new double[][]{{high[0], high[2] + 1, high[1], Real.turn(down[0], down[1]), 14},
+                    {high[0] - 70 * ridge[0], Math.max(high[2], ground(sp, high[0] - 70 * ridge[0], high[1] - 70 * ridge[1])) + 14, high[1] - 70 * ridge[1], Real.turn(ridge[0], ridge[1]), 12}}), new String[]{"summit", "along_the_ridge"}, VIEW);
             // once down the slope: from stop to stop at a steady pace, 40 m over the ground
             Proof.distance(ctx, 5);
             sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(5));
             double flown = 0, seconds = 0;
             int columns = 0;
-            for (int k = 1; k <= STOPS; k++) {
+            for (int k = 1; k <= (SHORT ? 0 : STOPS); k++) {
                 double x0 = high[0] + down[0] * (k - 1) / STOPS, z0 = high[1] + down[1] * (k - 1) / STOPS;
                 int c = came;
                 long s = System.nanoTime();
@@ -89,18 +99,23 @@ final class Peak {
                 at(ctx, sp, (int) Math.round(high[0] + down[0] * k / STOPS), (int) Math.round(high[1] + down[1] * k / STOPS), k == STOPS ? "valley" : "slope " + k, stops);
                 if (k == STOPS / 2) clouds(ctx, sp, "half way down");
             }
+            if (!SHORT) {
             Proof.say(String.format(Locale.ROOT, "SLOPE: %.0f m along, %d m down, %d columns in %.0f s, %.3f s a column in this run (no measure of speed: %s)", flown, stops.get(0).height - stops.get(stops.size() - 1).height, columns, seconds, seconds / Math.max(1, columns), Arrived.load()));
             clouds(ctx, sp, "valley");
             // from the valley up: at eye height, to the middle between the foot and what can be seen of the slope
             double ex = valley[0] - down[0] / n * 30, ez = valley[1] - down[1] / n * 30;
             int foot = ground(sp, ex, ez), far = ground(sp, ex - down[0] / n * 16 * VIEW * 0.8, ez - down[1] / n * 16 * VIEW * 0.8);
-            Real.views(ctx, sp, new double[][]{{ex, foot, ez, Real.turn(-down[0], -down[1]), -0.6 * Math.toDegrees(Math.atan2(far - foot, 16 * VIEW * 0.8))}}, new String[]{"from_the_valley_up"}, VIEW);
+            Real.views(ctx, sp, Real.lit(ctx, new double[][]{{ex, foot, ez, Real.turn(-down[0], -down[1]), -0.6 * Math.toDegrees(Math.atan2(far - foot, 16 * VIEW * 0.8))}}), new String[]{"from_the_valley_up"}, VIEW);
             judge(stops);
             // with keys and hands, and what comes by itself; the valley first, the player is there
-            low = Hands.work(ctx, sp, valley[0], valley[1], "valley");
-            Life.come(ctx, sp, "valley");
-            Real.stand(ctx, sp, high[0], high[1]);
+            }
+            low = SHORT ? null : Hands.work(ctx, sp, valley[0], valley[1], "valley");
+            if (!SHORT) {
+                Life.come(ctx, sp, "valley");
+                Real.stand(ctx, sp, high[0], high[1]);
+            }
             up = Hands.work(ctx, sp, high[0], high[1], "summit");
+            if (SHORT) Life.come(ctx, sp, "summit", false);
             String sets = sp.getServer().computeOnServer(s -> {
                 StringBuilder b = new StringBuilder();
                 for (var q : s.overworld().getChunkSource().getGeneratorState().possibleStructureSets()) b.append(' ').append(q.unwrapKey().map(k -> k.identifier().toString()).orElse("?"));
@@ -121,9 +136,11 @@ final class Peak {
             Worlds.quiet(sp);
             var p = sp.getServer().computeOnServer(s -> s.getPlayerList().getPlayers().get(0).blockPosition());
             Real.stand(ctx, sp, p.getX(), p.getZ());
-            Real.loaded(sp, save, file, file.keySet(), "after loading, all columns, in the valley");
-            Hands.again(ctx, sp, low);
-            Real.stand(ctx, sp, top[0], top[1]);
+            if (!SHORT) {
+                Real.loaded(sp, save, file, file.keySet(), "after loading, all columns, in the valley");
+                Hands.again(ctx, sp, low);
+                Real.stand(ctx, sp, top[0], top[1]);
+            }
             Real.loaded(sp, save, file, file.keySet(), "after loading, all columns, on the summit");
             Hands.again(ctx, sp, up);
             Real.named(sp, save, file);
@@ -139,6 +156,17 @@ final class Peak {
 
     static int ground(TestSingleplayerContext sp, double x, double z) {
         return sp.getServer().computeOnServer(s -> Real.top((int) Math.floor(x), (int) Math.floor(z)));
+    }
+
+    /** Lowest and highest ground on a circle. */
+    private static String round(TestSingleplayerContext sp, int[] high, int r) {
+        int lo = 99_999, hi = -99_999;
+        for (int a = 0; a < 360; a += 5) {
+            int y = ground(sp, high[0] + r * Math.cos(Math.toRadians(a)), high[1] + r * Math.sin(Math.toRadians(a)));
+            lo = Math.min(lo, y);
+            hi = Math.max(hi, y);
+        }
+        return lo + " to " + hi;
     }
 
     /** x, z and height of the highest ground (the tile's) within so many metres. */
