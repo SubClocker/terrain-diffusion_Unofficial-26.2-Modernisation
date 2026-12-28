@@ -1474,33 +1474,45 @@ public final class SurfMesh {
                 continue;
             }
             if (wettest < -0.55f) continue;
-            int from = vertexCount;
+            // its sides go down where the sand (or the sea, a tenth of a block lower) lies lower; to them reaches the top
             for (int q = 0; q < 4; q++) {
                 int o = at[q], p = at[(q + 1) & 3];
-                float s = told[o + 6], n = told[p + 6];
-                if (s >= 0) lay(o, o, 0, x + RIGHT[q] - half, z + ON[q] - half, ground, 0, 0);
+                float next = field.groundAt(cx + OUT_X[q], cz + OUT_Z[q]);
+                side[q] = !(told[o + 6] < 0 && told[p + 6] < 0 || told[o] < 0 && told[p] < 0 || Float.isNaN(next) || ground - next < 0.4f);
+                below[q] = Math.max(next, -0.05f);
+            }
+            int from = vertexCount;
+            for (int q = 0; q < 4; q++) {
+                int o = at[q], p = at[(q + 1) & 3], l = (q + 3) & 3;
+                float s = told[o + 6], n = told[p + 6], x0 = x + RIGHT[q] - half, z0 = z + ON[q] - half, outX = side[q] ? OFF * OUT_X[q] : 0, outZ = side[q] ? OFF * OUT_Z[q] : 0;
+                if (s >= 0) lay(o, o, 0, x0 + outX + (side[l] ? OFF * OUT_X[l] : 0), z0 + outZ + (side[l] ? OFF * OUT_Z[l] : 0), ground, 0, 0, true);
                 // (cut off along the shore line, up to which the sea's own sheet goes)
                 if (s >= 0 != n >= 0) {
                     float f = s / (s - n);
-                    lay(o, p, f, x + RIGHT[q] + f * (RIGHT[(q + 1) & 3] - RIGHT[q]) - half, z + ON[q] + f * (ON[(q + 1) & 3] - ON[q]) - half, ground, 0, 0);
+                    lay(o, p, f, x0 + f * (RIGHT[(q + 1) & 3] - RIGHT[q]) + outX, z0 + f * (ON[(q + 1) & 3] - ON[q]) + outZ, ground, 0, 0, true);
                 }
             }
             face(from);
             for (int q = 0; q < 4; q++) {
-                int o = at[q], p = at[(q + 1) & 3], dx = q == 1 ? 1 : q == 3 ? -1 : 0, dz = q == 0 ? -1 : q == 2 ? 1 : 0;
-                if (told[o + 6] < 0 || told[p + 6] < 0 || told[o] < 0 && told[p] < 0) continue;
-                float below = field.groundAt(cx + dx, cz + dz);
-                if (Float.isNaN(below) || ground - (below = Math.max(below, -0.05f)) < 0.4f) continue;
+                if (!side[q]) continue;
+                int o = at[q], p = at[(q + 1) & 3], dx = OUT_X[q], dz = OUT_Z[q];
+                float s = told[o + 6], n = told[p + 6], a = s < 0 ? s / (s - n) : 0, b = n < 0 ? s / (s - n) : 1;
+                float x0 = x + RIGHT[q] - half + OFF * dx, z0 = z + ON[q] - half + OFF * dz, wx = RIGHT[(q + 1) & 3] - RIGHT[q], wz = ON[(q + 1) & 3] - ON[q];
                 from = vertexCount;
-                float x0 = x + RIGHT[q] - half + 0.012f * dx, z0 = z + ON[q] - half + 0.012f * dz, x1 = x + RIGHT[(q + 1) & 3] - half + 0.012f * dx, z1 = z + ON[(q + 1) & 3] - half + 0.012f * dz;
-                lay(o, o, 0, x0, z0, ground, dx, dz);
-                lay(p, p, 0, x1, z1, ground, dx, dz);
-                lay(p, p, 0, x1, z1, below, dx, dz);
-                lay(o, o, 0, x0, z0, below, dx, dz);
+                lay(o, p, a, x0 + a * wx, z0 + a * wz, ground, dx, dz, true);
+                lay(o, p, b, x0 + b * wx, z0 + b * wz, ground, dx, dz, true);
+                lay(o, p, b, x0 + b * wx, z0 + b * wz, below[q], dx, dz, false);
+                lay(o, p, a, x0 + a * wx, z0 + a * wz, below[q], dx, dz, false);
                 face(from);
             }
         }
     }
+
+    /** The four sides of a block: which way they look, whether water runs down them, and how far; and how far it stands off (blocks). */
+    private static final int[] OUT_X = {0, 1, 0, -1}, OUT_Z = {-1, 0, 1, 0};
+    private static final float OFF = 0.012f;
+    private final boolean[] side = new boolean[4];
+    private final float[] below = new float[4];
 
     /** So far behind the line the water still stands higher than the still sea (blocks). */
     private static final float FILLED = 3;
@@ -1555,12 +1567,12 @@ public final class SurfMesh {
     }
 
     /** A point of the water on the sand, {@code f} of the way from the one corner to the other; on a step's side (dx, dz) is its direction. */
-    private void lay(int o, int p, float f, float x, float z, float ground, int dx, int dz) {
+    private void lay(int o, int p, float f, float x, float z, float ground, int dx, int dz, boolean top) {
         int v = vertexCount++ * STRIDE;
         for (int i = 0; i < 6; i++) vertices[v + TOLD[i]] = told[o + i] + f * (told[p + i] - told[o + i]);
         vertices[v + X] = x;
         vertices[v + Z] = z;
-        vertices[v + Y] = (float) (surfaceY - originY) + LIFT + ground + (dx == 0 && dz == 0 ? vertices[v + Y] : 0);
+        vertices[v + Y] = (float) (surfaceY - originY) + LIFT + ground + (top ? vertices[v + Y] : 0);
         vertices[v + KIND] = SAND;
         vertices[v + DX] = vertices[v + DZ] = 0;
         float nx = dx, nz = dz;
