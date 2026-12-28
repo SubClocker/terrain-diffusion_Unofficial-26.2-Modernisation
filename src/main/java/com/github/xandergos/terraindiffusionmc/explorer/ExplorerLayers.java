@@ -107,7 +107,7 @@ final class ExplorerLayers {
             new Layer("timezones", "Time zones", "Weather now", "Nautical time zones of 15° (UTC−12 to UTC+12, offset = round(longitude / 15) h), the date line at ±180°, each zone's clock now, and the day, twilights and night of the moment.",
                     "server", "server", "raster", SUN | LA, false, 0.9, true),
             // ---- Geology
-            new Layer("rock", "Surface rock", "Geology", "Rock province at the surface (the strata the world generator lays).",
+            new Layer("rock", "Surface rock", "Geology", "Rock province at the surface, which the biomes go by. Where the rock has a history (worldgen.rock_history), other rock can lie there.",
                     "server", "server", "raster", T | R, false, 0.65, false),
             new Layer("ice", "Ice & sea ice", "Geology", "Ice sheets, ice shelves and sea ice.",
                     "server", "server", "raster", T | B, false, 0.9, false),
