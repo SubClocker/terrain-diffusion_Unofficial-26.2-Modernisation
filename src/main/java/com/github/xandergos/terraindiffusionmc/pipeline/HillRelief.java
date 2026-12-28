@@ -1306,6 +1306,7 @@ final class HillRelief {
                         if (k > 0.01f) e += k * scoured(mx, mz, fx / f, fz / f);
                     }
                 }
+                float sheer = cliffs && land > 0.01f && rocks.hillside > 0.6f ? land * sheer(z, w, q) * rocks.plain(e) : 0f;
                 if (land > 0f && (rocks.hillside > 0.05f || plain != null && Math.abs(smooth - plain[ci + r][cj + c]) > 1f)) {
                     slow.at(x0 + c);
                     float gx = (z[q + 2] - z[q - 2]) / (4 * bm), gz = (z[q + 2 * w] - z[q - 2 * w]) / (4 * bm);
@@ -1345,12 +1346,7 @@ final class HillRelief {
                                 rocks.along + 0.6 * slow.v[0], rocks.across + 0.6 * slow.v[1], rocks.ga, rocks.gb, block));
                     }
                 }
-                float ax = Math.abs(upX), az = Math.abs(upZ), sheer = 0f;
-                if (cliffs && land > 0.01f && rocks.hillside > 0.6f) {
-                    int over = ax <= az ? around * w : around;
-                    sheer = land * sheer(z[q], z[q - over], z[q + over]) * rocks.plain(e);
-                    if (sheer > 0f) e += rocks.within(e, sheer * bank(r, c, inside, told) * WallLedges.move(z[q], mx, mz));
-                }
+                if (sheer > 0f) e += rocks.within(e, sheer * bank(r, c, inside, told) * WallLedges.move(z[q], mx, mz));
                 e = Math.max(Math.min(0f, e0), e);
                 if (inside) out[r * W2 + c] = e - e0;
                 if (past == 0 || rocks.hillside < WALLS) continue;
@@ -1366,7 +1362,7 @@ final class HillRelief {
                 }
                 // (outside the window the cut is known on cells of 7.5 m only: so all take it from there)
                 ground[o] = dug < 0.05f || !inside ? e : e - own + cut[q];
-                float even = land * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e);
+                float even = land * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e), ax = Math.abs(upX), az = Math.abs(upZ);
                 if (even > 0.01f) {
                     // where a wall runs aslant to the blocks, whole faces along them would leave corners far too high
                     // (less so in thick sandstone, whose own faces are that high)
@@ -1377,7 +1373,7 @@ final class HillRelief {
                 if (rocks.hillside <= FACES || r < -ROWS || c < -ROWS || r >= H2 + ROWS || c >= W2 + ROWS) continue;
                 float bank = bank(r, c, inside, told);
                 if (bank <= 0.01f) continue;
-                JointFaces.middle(x0 + c, z0 + r, ax <= az, rocks.thickSandstone(told), bm, to);
+                JointFaces.middle(x0 + c, z0 + r, ax <= az, rocks.thickSandstone(told), sheer, bm, to);
                 banks[o] = bank;
                 from[o] = (to[1] - z0 + past) * all + to[0] - x0 + past;
                 rises[o] = ax <= az ? upZ < 0f ? -all : all : upX < 0f ? -1 : 1;
@@ -1390,13 +1386,10 @@ final class HillRelief {
             }
         }
 
-        /**
-         * How far (0..1) a wall is high and very steep whose ground stands at {@code here}, and at {@code a} and {@code b} (m)
-         * {@link #around} blocks to both sides across its faces. Its brink is not: a cliff ends below the gentle ground on top of it.
-         */
-        private float sheer(float here, float a, float b) {
-            float far = around * bm;
-            return smoothstep(BACK, BACK_FULL, Math.abs(a - b) / (2 * far)) * smoothstep(BRINK, BRINK_FULL, (Math.max(a, b) - here) / far);
+        /** How far (0..1) the wall whose ground is {@code z} by block q, in rows of w, is high and very steep: by its rise over 60 m. */
+        private float sheer(float[] z, int w, int q) {
+            float nx = z[q + around] - z[q - around], nz = z[q + around * w] - z[q - around * w];
+            return smoothstep(SHEER, SHEER_FULL, (float) Math.sqrt(nx * nx + nz * nz) / (2 * around * bm));
         }
 
         /** Gives each block of a wall its height in its face. */
@@ -1435,13 +1428,10 @@ final class HillRelief {
     /** Slopes (rise over run: 40 and 50 degrees) of a hillside from which pieces of a wall begin to stand calm, and from which all do that ever will. */
     private static final float GENTLE = 0.8391f, WALL_FULL = 1.1918f;
     /**
-     * Rise over run of the ground across the faces of a wall, over 60 m, from which a wall of rock without beds begins to stand
-     * in cliffs between ledges, and all of it does. Fitted, with the depth of the ledges, on lidar ground of the Teton Range and
-     * the Black Canyon of the Gunnison: the share of the height in steps of 30 m and more by the slope of the ground.
+     * Rise over run (65 and 70 degrees) over 60 m from which a wall of rock without beds begins to stand in cliffs between
+     * ledges, and all of it does. Fitted, with the numbers of {@link WallLedges}, on lidar ground of two granite walls.
      */
-    private static final float BACK = 2.1f, BACK_FULL = 2.8f;
-    /** Rise over run of the ground over the next 30 m up the hill from which a block of such a wall has a cliff above it, and has it fully. */
-    private static final float BRINK = 1f, BRINK_FULL = 1.6f;
+    private static final float SHEER = 2.1f, SHEER_FULL = 2.8f;
     /** Slope (rise over run) of a hillside from which its blocks stand in even faces. */
     private static final float FACES = 0.65f;
     /** How much weaker the even faces are at most where a wall runs aslant to the blocks, and in thick sandstone. */

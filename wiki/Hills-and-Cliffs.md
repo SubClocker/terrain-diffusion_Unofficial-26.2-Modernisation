@@ -260,29 +260,13 @@ nothing changes, and a cliff ends below the gentle ground on top of it.
 - **Slope.** It begins where the ground rises by 2.1 blocks for each block back, and shows fully from 2.8 (some 65 to 70°).
 - **Rock.** Rock without beds only. The numbers are fitted to the two places named above.
 
-### Beds that meet the walls
+### Beds do not follow the walls
 
 In canyon country the strong beds make the cliffs and the weak ones the slopes between them. The ground of this mod comes from a model
-that knows nothing of beds, so a cliff often stood in shale. In new worlds (preview 40 and later) the beds of layered rock are moved
-up or down until strong ones lie where the walls of the ground are. This is done in two steps: a wide one, by 300 m at most between points 15 km apart, and a
-fine one of 200 m at most between points 2 km apart. Neither changes the ground itself; the ledges are cut into it afterwards, by the
-beds where they then lie.
-
-Tried on 46 km of real ground at four places, with the sandstone pile of the mod begun at ten heights each:
-
-| Share of the wall ground (50° and more) in strong beds | Beds not moved | Moved | Worst of the ten starts |
-|---|---|---|---|
-| Canyonlands | 58 % | 88 % | 79 % |
-| Colorado National Monument | 58 % | 86 % | 80 % |
-| Zion | 58 % | 86 % | 82 % |
-| Grand Canyon | 58 % | 66 % | 63 % |
-
-The first two were used to choose the numbers. At the Grand Canyon the walls are higher than the whole pile of beds, so moving it helps little.
-
-- **Dip.** 95 % of the beds dip by less than 3°, a few by up to 5°.
-- **Not better everywhere.** In about one place in ten the move makes it a little worse.
-- **No move** in ground without walls, in rock that is as strong at every height, in lava and granite, and in folded mountains.
-- **Ores** in the beds move with them. Those bound to a depth stay where they are.
+that knows nothing of beds, so a cliff can stand in shale. Moving the beds up or down until strong ones lie where the walls are was
+tried and left out. On real ground at Canyonlands and Colorado National Monument the share of the walls in strong beds rose from 58 %
+to about 85 to 90 %, but about one place in ten came out worse than before. The pile of beds has 320 m of weak rock in one piece. Between two
+places that take different strong beds that rock has to pass the height of the walls, in a strip some 6 km wide if beds may dip by 3°.
 
 ### Calmer rock walls
 

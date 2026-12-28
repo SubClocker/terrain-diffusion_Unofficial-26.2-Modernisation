@@ -12,9 +12,8 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
  *   <li>{@link #BEFORE} (0): worlds made up to preview 38.</li>
  *   <li>{@link #MEASURED} (1): as measured and counted on lidar ground (wiki: Hills and Cliffs, Scree and Talus): worlds
  *   made with preview 39.</li>
- *   <li>{@link #FITTED} (2): the beds of layered rock lie where the walls of the ground show strong ones
- *   ({@code worldgen.BedLevel}), and very steep walls of rock without beds step back a whole face at a time: new worlds with
- *   {@code worldgen.rock_walls} on {@code measured}.</li>
+ *   <li>{@link #FITTED} (2): high and very steep walls of rock without beds stand in cliffs between ledges
+ *   ({@code worldgen.WallLedges}): new worlds with {@code worldgen.rock_walls} on {@code measured}.</li>
  *   <li>{@link #CALMER} (3): and most steep walls of rock without beds stand in pieces a few blocks wide, as only
  *   the calm quarter of real walls does ({@code worldgen.WallPieces}); a choice for the eye. New worlds get it.</li>
  * </ul>
@@ -39,7 +38,7 @@ public final class WorldShapes {
         return version >= MEASURED;
     }
 
-    /** Whether beds meet the walls of the ground and very steep walls step back by whole faces. */
+    /** Whether high and very steep walls of rock without beds stand in cliffs between ledges. */
     public static boolean fitted() {
         return version >= FITTED;
     }
