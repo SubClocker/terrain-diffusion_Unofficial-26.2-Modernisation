@@ -35,7 +35,7 @@ final class Real {
     private static volatile boolean waiting;
     private static volatile long between, betweenTime;
     private static int wide, high;
-    private static volatile net.minecraft.client.CloudStatus clouds = net.minecraft.client.CloudStatus.FAST;
+    static volatile net.minecraft.client.CloudStatus clouds = net.minecraft.client.CloudStatus.FAST;
 
     /**
      * While columns come and light settles nobody looks: the window is tiny then. The software renderer needs seconds for a large picture,
@@ -44,7 +44,7 @@ final class Real {
      * columns only in the time left over before its next tick: thousands of ticks behind, as it is here, it has none left at all. So it gets
      * after every tick what a server that keeps up has.
      */
-    private static void small(ClientGameTestContext ctx, boolean on) {
+    static void small(ClientGameTestContext ctx, boolean on) {
         if (wide == 0) {
             int[] now = ctx.computeOnClient(mc -> new int[]{mc.getWindow().getWidth(), mc.getWindow().getHeight()});
             wide = now[0];
@@ -75,7 +75,7 @@ final class Real {
         ctx.waitTicks(2);
     }
 
-    private static void must(boolean ok, String what) {
+    static void must(boolean ok, String what) {
         Proof.judged++;
         if (!ok) bad++;
         Proof.say((ok ? "ok    " : "FAIL  ") + what);
@@ -175,10 +175,10 @@ final class Real {
         result();
     }
 
-    private static final int BOTTOM = -694, SECTIONS = 1443;
+    static final int BOTTOM = -694, SECTIONS = 1443;
 
     /** The finished columns that the server holds, as they stand. */
-    private static Map<Long, SavedColumns.Column> standing(TestSingleplayerContext sp) {
+    static Map<Long, SavedColumns.Column> standing(TestSingleplayerContext sp) {
         return sp.getServer().computeOnServer(s -> {
             java.util.Set<Long> at = new java.util.HashSet<>();
             var p = s.getPlayerList().getPlayers().get(0).chunkPosition();
@@ -188,7 +188,7 @@ final class Real {
     }
 
     /** After the world was closed: the files against what stood in memory just before. */
-    private static void written(java.nio.file.Path save, Map<Long, SavedColumns.Column> last) {
+    static void written(java.nio.file.Path save, Map<Long, SavedColumns.Column> last) {
         var file = SavedColumns.read(save, BOTTOM, SECTIONS);
         int both = 0;
         for (long at : last.keySet()) if (file.containsKey(at)) both++;
@@ -271,7 +271,7 @@ final class Real {
      * The columns that came from the files against the files. Only those that were done with when the world was saved have to be the same;
      * what the game has gone on with in the others since is listed, with the reason the file itself gives.
      */
-    private static void loaded(TestSingleplayerContext sp, java.nio.file.Path save, Map<Long, SavedColumns.Column> file, java.util.Set<Long> which, String name) {
+    static void loaded(TestSingleplayerContext sp, java.nio.file.Path save, Map<Long, SavedColumns.Column> file, java.util.Set<Long> which, String name) {
         String text = sp.getServer().computeOnServer(s -> {
             var live = SavedColumns.live(s.overworld(), which);
             live.keySet().retainAll(file.keySet());
@@ -298,7 +298,7 @@ final class Real {
     }
 
     /** Whether a difference is told by name: one block set on purpose in a judged column has to be in the list with its place and both values. */
-    private static void named(TestSingleplayerContext sp, java.nio.file.Path save, Map<Long, SavedColumns.Column> file) {
+    static void named(TestSingleplayerContext sp, java.nio.file.Path save, Map<Long, SavedColumns.Column> file) {
         String text = sp.getServer().computeOnServer(s -> {
             for (var e : file.entrySet()) {
                 var c = s.overworld().getChunkSource().getChunkNow(net.minecraft.world.level.ChunkPos.getX(e.getKey()), net.minecraft.world.level.ChunkPos.getZ(e.getKey()));
@@ -315,21 +315,21 @@ final class Real {
         must(text.startsWith("yes"), "the block set on purpose is told by name, " + text);
     }
 
-    private static void result() {
+    static void result() {
         Proof.compared(Proof.judged, 1, "things judged in this game");
         Proof.say(bad == 0 ? "RESULT pass" : "RESULT " + bad + " failed");
     }
 
     private static final int FAR = Integer.getInteger("td.far", 20);
-    private static TestSingleplayerContext game;
+    static TestSingleplayerContext game;
     private static long lastShot = System.nanoTime(), lastTicks;
 
-    private static String clock() {
+    static String clock() {
         return java.time.LocalTime.now().toString().substring(0, 8).replace(":", "");
     }
 
     /** A picture of whatever is there, with the time and the columns that stand in its name; and one line on how far things are. */
-    private static void shot(ClientGameTestContext ctx, String what) {
+    static void shot(ClientGameTestContext ctx, String what) {
         boolean was = waiting;
         int columns = ctx.computeOnClient(mc -> mc.level == null ? 0 : mc.level.getChunkSource().getLoadedChunksCount());
         int[] tick = new int[1];
@@ -360,7 +360,7 @@ final class Real {
     }
 
     /** Over the place until 9 x 9 columns are there. */
-    private static void stand(ClientGameTestContext ctx, TestSingleplayerContext sp, int x, int z) {
+    static void stand(ClientGameTestContext ctx, TestSingleplayerContext sp, int x, int z) {
         Worlds.clock();
         int ground = sp.getServer().computeOnServer(s -> top(x, z));
         sp.getServer().runCommand("tp @a " + x + ".5 " + (ground + 60) + " " + z + ".5 0 60");
@@ -374,21 +374,36 @@ final class Real {
     private static void cliff(TestSingleplayerContext sp, int cx, int cz) {
         sp.getServer().runOnServer(s -> {
             var l = s.overworld();
-            CliffGround.Found f = CliffGround.judge(cx, cz, R, l::getBlockState, b -> true);
+            java.util.function.Predicate<BlockPos> chalk = p -> l.getBiome(p).unwrapKey().map(k -> k.identifier().getPath().equals("chalk_cliffs")).orElse(false);
+            CliffGround.Found f = CliffGround.judge(cx, cz, R, l::getBlockState, b -> true, chalk);
             must(f.good() && f.gone() > 0 && f.gone() == f.explained(), "the cliff stands as its rule says: " + f);
             BlockPos[] at = CliffGround.plants(cx, cz, R);
-            var was = new net.minecraft.world.level.block.state.BlockState[]{l.getBlockState(at[0]), l.getBlockState(at[1])};
-            l.setBlock(at[0], Blocks.AIR.defaultBlockState(), 2 | 16);
-            l.setBlock(at[1], Blocks.STONE.defaultBlockState(), 2 | 16);
-            CliffGround.Found g = CliffGround.judge(cx, cz, R, l::getBlockState, b -> true);
-            for (int k = 0; k < 2; k++) l.setBlock(at[k], was[k], 2 | 16);
-            String names = String.join("; ", g.names());
-            must(g.missing() == f.missing() + 1 && g.standing() == f.standing() + 1, "both planted faults in the cliff are told: one taken away at " + at[0].toShortString() + ", one put at " + at[1].toShortString() + ": " + g.missing() + " missing, " + g.standing() + " standing: " + names);
+            CliffGround.Found g = planted(l, cx, cz, chalk, at[0], Blocks.AIR.defaultBlockState(), at[1], Blocks.STONE.defaultBlockState());
+            must(g.missing() == f.missing() + 1 && g.standing() == f.standing() + 1, "both planted faults in the cliff are told: one taken away at " + at[0].toShortString() + ", one put at " + at[1].toShortString() + ": " + g.missing() + " missing, " + g.standing() + " standing: " + String.join("; ", g.names()));
+            // the two things the check lets pass must not hide a fault of the same kind: chalk two blocks high where the cliff took the ground away, and a hollow that goes on down into a real hole
+            g = planted(l, cx, cz, chalk, at[1], Blocks.CALCITE.defaultBlockState(), at[1].above(), Blocks.CALCITE.defaultBlockState());
+            must(g.standing() > f.standing(), "chalk two blocks high, put at " + at[1].toShortString() + ", is no loose block: " + g.standing() + " standing, " + g.loose() + " loose");
+            if (f.pool() == null) Proof.say("NOT COMPARED: no wet hollow here to dig on");
+            else {
+                g = planted(l, cx, cz, chalk, f.pool().below(), Blocks.AIR.defaultBlockState(), f.pool().below(), Blocks.AIR.defaultBlockState());
+                must(g.missing() > f.missing(), "a real hole dug under the wet hollow at " + f.pool().toShortString() + " is told: " + g.missing() + " missing");
+            }
         });
     }
 
+    /** The check once more with two blocks changed by hand, and both put back. */
+    private static CliffGround.Found planted(ServerLevel l, int cx, int cz, java.util.function.Predicate<BlockPos> chalk, BlockPos a, BlockState as, BlockPos b, BlockState bs) {
+        BlockState wasA = l.getBlockState(a), wasB = l.getBlockState(b);
+        l.setBlock(a, as, 2 | 16);
+        l.setBlock(b, bs, 2 | 16);
+        CliffGround.Found g = CliffGround.judge(cx, cz, R, l::getBlockState, x -> true, chalk);
+        l.setBlock(a, wasA, 2 | 16);
+        l.setBlock(b, wasB, 2 | 16);
+        return g;
+    }
+
     /** What the 9 x 9 columns are made of. */
-    private static Map<String, Long> count(TestSingleplayerContext sp, int x, int z, String name) {
+    static Map<String, Long> count(TestSingleplayerContext sp, int x, int z, String name) {
         Map<String, Long> sums = new TreeMap<>();
         String text = sp.getServer().computeOnServer(s -> {
             int own = 0, lo = 99_999, hi = -99_999, wrong = 0, wet = 0, all = 0, deep = 0, taken = 0;
@@ -431,7 +446,7 @@ final class Real {
     }
 
     /** The place within 160 blocks whose surroundings are most nearly half sea and half land. */
-    private static int[] shore(TestSingleplayerContext sp, int x, int z) {
+    static int[] shore(TestSingleplayerContext sp, int x, int z) {
         return sp.getServer().computeOnServer(s -> {
             int[] best = {x, z}, rows = new int[3];
             double most = -1;
@@ -453,7 +468,7 @@ final class Real {
         });
     }
 
-    private static int top(int x, int z) {
+    static int top(int x, int z) {
         int[] rows = new int[3];
         TerrainDiffusionDensityFunction.column(x, z, rows);
         return Math.max(rows[0], RiverWater.surface(x, z));
@@ -638,7 +653,7 @@ final class Real {
     }
 
     /** Where the sea is looked at from: at the water's edge along the beach, from 70 m out at sea to the land, and along the coast from 45 m above. */
-    private static double[][] sea(TestSingleplayerContext sp, int x, int z) {
+    static double[][] sea(TestSingleplayerContext sp, int x, int z) {
         return sp.getServer().computeOnServer(s -> {
             int[] rows = new int[3];
             double sx = 0, sz = 0;
@@ -706,7 +721,7 @@ final class Real {
     }
 
     /** The turn of a player who looks towards (dx, dz). */
-    private static double turn(double dx, double dz) {
+    static double turn(double dx, double dz) {
         return Math.toDegrees(Math.atan2(-dx, dz));
     }
 
@@ -718,7 +733,7 @@ final class Real {
         views(ctx, sp, spots(sp, x, z, v * 8, v), new String[]{"bank", "over", "across"}, v);
     }
 
-    private static void views(ClientGameTestContext ctx, TestSingleplayerContext sp, double[][] spots, String[] names, int v) {
+    static void views(ClientGameTestContext ctx, TestSingleplayerContext sp, double[][] spots, String[] names, int v) {
         Proof.distance(ctx, v);
         sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(v));
         await(ctx, sp, (int) (Math.PI * v * v * 0.95));
@@ -757,7 +772,7 @@ final class Real {
     }
 
     /** Waits until so many columns are in the window, but only as long as something still comes: five minutes without a new one are the end. */
-    private static int await(ClientGameTestContext ctx, TestSingleplayerContext sp, int want) {
+    static int await(ClientGameTestContext ctx, TestSingleplayerContext sp, int want) {
         long t = System.nanoTime(), last = t, said = t;
         int have = 0;
         while (true) {

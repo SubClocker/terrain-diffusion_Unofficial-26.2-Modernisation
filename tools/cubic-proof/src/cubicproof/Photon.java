@@ -1,0 +1,453 @@
+package cubicproof;
+
+import com.github.xandergos.terraindiffusionmc.client.cubic.SectionWindow;
+import com.github.xandergos.terraindiffusionmc.client.cubic.SodiumWindow;
+import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * -Dtd.run=photon -Dtd.spawn=x,z: the world of 1 block = 1 metre at a coast, drawn by Sodium, then by Iris with Photon, with the mod's own distant view. What is asked: Sodium knows
+ * the sections round the camera and no others, wherever the camera goes; nothing that a look through the picture meets is undrawn; the pack is the one that draws; and pictures.
+ */
+final class Photon {
+    private static final int VIEW = Integer.getInteger("td.view", 12);
+    private static final String CHECKS = "sodium, iris, the pack; scale; known sections at four heights; a flight along the coast and back: the sections behind are let go; planted: a section taken away; nothing met undrawn in five views; the distant land; the pack draws";
+    /** Seconds that one picture may take, and pictures of the game before it (the pack adds up the light and the clouds over many). */
+    private static final int LONGEST = Integer.getInteger("td.longest", 420), LEAST = 12, WANTED = 60;
+    private static final String SODIUM = "net.caffeinemc.mods.sodium.client.render.";
+
+    private static Object get(Object of, Class<?> c, String field) {
+        try {
+            Field f = c.getDeclaredField(field);
+            f.setAccessible(true);
+            return f.get(of);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Object call(Object of, Class<?> c, String method, Object... with) {
+        try {
+            for (Method m : c.getMethods()) if (m.getName().equals(method) && m.getParameterCount() == with.length) return m.invoke(of, with);
+            throw new IllegalStateException("no " + method + " in " + c);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Class<?> of(String name) {
+        try {
+            return Class.forName(name);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Object renderer() {
+        return call(null, of(SODIUM + "SodiumWorldRenderer"), "instance");
+    }
+
+    private static Object manager() {
+        return get(renderer(), of(SODIUM + "SodiumWorldRenderer"), "renderSectionManager");
+    }
+
+    private static Object sections() {
+        return get(manager(), of(SODIUM + "chunk.RenderSectionManager"), "renderSections");
+    }
+
+    private static boolean known(Object sections, int x, int y, int z) {
+        return (boolean) call(sections, of(SODIUM + "chunk.storage.SectionStorage"), "hasSectionConsistent", SectionPos.asLong(x, y, z));
+    }
+
+    /** What Sodium knows against what it should: the sections of its columns within the view up and down, and nothing outside the window. */
+    private record Known(int columns, int size, int low, int high, int missing, int beyond) {
+        boolean ok() {
+            return columns > 100 && missing == 0 && beyond == 0 && size == columns * (high - low + 1);
+        }
+
+        @Override
+        public String toString() {
+            return String.format("%d columns, %d sections known (%d a column, from %d to %d; all from the floor to the top would be %d); %d within the view not known, %d known outside the window",
+                    columns, size, high - low + 1, low, high, columns * Real.SECTIONS, missing, beyond);
+        }
+    }
+
+    private static Known known(ClientGameTestContext ctx) {
+        return ctx.computeOnClient(mc -> {
+            SectionWindow w = SodiumWindow.now();
+            if (w == null) return new Known(0, (int) call(sections(), of(SODIUM + "chunk.storage.SectionStorage"), "size"), 0, 0, -1, -1);
+            Object all = sections();
+            int missing = 0, beyond = 0, columns = 0, cy = SodiumWindow.camera(), v = mc.options.getEffectiveRenderDistance();
+            BlockPos eye = mc.gameRenderer.mainCamera().blockPosition();
+            int cx = eye.getX() >> 4, cz = eye.getZ() >> 4;
+            for (int i = -v - 3; i <= v + 3; i++) for (int j = -v - 3; j <= v + 3; j++) {
+                int x = cx + i, z = cz + j, any = 0;
+                for (int y = w.low(); y <= w.high(); y++) if (known(all, x, y, z)) any++;
+                if (any == 0) continue; // (a column that Sodium has not been given: the renderer waits for its neighbours)
+                columns++;
+                for (int y = Math.max(mc.level.getMinSectionY(), cy - v - 1); y <= Math.min(mc.level.getMaxSectionY(), cy + v + 1); y++) if (!known(all, x, y, z)) missing++;
+                for (int d = 1; d <= 40; d++) {
+                    if (known(all, x, w.low() - d, z)) beyond++;
+                    if (known(all, x, w.high() + d, z)) beyond++;
+                }
+            }
+            if (columns != w.columns()) Proof.say("columns found " + columns + ", columns the window has " + w.columns());
+            return new Known(columns, (int) call(all, of(SODIUM + "chunk.storage.SectionStorage"), "size"), w.low(), w.high(), missing, beyond);
+        });
+    }
+
+    /** The columns of which Sodium knows any section, however far away: from its own regions. */
+    private static Set<Long> columns(ClientGameTestContext ctx) {
+        return ctx.computeOnClient(mc -> {
+            Set<Long> c = new HashSet<>();
+            for (Object r : (java.util.Collection<?>) call(get(manager(), of(SODIUM + "chunk.RenderSectionManager"), "regions"), of(SODIUM + "chunk.region.RenderRegionManager"), "getLoadedRegions"))
+                for (Object q : (Object[]) get(r, of(SODIUM + "chunk.region.RenderRegion"), "sections")) if (q != null) c.add(net.minecraft.world.level.ChunkPos.pack((int) call(q, q.getClass(), "getChunkX"), (int) call(q, q.getClass(), "getChunkZ")));
+            return c;
+        });
+    }
+
+    /** Rays through the picture: how many met a block or water, and which sections they met that are not made. */
+    private record Met(int rays, int met, Set<Long> sections, Set<Long> undrawn) {
+    }
+
+    private static Met rays(ClientGameTestContext ctx) {
+        return ctx.computeOnClient(mc -> {
+            var cam = mc.gameRenderer.mainCamera();
+            Vec3 eye = cam.position();
+            double yaw = Math.toRadians(cam.yRot()), pitch = Math.toRadians(cam.xRot());
+            Vec3 ahead = new Vec3(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+            Vec3 side = new Vec3(-Math.cos(yaw), 0, -Math.sin(yaw)), up = side.cross(ahead);
+            double t = Math.tan(Math.toRadians(mc.options.fov().get()) / 2) * 0.95, a = t * mc.getWindow().getWidth() / mc.getWindow().getHeight();
+            int far = (mc.options.getEffectiveRenderDistance() - 2) * 16, rays = 0, met = 0;
+            Set<Long> sections = new HashSet<>(), undrawn = new HashSet<>();
+            Object r = renderer();
+            Class<?> c = of(SODIUM + "SodiumWorldRenderer");
+            for (int i = -48; i <= 48; i++) for (int j = -27; j <= 27; j++) {
+                rays++;
+                Vec3 to = eye.add(ahead.add(side.scale(a * i / 48)).add(up.scale(t * j / 27)).normalize().scale(far));
+                BlockHitResult hit = mc.level.clip(new ClipContext(eye, to, ClipContext.Block.VISUAL, ClipContext.Fluid.ANY, CollisionContext.empty()));
+                if (hit.getType() != HitResult.Type.BLOCK) continue;
+                met++;
+                BlockPos p = hit.getBlockPos();
+                long s = SectionPos.asLong(p);
+                if (sections.add(s) && !(boolean) call(r, c, "isSectionReady", p.getX() >> 4, p.getY() >> 4, p.getZ() >> 4)) undrawn.add(s);
+            }
+            return new Met(rays, met, sections, undrawn);
+        });
+    }
+
+    /** Waits until Sodium has nothing more to make for this picture, at most so many seconds; returns how long it took, or -1. */
+    private static double made(ClientGameTestContext ctx, int most) {
+        long t = System.nanoTime();
+        int still = 0;
+        while (still < 5) {
+            still = ctx.computeOnClient(mc -> (boolean) call(renderer(), of(SODIUM + "SodiumWorldRenderer"), "isTerrainRenderComplete")) ? still + 1 : 0;
+            if (System.nanoTime() - t > most * 1_000_000_000L) return -1;
+            Proof.meanwhile(ctx);
+            ctx.waitTicks(1);
+        }
+        return (System.nanoTime() - t) / 1e9;
+    }
+
+    /** Nothing that a ray through the picture meets may be undrawn, once the renderer says that it is through. */
+    private static void drawn(ClientGameTestContext ctx, String where) {
+        double took = made(ctx, 300);
+        Met m = rays(ctx);
+        long t = System.nanoTime();
+        while (!m.undrawn.isEmpty() && System.nanoTime() - t < 60_000_000_000L) { // (columns may still be on their way in)
+            ctx.waitTicks(5);
+            m = rays(ctx);
+        }
+        String no = m.undrawn.stream().limit(5).map(s -> SectionPos.of(s).toShortString()).toList().toString();
+        Real.must(took >= 0 && m.met > 200 && m.undrawn.isEmpty(), String.format("drawn, %s: %d of %d rays through the picture met ground or water in %d sections; not made: %d %s; the renderer was through after %.1f s", where, m.met, m.rays, m.sections.size(), m.undrawn.size(), m.undrawn.isEmpty() ? "" : no, took));
+    }
+
+    private static String heap() {
+        Runtime r = Runtime.getRuntime();
+        long used = (r.totalMemory() - r.freeMemory()) >> 20;
+        return used + " MB of Java's memory in use";
+    }
+
+    private static void fly(ClientGameTestContext ctx, TestSingleplayerContext sp, double[] p) {
+        sp.getServer().runCommand(String.format(Locale.ROOT, "tp @a %.1f %.1f %.1f %.0f %.0f", p[0] + 0.5, p[1], p[2] + 0.5, p[3], p[4]));
+        ctx.waitTicks(10);
+    }
+
+    static void run(ClientGameTestContext ctx) {
+        LinkCheck.keptWindows();
+        Worlds.clocks(ctx);
+        Waits.ticks(50);
+        Proof.say("checks to come: " + CHECKS);
+        for (String m : new String[]{"sodium", "iris"}) Proof.say(m + " " + FabricLoader.getInstance().getModContainer(m).map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("IS MISSING"));
+        Real.must(FabricLoader.getInstance().isModLoaded("sodium") && FabricLoader.getInstance().isModLoaded("iris") && !FabricLoader.getInstance().isModLoaded("distanthorizons"), "sodium and iris are there, distant horizons is not");
+        String[] at = System.getProperty("td.spawn").split(",");
+        int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
+        ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
+        pack(ctx, false); // (columns come much faster while the pack does not draw)
+        Real.small(ctx, true);
+        try (TestSingleplayerContext sp = Proof.create(ctx, "terrain-diffusion-mc:metre_land", System.getProperty("td.seed"), () -> ContinentSize.setPending(ContinentSize.EARTH), s -> s.setGenerateStructures(false))) {
+            Real.small(ctx, true);
+            Real.game = sp;
+            Real.must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE, "scale: the world knows that it is one of 1 block = 1 metre");
+            Worlds.quiet(sp);
+            for (String c : new String[]{"time set noon", "weather clear", "gamemode spectator @a"}) sp.getServer().runCommand(c);
+            int[] shore = Real.shore(sp, x, z);
+            Real.stand(ctx, sp, shore[0], shore[1]);
+            double[][] sea = Real.sea(sp, shore[0], shore[1]);
+            double[] beach = sea[0], along = sea[2], land = sea[1];
+            double[] up = {along[0], 200, along[2], along[3], 9}, inland = {along[0], 200, along[2], land[3], 9};
+            Proof.distance(ctx, VIEW);
+            sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(VIEW));
+            Real.await(ctx, sp, (int) (Math.PI * VIEW * VIEW * 0.95));
+
+            // Sodium alone: what it knows, at the shore, high above, deep below and back again
+            fly(ctx, sp, along);
+            made(ctx, 300);
+            Known here = known(ctx);
+            Real.must(here.ok(), "known at the shore: " + here + "; " + heap());
+            for (double y : new double[]{3_000, -1_500}) {
+                double[] there = along.clone();
+                there[1] = y;
+                fly(ctx, sp, there);
+                Known k = known(ctx);
+                Real.must(k.ok() && k.low * 16 <= y - 16 * VIEW && k.high * 16 + 15 >= y + 16 * VIEW, "known at " + (int) y + " m: " + k);
+            }
+            fly(ctx, sp, along);
+            Known back = known(ctx);
+            Real.must(back.ok(), "known, back at the shore: " + back + "; " + heap());
+            drawn(ctx, "by Sodium, back at the shore");
+            planted(ctx);
+
+            // along the coast until every column is another one: what lies behind must be let go
+            double tx = -Math.sin(Math.toRadians(along[3])), tz = Math.cos(Math.toRadians(along[3]));
+            Set<Long> before = columns(ctx);
+            double[] p = along.clone();
+            p[1] = 90;
+            int way = (2 * VIEW + 6) * 16;
+            for (int m = 0; m <= way; m += 8) {
+                p[0] = along[0] + tx * m;
+                p[2] = along[2] + tz * m;
+                sp.getServer().runCommand(String.format(Locale.ROOT, "tp @a %.1f %.1f %.1f %.0f %.0f", p[0], p[1], p[2], p[3], p[4]));
+                ctx.waitTicks(4);
+                Proof.meanwhile(ctx);
+            }
+            Real.await(ctx, sp, (int) (Math.PI * VIEW * VIEW * 0.95));
+            made(ctx, 300);
+            Known there = known(ctx);
+            Set<Long> after = columns(ctx);
+            int left = (int) after.stream().filter(before::contains).count();
+            Real.must(there.ok() && left == 0 && there.size <= back.size * 1.1, String.format("known after %d m along the coast: %s; %d of the %d columns of the start are still there; before the flight %d sections; %s", way, there, left, before.size(), back.size, heap()));
+            drawn(ctx, "by Sodium, after the flight");
+            fly(ctx, sp, along);
+            Real.await(ctx, sp, (int) (Math.PI * VIEW * VIEW * 0.95));
+            made(ctx, 300);
+            Known again = known(ctx);
+            Real.must(again.ok() && again.size <= back.size * 1.1, "known, back at the start of the flight: " + again + "; " + heap());
+
+            // the distant land is made while nobody looks
+            distant(ctx);
+
+            // the pack
+            Real.small(ctx, false);
+            fly(ctx, sp, along);
+            made(ctx, 300);
+            picture(ctx, "sodium_along_the_coast", along, 3);
+            Real.small(ctx, true);
+            long t = System.nanoTime();
+            pack(ctx, true);
+            ctx.waitTicks(3);
+            String name = ctx.computeOnClient(mc -> String.valueOf(call(null, of("net.irisshaders.iris.Iris"), "getCurrentPackName")));
+            boolean draws = ctx.computeOnClient(mc -> (boolean) call(call(null, of("net.irisshaders.iris.api.v0.IrisApi"), "getInstance"), of("net.irisshaders.iris.api.v0.IrisApi"), "isShaderPackInUse"));
+            String line = ctx.computeOnClient(mc -> String.valueOf(call(call(null, of("net.irisshaders.iris.Iris"), "getPipelineManager"), of("net.irisshaders.iris.pipeline.PipelineManager"), "getPipelineNullable")));
+            Real.must(draws && name.contains("TD Weather") && line.contains("IrisRenderingPipeline"), String.format("the pack draws: %s, %s, after %.0f s", name, line.replaceAll(".*\\.", ""), (System.nanoTime() - t) / 1e9));
+            double[] high = highest(ctx, beach);
+            String[] names = {"along_the_coast", "up_200_inland", "beach", "up_200_along", "highest_land_in_sight"};
+            double[][] spots = {along, inland, beach, up, high};
+            for (int i = 0; i < spots.length; i++) {
+                if (spots[i] == null) continue;
+                fly(ctx, sp, spots[i]);
+                drawn(ctx, "with the pack, " + names[i]);
+                Known k = known(ctx);
+                Real.must(k.ok(), "known with the pack, " + names[i] + ": " + k);
+                Real.small(ctx, false);
+                picture(ctx, "photon_" + names[i], spots[i], LEAST);
+                Real.small(ctx, true);
+            }
+            Proof.say("distant land at the end: " + land(ctx) + "; " + heap());
+            boolean broken = ctx.computeOnClient(mc -> (boolean) get(null, view(), "broken") || (boolean) get(null, view(), "failed"));
+            Real.must(!broken, "the distant view has not switched itself off");
+            draws = ctx.computeOnClient(mc -> (boolean) call(call(null, of("net.irisshaders.iris.api.v0.IrisApi"), "getInstance"), of("net.irisshaders.iris.api.v0.IrisApi"), "isShaderPackInUse"));
+            Real.must(draws, "the pack still draws at the end");
+        }
+        Real.result();
+    }
+
+    private static Class<?> view() {
+        return of("com.github.xandergos.terraindiffusionmc.client.far.FarView");
+    }
+
+    private static void pack(ClientGameTestContext ctx, boolean on) {
+        ctx.runOnClient(mc -> {
+            Object api = call(null, of("net.irisshaders.iris.api.v0.IrisApi"), "getInstance");
+            Object config = call(api, of("net.irisshaders.iris.api.v0.IrisApi"), "getConfig");
+            Class<?> c = of("net.irisshaders.iris.api.v0.IrisApiConfig");
+            if ((boolean) call(config, c, "areShadersEnabled") != on) call(config, c, "setShadersEnabledAndApply", on);
+        });
+    }
+
+    /** A section that the rays meet is taken from Sodium behind the window's back: both looks have to tell, and be content once it is given back. */
+    private static void planted(ClientGameTestContext ctx) {
+        Met m = rays(ctx);
+        long s = m.sections.stream().filter(q -> !m.undrawn.contains(q)).findFirst().orElseThrow();
+        int x = SectionPos.x(s), y = SectionPos.y(s), z = SectionPos.z(s);
+        Class<?> c = of(SODIUM + "chunk.RenderSectionManager");
+        ctx.runOnClient(mc -> call(manager(), c, "onSectionRemoved", x, y, z));
+        ctx.waitTicks(3);
+        Known k = known(ctx);
+        boolean rays = rays(ctx).undrawn.equals(Set.of(s)), told = k.missing == 1 && !k.ok();
+        ctx.runOnClient(mc -> call(manager(), c, "onSectionAdded", x, y, z));
+        ctx.waitTicks(3);
+        made(ctx, 60);
+        boolean again = known(ctx).ok() && rays(ctx).undrawn.isEmpty();
+        Real.must(rays && told && again, "planted: a section taken away " + SectionPos.of(s).toShortString() + ": the rays " + (rays ? "tell" : "DO NOT TELL") + ", the count " + (told ? "tells" : "DOES NOT TELL") + ", given back it is " + (again ? "" : "NOT ") + "drawn again");
+    }
+
+    private static String land(ClientGameTestContext ctx) {
+        return ctx.computeOnClient(mc -> {
+            Object l = get(null, view(), "land");
+            if (l == null) return "none";
+            Class<?> c = l.getClass();
+            Map<?, ?> tiles = (Map<?, ?>) get(l, c, "tiles");
+            int[] levels = new int[9];
+            for (Object id : new ArrayList<>(tiles.keySet())) levels[(int) ((Long) id >>> 56) & 15]++;
+            int lacked = ((Set<?>) get(null, of("com.github.xandergos.terraindiffusionmc.infinitetensor.MemoryTileStore"), "LACKED")).size();
+            return String.format("%s tiles made, %s to go, %d could not be made for want of %d windows of the models; by level: 30 m %d, 60 m %d, 120 m %d, 240 m %d, coarse cells %d; gave way %s times",
+                    get(l, c, "made"), get(l, c, "missing"), ((Set<?>) get(l, c, "none")).size(), lacked, levels[0], levels[1], levels[2], levels[3], levels[8], get(l, c, "gaveWay"));
+        });
+    }
+
+    /** Waits until the distant land has all the tiles it can have, as long as new ones come: at most 20 minutes, at most 5 without a new one. */
+    private static void distant(ClientGameTestContext ctx) {
+        long t = System.nanoTime(), last = t, said = t;
+        int made = -1, missing = -1;
+        while (true) {
+            int[] now = ctx.computeOnClient(mc -> {
+                Object l = get(null, view(), "land");
+                return l == null ? new int[]{-1, -1} : new int[]{(int) get(l, l.getClass(), "made") + ((Set<?>) get(l, l.getClass(), "none")).size(), (int) get(l, l.getClass(), "missing")};
+            });
+            long n = System.nanoTime();
+            if (now[0] > made) last = n;
+            made = now[0];
+            missing = now[1];
+            boolean end = made > 0 && missing == 0 || n - last > 300_000_000_000L || n - t > 1_200_000_000_000L;
+            if (end || n - said > 60_000_000_000L) {
+                Proof.say(String.format("distant land after %.0f s: %s", (n - t) / 1e9, made < 0 ? "none" : land(ctx)));
+                said = n;
+            }
+            if (end) break;
+            ctx.waitTicks(5);
+        }
+        int real = made < 0 ? 0 : ctx.computeOnClient(mc -> {
+            Object l = get(null, view(), "land");
+            int k = 0;
+            for (Object id : new ArrayList<>(((Map<?, ?>) get(l, l.getClass(), "tiles")).keySet())) if (((Long) id >>> 56 & 15) == 0) k++;
+            return k;
+        });
+        Real.must(missing == 0 && real >= 9, "the distant land is there: " + real + " tiles of real ground at 30 m, " + missing + " still to go");
+    }
+
+    /** The height of the distant land at a block (m), from the finest tile there is; NaN where there is none. */
+    private static double height(Map<?, ?> tiles, double pixel, double x, double z) {
+        for (int level : new int[]{0, 1, 2, 3, 8}) {
+            var any = tiles.isEmpty() ? null : (com.github.xandergos.terraindiffusionmc.far.FarTile) tiles.get(id(level, x, z, pixel));
+            if (any == null) continue;
+            double c = pixel * (1 << level), w = c * any.side();
+            int i = (int) Math.floorMod((long) Math.floor(z / c), (long) any.side()), j = (int) Math.floorMod((long) Math.floor(x / c), (long) any.side());
+            return any.metres()[i * any.side() + j];
+        }
+        return Double.NaN;
+    }
+
+    private static long id(int level, double x, double z, double pixel) {
+        double w = pixel * (1 << level) * com.github.xandergos.terraindiffusionmc.explorer.FarGround.side(level);
+        return (long) level << 56 ^ ((int) Math.floor(z / w) & 0xfffffffL) << 28 ^ (int) Math.floor(x / w) & 0xfffffffL;
+    }
+
+    /**
+     * On dry ground near the water, the eye at a man's height, towards the highest land that can be seen from there: of the points that no nearer land hides (the Earth's roundness taken off), the highest over
+     * the sea. Of the places within 240 m the one that sees the highest; blocks and trees in the way are looked for with a ray.
+     */
+    private static double[] highest(ClientGameTestContext ctx, double[] beach) {
+        double[] best = ctx.computeOnClient(mc -> {
+            Object l = get(null, view(), "land");
+            if (l == null) return null;
+            Map<?, ?> tiles = (Map<?, ?>) get(l, l.getClass(), "tiles");
+            double pixel = (double) get(l, l.getClass(), "pixel");
+            double[] b = null;
+            int[] rows = new int[3];
+            for (int i = -240; i <= 240; i += 40) for (int j = -240; j <= 240; j += 40) {
+                double ex = beach[0] + i, ez = beach[2] + j;
+                com.github.xandergos.terraindiffusionmc.world.TerrainDiffusionDensityFunction.column((int) ex, (int) ez, rows);
+                if (rows[0] < 0 || !mc.level.getChunkSource().hasChunk((int) ex >> 4, (int) ez >> 4)) continue;
+                double ground = mc.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, (int) ex, (int) ez), eye = ground + 1.62;
+                for (int d = 0; d < 720; d++) {
+                    double a = Math.toRadians(d / 2.0), dx = -Math.sin(a), dz = Math.cos(a), top = Math.tan(Math.toRadians(-1));
+                    for (double r = 400; r < 60_000; r += Math.max(30, r / 200)) {
+                        double h = height(tiles, pixel, ex + dx * r, ez + dz * r);
+                        if (Double.isNaN(h)) continue;
+                        double slope = (h - r * r / 2 / 6_371_000 - eye) / r;
+                        if (slope <= top) continue;
+                        top = slope;
+                        if (b != null && h <= b[5]) continue;
+                        Vec3 from = new Vec3(ex + 0.5, eye, ez + 0.5), to = from.add(dx * 160, slope * 160 + 2, dz * 160);
+                        if (mc.level.clip(new ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, CollisionContext.empty())).getType() == HitResult.Type.BLOCK) continue;
+                        b = new double[]{ex, ground, ez, d / 2.0, -Math.toDegrees(Math.atan(slope)), h, r, Math.toDegrees(Math.atan(slope))};
+                    }
+                }
+            }
+            return b;
+        });
+        if (best == null) {
+            Real.must(false, "highest land in sight: none found");
+            return null;
+        }
+        Proof.say(String.format(Locale.ROOT, "highest land in sight from the ground within 240 m of the beach: %.0f m high, %.1f km away, %.2f degrees over the horizon's plane, seen from %.0f %.0f %.0f, turn %.1f", best[5], best[6] / 1000, best[7], best[0], best[1], best[2], best[3]));
+        return best;
+    }
+
+    private static void picture(ClientGameTestContext ctx, String name, double[] p, int least) {
+        long t = System.nanoTime();
+        int n = 0;
+        ctx.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+        while (n < least || n < WANTED && System.nanoTime() - t < LONGEST * 1_000_000_000L) {
+            ctx.waitTicks(1);
+            n++;
+        }
+        double s = (System.nanoTime() - t) / 1e9;
+        Proof.say("picture " + ctx.takeScreenshot("photon_" + Real.clock() + "_view" + VIEW + "_" + name) + String.format(Locale.ROOT, " from %.0f %.0f %.0f, turn %.0f, tilt %.0f, after %d pictures of %.1f s; %s", p[0], p[1], p[2], p[3], p[4], n, s / n, land(ctx)));
+    }
+
+    private Photon() {
+    }
+}

@@ -37,6 +37,7 @@ final class GroundCheck {
         WorldFalls.set(WorldFalls.CURRENT);
         WorldSoils.set(WorldSoils.CURRENT);
         WorldPlanet.set(WorldPlanet.CURRENT, ContinentSize.EARTH, WorldScaleManager.METRE);
+        BedCheck.planet(seed);
         LocalTerrainProvider.init(seed);
         System.out.printf("[ground] scale %d, planet %s, sea level %d, %d m are block %d, -4,000 m are block %d%n", WorldScaleManager.getCurrentScale(), WorldPlanet.active(), HeightConverter.seaLevel(), 1234, HeightConverter.convertToMinecraftHeight((short) 1234), HeightConverter.convertToMinecraftHeight((short) -4000));
 

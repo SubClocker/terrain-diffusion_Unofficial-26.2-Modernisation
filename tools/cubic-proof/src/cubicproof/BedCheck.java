@@ -42,8 +42,15 @@ final class BedCheck {
         WorldFalls.set(WorldFalls.CURRENT);
         WorldSoils.set(WorldSoils.CURRENT);
         WorldPlanet.set(endless ? WorldPlanet.ENDLESS : WorldPlanet.CURRENT, size, blocks);
+        planet(seed);
         LocalTerrainProvider.init(seed);
         if (System.getProperty("td.dem") != null) recorded(seed, size, blocks);
+    }
+
+    /** -Dtd.planets=folder: the finished map of the planet is read from there ({@code <seed>/planet/map.bin}, as a world keeps it), if it was made by the same code; to make it takes 1 GB. */
+    static void planet(long seed) {
+        String kept = System.getProperty("td.planets");
+        if (kept != null) com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanet.open(Path.of(kept, Long.toString(seed)), seed);
     }
 
     /**

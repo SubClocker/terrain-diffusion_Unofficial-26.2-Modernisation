@@ -28,23 +28,32 @@ import java.util.function.Function;
  */
 final class CliffGround {
     /** What was found; {@code missing} and {@code standing} name the first places. */
-    record Found(int places, int gone, int explained, int rows, int missing, int standing, int pools, int boulders, Map<String, Integer> decorations, List<String> names) {
+    record Found(int places, int gone, int explained, int rows, int missing, int standing, int pools, int boulders, int loose, BlockPos pool, Map<String, Integer> decorations, List<String> names) {
         boolean good() {
             return missing == 0 && standing == 0;
         }
 
         @Override
         public String toString() {
-            return String.format("%d places: %d without the top ground block of the tile, %d of them taken away by a cliff or a landform, %d left over; of %d blocks that cliffs and landforms may move %d are missing that belong there and %d stand that were taken away; %d wet hollows of a mire (one block of water on mud, dug by the plants' own step) and %d boulders lying on a runout fan or a slide's deposit; decorations in such gaps %s%s",
-                    places, gone, explained, gone - explained, rows, missing, standing, pools, boulders, decorations, names.isEmpty() ? "" : "; " + String.join("; ", names));
+            return String.format("%d places: %d without the top ground block of the tile, %d of them taken away by a cliff or a landform, %d left over; of %d blocks that cliffs and landforms may move %d are missing that belong there and %d stand that were taken away; %d wet hollows of a mire (one block of water on mud, dug by the plants' own step, also with a pebble or a branch in it) and %d boulders lying on a runout fan or a slide's deposit, %d loose blocks of chalk on the ground of chalk cliffs; decorations in such gaps %s%s",
+                    places, gone, explained, gone - explained, rows, missing, standing, pools, boulders, loose, decorations, names.isEmpty() ? "" : "; " + String.join("; ", names));
         }
     }
 
-    /** @param rock whether a block that stands in a gap is of the ground itself, not something put there afterwards */
     static Found judge(int cx, int cz, int r, Function<BlockPos, BlockState> world, java.util.function.Predicate<BlockState> rock) {
+        return judge(cx, cz, r, world, rock, p -> false);
+    }
+
+    /**
+     * @param rock  whether a block that stands in a gap is of the ground itself, not something put there afterwards
+     * @param chalk whether a place is on chalk cliffs: their plants' step lays up to six single blocks of calcite a chunk on the ground
+     */
+    static Found judge(int cx, int cz, int r, Function<BlockPos, BlockState> world, java.util.function.Predicate<BlockState> rock, java.util.function.Predicate<BlockPos> chalk) {
         var land = new TerrainDiffusionDensityFunction();
         int[] rows = new int[3];
-        int places = 0, gone = 0, explained = 0, asked = 0, missing = 0, standing = 0, pools = 0, boulders = 0;
+        int places = 0, gone = 0, explained = 0, asked = 0, missing = 0, standing = 0, pools = 0, boulders = 0, loose = 0;
+        BlockPos pool = null;
+        Map<Long, Integer> laid = new HashMap<>();
         Map<String, Integer> put = new TreeMap<>();
         List<String> names = new ArrayList<>();
         for (int x = (cx - r) * 16; x < (cx + r + 1) * 16; x++) for (int z = (cz - r) * 16; z < (cz + r + 1) * 16; z++) {
@@ -61,15 +70,19 @@ final class CliffGround {
                     if (!solid) explained++;
                 }
                 if (rows[1] <= rows[2]) asked++;
-                if (solid && b.is(Blocks.WATER) && world.apply(new BlockPos(x, y + 1, z)).isAir() && world.apply(new BlockPos(x, y - 1, z)).is(Blocks.MUD)
+                if (solid && b.getFluidState().isSourceOfType(net.minecraft.world.level.material.Fluids.WATER) && world.apply(new BlockPos(x, y + 1, z)).isAir() && world.apply(new BlockPos(x, y - 1, z)).is(Blocks.MUD)
                         && land.compute(new DensityFunction.SinglePointContext(x, y + 1, z)) <= 0) {
                     pools++;
+                    if (pool == null) pool = new BlockPos(x, y, z);
                 } else if (solid && empty) {
                     missing++;
                     if (names.size() < NAMES) names.add("missing at " + x + " " + y + " " + z + ": " + b + ", over it " + world.apply(new BlockPos(x, y + 1, z)) + ", under it " + world.apply(new BlockPos(x, y - 1, z)) + ", ground of the tile up to " + top + (rows[1] <= rows[2] ? ", rows " + rows[1] + " to " + rows[2] : ""));
                 } else if (!solid && !empty) {
                     if (b.isSolidRender() && land.compute(new DensityFunction.SinglePointContext(x, y - 1, z)) > 0 && !world.apply(new BlockPos(x, y + 1, z)).isSolidRender() && runout(x, z)) {
                         boulders++;
+                    } else if (b.is(Blocks.CALCITE) && land.compute(new DensityFunction.SinglePointContext(x, y - 1, z)) > 0 && !world.apply(new BlockPos(x, y + 1, z)).isSolidRender()
+                            && chalk.test(new BlockPos(x, y, z)) && laid.merge(ChunkPos.pack(x >> 4, z >> 4), 1, Integer::sum) <= 6) {
+                        loose++;
                     } else if (b.isSolidRender() && rock.test(b)) {
                         standing++;
                         if (names.size() < NAMES) names.add("standing at " + x + " " + y + " " + z + ": " + b + String.format(" (the rule says %.4f)", land.compute(new DensityFunction.SinglePointContext(x, y, z))) + ", over it " + world.apply(new BlockPos(x, y + 1, z)) + ", under it " + world.apply(new BlockPos(x, y - 1, z)));
@@ -77,7 +90,7 @@ final class CliffGround {
                 }
             }
         }
-        return new Found(places, gone, explained, asked, missing, standing, pools, boulders, put, names);
+        return new Found(places, gone, explained, asked, missing, standing, pools, boulders, loose, pool, put, names);
     }
 
     /** Whether the disturbance step puts single boulders of the local rock here: runout fans and the deposits of slides. */

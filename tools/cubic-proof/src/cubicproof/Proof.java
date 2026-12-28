@@ -72,6 +72,14 @@ public class Proof implements FabricClientGameTest {
             Real.run(ctx);
             return;
         }
+        if (System.getProperty("td.run", "").equals("photon")) {
+            Photon.run(ctx);
+            return;
+        }
+        if (System.getProperty("td.run", "").equals("peak")) {
+            Peak.run(ctx);
+            return;
+        }
         if (System.getProperty("td.run", "").equals("fixed")) { // also with a jar that knows no tall worlds
             FixedOrder.run(ctx, System.getProperty("name", "fixed"));
             say("RESULT fixed: done");
