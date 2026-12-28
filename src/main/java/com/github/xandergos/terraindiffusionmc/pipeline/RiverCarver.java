@@ -301,6 +301,24 @@ final class RiverCarver {
         return rim - Math.max(0f, out - flat) * sl;
     }
 
+    /**
+     * The ground (m) under a lake, with the bed of a channel through it. Where channels lead through ponds
+     * ({@link com.github.xandergos.terraindiffusionmc.world.WorldBrooks#throughPonds}) a line along the edge between two blocks takes one
+     * of them, as on dry land ({@link #carve}), and so does another channel there that is not the nearest. Far from the world's
+     * middle a place is only known to half a block, and many lines lay just so: one block in a few hundred was left out, and kept
+     * the brook from running on.
+     */
+    private static float lakeBed(Near near, int p, float ground, float level, float bm) {
+        float d = near.d[p], hw = near.hw[p];
+        boolean through = com.github.xandergos.terraindiffusionmc.world.WorldBrooks.throughPonds();
+        if (through ? Math.abs(near.n[p] - 0.01f * bm) < hw : d < hw) {
+            float u = d / hw;
+            return Math.min(ground, Math.min(level, near.level[p]) - Math.max(1.05f * bm, near.depth[p] * (1f - u * u)));
+        }
+        if (through && near.best2[p] != Float.MAX_VALUE && near.d2[p] <= near.hw2[p]) return Math.min(ground, Math.min(level, near.level2[p]) - 1.05f * bm);
+        return ground;
+    }
+
     /** Relief version 7: height (m) of a bank's rim over its water: a half to a whole block, all but none by a trickle. */
     private static float rimM(float hw, float k, float bm) {
         float flush = 1f - RiverRouter.smoothstepPublic(clamp01((hw - 0.5f * bm) / (2.5f * bm)));
@@ -597,11 +615,7 @@ final class RiverCarver {
             boolean river = near != null && near.has(p);
             if (lake != null && !Float.isNaN(lake[p])) {
                 // in a lake: its water over the ground (and the bed of a channel through it), no banks
-                float h = elev[p];
-                if (river && near.d[p] < near.hw[p]) {
-                    float u = near.d[p] / near.hw[p];
-                    h = Math.min(h, Math.min(lake[p], near.level[p]) - Math.max(1.05f * bm, near.depth[p] * (1f - u * u)));
-                }
+                float h = river ? lakeBed(near, p, elev[p], lake[p], bm) : elev[p];
                 short ws = toShort(lake[p]);
                 if (exact != null) exact.lake(p, ws, toShort(h));
                 int yw = yOf(ws, scale);

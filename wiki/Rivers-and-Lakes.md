@@ -316,6 +316,13 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
   ground stays as high as under its guide (1.5 m either way at scale 8), and at most half the way to its neighbour or
   to another stretch of itself. Where two still come too near, both swing less until they do not. Older worlds keep the
   courses they have (`feature_versions` key `brooks`).
+- **Through shallow ponds, in worlds made after preview 39.** A brook that comes to a small pond ends at its shore, and the
+  one that flows out begins on the other side. The pond between them stands in blocks only where it is about a block deep;
+  many are shallower, and there the brook used to end at dry ground and begin again some hundred blocks further on. Now a channel
+  leads through: from where the water comes in to where it goes out, over the deepest ground, in the bends of a stream on
+  level land. Where several brooks come in, the smaller ones join the largest. Where the pond is deep enough to stand by
+  itself there is no channel. Older worlds keep their dry stretches, so that no edge runs through a pond half explored
+  (`feature_versions` key `brooks`, 2 in new worlds).
 - **How the bends were checked** (scale 8, 3.75 m a block). *Real ground* here is 30 m ground from the terrain model,
   recorded in three test worlds, in cells of 7.7 km. *Made-up ground* is plain noise, without the model; it was used
   where more places were wanted than are recorded.
