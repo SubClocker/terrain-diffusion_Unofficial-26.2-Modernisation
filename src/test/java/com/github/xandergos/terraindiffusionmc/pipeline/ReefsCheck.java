@@ -295,7 +295,7 @@ public final class ReefsCheck {
         Atoll a = Reefs.atoll(here);
         int T = 96, many = 1 + Math.max(Math.abs(land[0] - sea[0]), Math.abs(land[1] - sea[1])) / T;
         float[][][] g = new float[2][many][];
-        LocalTerrainProvider.HeightmapData[] shore = new LocalTerrainProvider.HeightmapData[2];
+        LocalTerrainProvider.HeightmapData[][] shore = new LocalTerrainProvider.HeightmapData[2][5];
         int at = -1;
         for (int with = 0; with < 2; with++) {
             p = open(true, 8);
@@ -308,8 +308,12 @@ public final class ReefsCheck {
                 if (with == 0 && at < 0 && dry > 0) at = k;
             }
             if (at < 0) continue;
+            // five tiles side by side along that shore, 1 km each
             int i = 8 * (sea[0] + (land[0] - sea[0]) * at / (many - 1)) - 128, j = 8 * (sea[1] + (land[1] - sea[1]) * at / (many - 1)) - 128;
-            shore[with] = LocalTerrainProvider.getInstance().fetchHeightmap(i, j, i + 256, j + 256);
+            for (int k = 0; k < 5; k++) {
+                int down = land[0] == sea[0] ? 256 * (k - 2) : 0, right = land[0] == sea[0] ? 0 : 256 * (k - 2);
+                shore[with][k] = LocalTerrainProvider.getInstance().fetchHeightmap(i + down, j + right, i + down + 256, j + right + 256);
+            }
         }
         int dry = 0, shallow = 0, deep = 0, wrong = 0;
         double near = 1e9, off = 1e9;
@@ -331,7 +335,13 @@ public final class ReefsCheck {
             }
         System.out.printf(Locale.ROOT, "     %d m of water where the atoll stands, the first land %.1f km from its ring%n", Math.round(-map.elevation(map.field((sea[1] - 128) / CELL, (sea[0] - 128) / CELL))), near / 1000);
         is(dry > 1000 && shallow > 1000 && deep > 1000 && wrong == 0, "a coast beside an atoll: %d pixels of land and %d of sea down to 366 m, %d of them changed; %d raised from deeper down", dry, shallow, wrong, deep);
-        is(at >= 0 && java.util.Arrays.deepEquals(rows(shore[0]), rows(shore[1])), "the tile of its shore is the same block by block: heights, biomes, water and beaches");
+        int same = 0, rivers = 0, wet = 0;
+        for (int k = 0; k < 5 && at >= 0; k++) {
+            if (java.util.Arrays.deepEquals(rows(shore[0][k]), rows(shore[1][k]))) same++;
+            if (shore[0][k].water != null) for (short[] row : shore[0][k].water) for (short w : row) if (w != LocalTerrainProvider.HeightmapData.NO_WATER) rivers++;
+            for (short[] row : shore[0][k].heightmap) for (short h : row) if (h < 0) wet++;
+        }
+        is(same == 5, "%d of 5 tiles along its shore are the same block by block, heights, beds, biomes, water and beaches: %d blocks of sea, %d of rivers in them", same, wet, rivers);
     }
 
     private static Object[] rows(LocalTerrainProvider.HeightmapData d) throws Exception {

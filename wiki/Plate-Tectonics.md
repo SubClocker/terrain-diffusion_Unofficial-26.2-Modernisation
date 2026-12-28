@@ -244,6 +244,8 @@ Deeper than 366 m the slope is the drowned volcano itself. The terrain model is 
 5,400 m deep. So the reef's rule builds the volcano as well. Its side gets flatter with depth, by 25, 20, 15 and 14 degrees, the averages of six atolls in the same paper. It stays at 14 degrees down to the sea floor,
 which it reaches 12 to 29 km from the reef, and bends into it without an edge. The real slopes flatten further, to 10 and 5 degrees. In some directions the side is steeper and in others flatter, by a fifth, as on the redrawn profiles of Bikini.
 Land, coasts and sea bed less than 366 m deep round an atoll keep their height.
+In a world the volcano looks far lower than it is, since the deep sea is squeezed at scales 1 to 8 ([Terrain and Scales](Terrain-and-Scales.md)): sea floor 5,420 m down lies about 70 blocks under the surface.
+Under most atolls you will find a gentle rise. Only a world of 1 block to the metre shows its full height.
 The numbers are from Bikini, one atoll, and were tried on Rongelap (table below): on average ours are too steep for Rongelap, by a little more than they differ among themselves.
 
 **Coral on the flat** lies in zones, as on the traverses walked over the reefs of Bikini. Behind the strip where the waves break comes a dense belt, 6 to 64 m wide and 40 to 75 % coral.
@@ -285,7 +287,7 @@ than 1 m to the surface.
 | Steepest 91 m of each profile, on average | 45.4-47.3 degrees | Bikini 49.2; Rongelap 46.3 | too even for Bikini; fits Rongelap |
 | Slope at 0-457, 457-914, 914-1,372, 1,372-1,829 and 1,829-2,286 m | 31, 24, 19, 14 and 14 degrees | 32, 25, 20, 15 and 14 on six atolls | set by them |
 | The same, 2,286-2,743 and 2,743-3,200 m | 14 and 14 degrees | 10 and 5 | **misses**: ours has no wide foot |
-| Depth 500, 1,000 and 2,000 m out from where the steep slope begins, half of the cuts deeper | 394, 616 and 1,033 m | 414, 677 and 1,183 m on 23 profiles of Bikini | 5, 9 and 13 % too shallow |
+| Depth 500, 1,000 and 2,000 m out from where the steep slope begins, half of the cuts deeper | 394, 616 and 1,033 m | 414, 677 and 1,183 m on 23 profiles of Bikini | 5, 9 and 13 % too shallow; not an independent test, how much the side differs by direction was taken from these profiles |
 | Deep passes of Tetiaroa, Puka Puka, Tikehau and Hao | 0, 0, 1, 2 | 0, 0, 1, 1 | fits |
 | Ten measures of the outline and the islets, against 8 atolls that were not used for drawing | 9 of 10 inside their range | | |
 
