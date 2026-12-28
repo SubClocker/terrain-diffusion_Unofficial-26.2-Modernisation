@@ -46,6 +46,7 @@ public final class RockHistoryCheck {
         say("at young volcanoes nine parts in ten of the ground are lava or ash", () -> lava(h));
         say("their rock gets less with the distance, ring by ring", () -> rings(h));
         say("it thins out gently, its base rises by 8 degrees at most in the middle of all places and by 12 in 95 of 100", () -> rim(h, h));
+        say("in high mountains a kilometre of lava takes 6 km and more to run out, in the steepest tenth 3 (a guard, not a proof)", () -> runsOut(false));
         say("under it, and beside it, the old rock lies as if there were no volcano", () -> beneath(h, bare));
         say("a section at a volcano is its points, and one said to be one rock is one", () -> volcanoSections(h, 0));
 
@@ -72,6 +73,7 @@ public final class RockHistoryCheck {
         say("volcanoes of sandstone are found", () -> !lava(bare));
         say("a volcano's rock that is the same at all distances is found", () -> !rings(bare));
         say("lava that ends with a wall is found", () -> !rim(h, new Walled(h, bare)));
+        say("in high mountains too", () -> !runsOut(true));
         say("an old rock a centimetre off is found under them", () -> !beneath(h, new Sunk(bare, 0.01)));
         say("a section at a volcano a centimetre off is found", () -> !volcanoSections(h, 0.01));
         if (only.isEmpty()) cost(h);
@@ -199,6 +201,41 @@ public final class RockHistoryCheck {
         Arrays.sort(d, 0, n);
         System.out.printf(Locale.ROOT, "      %d steps of 2 km in the rims of 60 volcanoes: the base rises by %.1f degrees in the middle (limit 8), 95 of 100 by less than %.1f (limit 12), most %.1f%n", n, d[n / 2], d[(int) (n * 0.95)], d[n - 1]);
         return n > 300 && d[n / 2] <= 8 && d[(int) (n * 0.95)] <= 12;
+    }
+
+    /** Way (km) from where the volcanoes' rock is last 1,000 m thick to where it is nothing, on lines out from volcanoes, land over 1,500 m, three worlds. */
+    private static boolean runsOut(boolean walled) {
+        double[] d = new double[2000];
+        int n = 0;
+        Rock k = new Rock();
+        for (int w = 302; w < 305; w++) {
+            RockHistory h = world(w);
+            RockField f = walled ? new Walled(h, new RockHistory(new Without(h.source))) : h;
+            Random r = new Random(3);
+            for (int i = 0; i < 90; i++) {
+                double[] p = volcano(h, r, 0.9, 2);
+                for (int j = 0; j < 8; j++) {
+                    double cx = Math.cos(j * Math.PI / 4), cz = Math.sin(j * Math.PI / 4), deep = -1, land = 0;
+                    for (int s = 0; s < 60_000; s += 250) {
+                        double x = p[0] + s * cx, z = p[2] + s * cz, top = h.source.height(x, z);
+                        if (top < 20) break;
+                        f.at(x, top - 1, z, RockField.KIND, k);
+                        if (!young(k)) {
+                            if (deep >= 0 && land > 1500 && n < d.length) d[n++] = (s - deep) / 1000;
+                            break;
+                        }
+                        f.at(x, top - (walled ? 890 : 1000), z, RockField.KIND, k);   // (the planted lava is 900 m thick)
+                        if (young(k)) {
+                            deep = s;
+                            land = top;
+                        }
+                    }
+                }
+            }
+        }
+        Arrays.sort(d, 0, n);
+        System.out.printf(Locale.ROOT, "      %d lines over 1,500 m: from 1,000 m thick to nothing in %.1f km in the middle (limit 6), one in ten in under %.1f (limit 3), shortest %.1f%n", n, d[n / 2], d[n / 10], d[0]);
+        return n >= 80 && d[n / 2] >= 6 && d[n / 10] >= 3;
     }
 
     private static boolean beneath(RockHistory h, RockField without) {
