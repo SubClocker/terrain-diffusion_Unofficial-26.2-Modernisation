@@ -7,7 +7,9 @@ import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
@@ -673,61 +675,162 @@ final class StreetLife {
         return l.at(x, z) == Layout.STREET && f.room(x, z, clear);
     }
 
+    /** How a street has its trees: none in the paving, one here and there, a row on one side, a row on both. */
+    private enum Rows { NONE, FEW, ONE, BOTH }
+
+    /** The streets that have trees in their paving, for {@link #roadside}. */
+    private final Map<Way, Rows> rows = new HashMap<>();
+    /** Up to this share of the built-up radius a street belongs to the middle of the place: there it may have trees on both sides. */
+    private static final double MIDDLE = 0.62;
+
+    /** Which streets get trees, and how many: by the wealth of the place, by what its people care for, and by the street. */
+    private Rows rowsOf(Way w, double u) {
+        if (w.stage < 2 || w.r.p.half < 2.9) return Rows.NONE;
+        double v = 0.55 * f.wealth + 0.3 * SettlementIndex.unit(SettlementIndex.mix(f.s.seed(), 0x63, 1)) + 0.3 * (w.upkeep - 0.5) + 0.05 * (w.stage - 3) + 0.3 * (u - 0.5);
+        return v < 0.3 ? Rows.NONE : v < 0.5 ? Rows.FEW : v < 0.68 || w.stage < 4 ? Rows.ONE : Rows.BOTH;
+    }
+
     /**
-     * Trees in pits along wide streets, all of one kind and on one side, a bench between two of them now and then. They stand
-     * in the outer third, where the way for feet and the way for carts part: two blocks stay free between a trunk and the houses,
-     * or it stands at the very edge where no house is; beside its bed three stay free for a cart. A street too narrow for that
-     * has none, and there is none before a door or the middle of a shop.
+     * Trees in pits along wide streets, all of one kind, a bench between two of them now and then: an avenue in the middle of
+     * a place that is well off, a row on one side, or a single tree here and there; a poor place has its trees in the yards
+     * ({@link #roadside}). They stand 7 to 12 blocks apart, further where a door, a lamp or a crossing is.
      */
     private void trees() {
         List<double[]> kept = null;
         for (Way w : f.ways) {
-            if (w.stage < 2 || w.r.p.half < 2.9) continue;
             Plaza.Row r = new Plaza.Row(SettlementIndex.mix(f.s.seed(), 0x5D, w.owner));
-            if (r.next() > 0.2 + 0.15 * w.stage) continue;
+            Rows how = rowsOf(w, r.next());
+            if (how == Rows.NONE) continue;
             Things.Tree k = Things.treeOf(pal, false, r.next());
             if (k == Things.Tree.FRUIT) k = Things.treeOf(pal, true, r.next());
             if (!KeptTree.stands(k, l)) continue;
             if (kept == null) kept = fronts();
             Greens.Pit pit = Greens.pit(w.stage, SettlementIndex.mix(f.s.seed(), w.owner, 7));
             double side = r.next() < 0.5 ? -1 : 1;
-            int gap = 8 + (int) (r.next() * 5);
+            rows.put(w, how);
             // along one side; along the other where that has no room for a single tree
-            if (!row(w, r, k, pit, side, gap, kept)) row(w, r, k, pit, -side, gap, kept);
+            boolean any = row(w, r, k, pit, side, how, 5, kept);
+            if (how == Rows.BOTH || !any) row(w, r, k, pit, -side, how, any ? 9 : 5, kept);
         }
     }
 
-    /** The trees along one side of a street; false if there was no room for one. */
-    private boolean row(Way w, Plaza.Row r, Things.Tree k, Greens.Pit pit, double side, int gap, List<double[]> kept) {
+    /**
+     * The trees along one side of a street; false if there was no room for one. They stand in the outer third, where the way
+     * for feet and the way for carts part: two blocks stay free between a trunk and the houses, or it stands at the very edge
+     * where no house is; beside its bed three stay free for a cart. A street too narrow for that has none, and there is none
+     * before a door or the middle of a shop. Every place of it is looked at, so that a row only ends where there is none.
+     */
+    private boolean row(Way w, Plaza.Row r, Things.Tree k, Greens.Pit pit, double side, Rows how, double first, List<double[]> kept) {
         boolean any = false;
-        double next = Math.max(5, w.begins + 4);
+        double next = Math.max(first, w.begins + first - 1);
         for (int i = 3; i < w.r.n - 3; i++) {
             if (w.r.s[i] < next || w.r.spanAt(i) != null) continue;
-            double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
-            Direction out = Things.dir(Math.atan2(nz, nx));
-            boolean put = false;
-            // (where wagons pass no trunk stands nearer to the middle than 2.4: three blocks stay free for the one that drives there; two meet between the trees)
-            for (double off = w.r.halfAt(i) - 0.6; off > (w.carts() ? 2.4 : 1.5) && !put; off -= 0.5) {
-                int x = (int) Math.floor(w.r.x[i] + nx * off), z = (int) Math.floor(w.r.z[i] + nz * off);
-                if (!spare(x, z, 4) || !l.alone(x, z) || f.stall(x, z) || amid(w, x, z) || k == Things.Tree.PLANE && broad(w, x, z) || !aside(x, z, out) || !passes(x, z, nx, nz)
-                        || kept(kept, x, z) || !Greens.sits(l, x, z, l.y(x, z)) || !roomy(x, l.y(x, z), z, k) || !KeptTree.grows(l, x, z, k)) continue;
-                long v = r.own();
-                Things.Age age = Things.ageOf(0.1 * w.upkeep, v);
-                Greens.pit(l, x, z, l.y(x, z), pit, k == Things.Tree.PLANE && age == Things.Age.OLD, pal, f.stones, f.p.tAnn);
-                Things.tree(l, x, z, l.y(x, z), k, age, Things.Use.STREET, v);
-                Direction al = SettlementPlanner.positive(Things.dir(Math.atan2(Math.sin(h), Math.cos(h)))), look = Things.dir(Math.atan2(-nz, -nx));
-                int bx = x + al.getStepX() * 3, bz = z + al.getStepZ() * 3;
-                if (w.stage >= 3 && r.next() < 0.4 && look.getAxis() != al.getAxis() && bench(w, bx, bz) && bench(w, bx + al.getStepX(), bz + al.getStepZ()) && l.lv[l.t.i(bx, bz)] == l.lv[l.t.i(x, z)] && l.lv[l.t.i(bx + al.getStepX(), bz + al.getStepZ())] == l.lv[l.t.i(x, z)])
-                    Things.bench(l, bx, bz, l.y(x, z), al, look, 2, pal, w.stage >= 5);
-                put = any = true;
+            next = w.r.s[i] + 1;
+            if (how == Rows.BOTH && Math.hypot(w.r.x[i] - f.p.centreX, w.r.z[i] - f.p.centreZ) > MIDDLE * f.p.coreRadius && any && r.next() < 0.35) {   // the avenue thins out towards the edge of the place
+                next = w.r.s[i] + 8;
+                continue;
             }
-            next = w.r.s[i] + (put ? gap : 1.5);
+            if (!tree(w, r, k, pit, side, i, kept)) continue;
+            any = true;
+            next = w.r.s[i] + (how == Rows.FEW ? r.in(16, 30) : r.in(7, 12));
+            if (how == Rows.FEW && r.next() < 0.5) side = -side;
         }
         return any;
     }
 
+    private boolean tree(Way w, Plaza.Row r, Things.Tree k, Greens.Pit pit, double side, int i, List<double[]> kept) {
+        double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
+        Direction out = Things.dir(Math.atan2(nz, nx));
+        // (where wagons pass {@link #narrow} asks for more: three blocks stay free for the one that drives there; two meet between the trees)
+        for (double off = w.r.halfAt(i) + 0.1; off > 2; off -= 0.15) {
+            int x = (int) Math.floor(w.r.x[i] + nx * off), z = (int) Math.floor(w.r.z[i] + nz * off);
+            if (!spare(x, z, 4) || !l.alone(x, z) || f.stall(x, z) || amid(w, x, z) || k == Things.Tree.PLANE && broad(w, x, z) || !aside(x, z, out) || !passes(x, z, nx, nz)
+                    || kept(kept, x, z) || narrow(x + 0.5, z + 0.5, 1, null) || !Greens.sits(l, x, z, l.y(x, z)) || !roomy(x, l.y(x, z), z, k) || !KeptTree.grows(l, x, z, k)) continue;
+            long v = r.own();
+            Things.Age age = Things.ageOf(0.1 * w.upkeep, v);
+            Greens.pit(l, x, z, l.y(x, z), pit, k == Things.Tree.PLANE && age == Things.Age.OLD, pal, f.stones, f.p.tAnn);
+            Things.tree(l, x, z, l.y(x, z), k, age, Things.Use.STREET, v);
+            Direction al = SettlementPlanner.positive(Things.dir(Math.atan2(Math.sin(h), Math.cos(h)))), look = Things.dir(Math.atan2(-nz, -nx));
+            int bx = x + al.getStepX() * 3, bz = z + al.getStepZ() * 3;
+            if (w.stage >= 3 && r.next() < 0.4 && look.getAxis() != al.getAxis() && bench(w, bx, bz) && bench(w, bx + al.getStepX(), bz + al.getStepZ()) && l.lv[l.t.i(bx, bz)] == l.lv[l.t.i(x, z)] && l.lv[l.t.i(bx + al.getStepX(), bz + al.getStepZ())] == l.lv[l.t.i(x, z)])
+                Things.bench(l, bx, bz, l.y(x, z), al, look, 2, pal, w.stage >= 5);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * So far from the middle line of a way that wagons use every trunk keeps, whoever planted it and whichever way it belongs to:
+     * 2.4, and a little because the finished plan keeps only every third point of the line.
+     */
+    private static final double WAGON = 2.45;
+
+    /**
+     * Whether a trunk, {@code wide} blocks across with its middle there, stands in the way of wagons, or leaves less than four
+     * blocks to the next trunk where they pass between the two; less than three on other ways and squares.
+     */
+    private boolean narrow(double x, double z, int wide, Things.Planting but) {
+        double half = (wide - 1) / 2.0;
+        for (Way w : f.ways) if (w.carts() && beside(w, x, z, x, z) < WAGON + half) return true;
+        for (Things.Planting p : l.trees) {
+            if (p == but) continue;
+            double o = p.thick() ? 1 : 0.5, px = p.x() + o, pz = p.z() + o, gap = Math.hypot(px - x, pz - z) - o - wide / 2.0;
+            if (gap >= 4) continue;
+            boolean way = gap < 3 && paved(x, z) && paved(px, pz);
+            for (int i = 0; i < f.ways.size() && !way; i++) {
+                Way w = f.ways.get(i);
+                way = (gap < 3 || w.carts()) && beside(w, x, z, px, pz) == 0;
+            }
+            if (way) return true;
+        }
+        return false;
+    }
+
+    private boolean paved(double x, double z) {
+        return l.walkable((int) Math.floor(x), (int) Math.floor(z));
+    }
+
+    /** How far a place lies from the middle line of a way; from {@code a} to {@code b} 0 where the line runs between the two. */
+    private static double beside(Way w, double ax, double az, double bx, double bz) {
+        double d = Double.MAX_VALUE;
+        for (int i = 0; i + 1 < w.r.n; i++) {
+            double x = w.r.x[i] - ax, z = w.r.z[i] - az, u = w.r.x[i + 1] - w.r.x[i], v = w.r.z[i + 1] - w.r.z[i], dx = bx - ax, dz = bz - az;
+            if (Math.min(x * x + z * z, (x - dx) * (x - dx) + (z - dz) * (z - dz)) > 200) continue;
+            double e = Math.max(0, Math.min(1, -(x * u + z * v) / Math.max(1e-9, u * u + v * v)));
+            d = Math.min(d, Math.hypot(x + e * u, z + e * v));
+            // the ends of each of the two on different sides of the other one
+            if (dx != 0 || dz != 0) if ((dx * z - dz * x) * (dx * (z + v) - dz * (x + u)) <= 0 && (u * -z + v * x) * (u * (dz - z) - v * (dx - x)) <= 0) return 0;
+        }
+        return d;
+    }
+
+    /**
+     * A last look over the place, at every trunk whoever planted it: one that stands in the way of wagons, too near to another
+     * one across a way, or on the paving before a front door is taken out again, and the paving is laid where its bed was.
+     */
+    void last() {
+        List<double[]> doors = new ArrayList<>();
+        for (Plot q : f.plots) {
+            if (q.gone || l.trees.stream().noneMatch(p -> p.x() > q.minX - 8 && p.x() < q.minX + q.sizeX() + 8 && p.z() > q.minZ - 8 && p.z() < q.minZ + q.sizeZ() + 8 && paved(p.x(), p.z()))) continue;
+            // (asked anew: with its wealth and its storeys the house has got them now, and its door may be elsewhere than when the plots were laid out)
+            for (int[] d : BuildingCatalogue.doors(q.site(f.t, f.p.palette, n))) if (d[2] == BuildingCatalogue.DOOR_FRONT)
+                doors.add(new double[]{q.wx(d[0], d[1]) + 0.5, q.wz(d[0], d[1]) + 0.5, q.facing.getStepX(), q.facing.getStepZ(), 1.6});
+        }
+        for (int i = l.trees.size() - 1; i >= 0; i--) {
+            Things.Planting p = l.trees.get(i);
+            if (p.old() && p.use() == Things.Use.SQUARE) continue;   // (it has its seat round it, and a place that was sought clear of the ways)
+            int wide = p.thick() ? 2 : 1;
+            boolean out = narrow(p.x() + wide / 2.0, p.z() + wide / 2.0, wide, p);
+            for (int c = 0; c < wide * wide && !out; c++) out = paved(p.x() + c % 2, p.z() + c / 2) && kept(doors, p.x() + c % 2, p.z() + c / 2);
+            if (!out) continue;
+            l.trees.remove(i);
+            for (int c = 0; c < wide * wide; c++) l.leave(p.x() + c % 2, p.z() + c / 2);
+            Greens.fill(l, p.x(), p.z(), p.y());
+        }
+    }
+
     /** So far, in blocks, one may walk along a main street or another one of the town without a tree in sight. */
-    private static final double SHADE = 17, LANE = 28;
+    private static final double SHADE = 15, LANE = 28;
 
     /**
      * Trees that one sees from the streets where these have none of their own: on the grass and in the front yards beside them,
@@ -741,7 +844,9 @@ final class StreetLife {
             Plaza.Row r = new Plaza.Row(SettlementIndex.mix(f.s.seed(), 0x61, w.owner));
             Things.Tree k = Things.treeOf(pal, false, r.next()), other = Things.treeOf(pal, false, r.next());
             if (k == Things.Tree.NONE || !KeptTree.stands(k, l)) continue;
-            double gap = w.rank == 0 ? SHADE : LANE, last = w.begins - gap / 2;
+            Rows has = rows.getOrDefault(w, Rows.NONE);
+            // a place without trees in its paving has them on the grass and before the houses instead
+            double gap = (w.rank == 0 ? SHADE : LANE) * (has == Rows.NONE || has == Rows.FEW ? 0.75 : 1), last = w.begins - gap / 2;
             for (int i = 2; i < w.r.n - 2; i++) {
                 if (w.r.s[i] < w.begins || w.r.spanAt(i) != null || Math.hypot(w.r.x[i] - f.p.centreX, w.r.z[i] - f.p.centreZ) > f.p.coreRadius) continue;
                 if (l.trunk((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]), 9)) last = w.r.s[i];
@@ -786,7 +891,7 @@ final class StreetLife {
         if (b == Layout.NONE ? !l.free(x, z) : b != Layout.VERGE && b != Layout.YARD && b != Layout.GARDEN) return false;
         int y = f.t.ground(x, z);
         if (Math.abs(y - street) > 2 || l.o.get(x, y, z) != null && l.o.get(x, y, z).blocksMotion() || k == Things.Tree.NONE) return false;
-        return !kept(kept, x, z) && !f.stall(x, z) && l.alone(x, z) && roomy(x, y, z, k) && !walked(x, z) && KeptTree.grows(l, x, z, k);
+        return !kept(kept, x, z) && !narrow(x + 0.5, z + 0.5, 1, null) && !f.stall(x, z) && l.alone(x, z) && roomy(x, y, z, k) && !walked(x, z) && KeptTree.grows(l, x, z, k);
     }
 
     /**

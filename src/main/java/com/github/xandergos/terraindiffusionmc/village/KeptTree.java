@@ -138,7 +138,8 @@ public final class KeptTree {
         return to == Things.Tree.NONE ? p : new Things.Planting(p.x(), p.y(), p.z(), to, Things.Age.GROWN, p.use(), p.room(), p.clear(), p.seed());
     }
 
-    private static final Things.Tree[] TALL = {Things.Tree.PEAR, Things.Tree.CHERRY, Things.Tree.MULBERRY, Things.Tree.LINDEN, Things.Tree.BIRCH, Things.Tree.CYPRESS, Things.Tree.PALM};
+    private static final Things.Tree[] TALL = {Things.Tree.PEAR, Things.Tree.CHERRY, Things.Tree.MULBERRY, Things.Tree.LINDEN, Things.Tree.BIRCH, Things.Tree.CYPRESS, Things.Tree.PALM,
+            Things.Tree.COCONUT, Things.Tree.SHADE, Things.Tree.ACACIA};
     private static final Things.Tree[] SLIM = {Things.Tree.POPLAR, Things.Tree.CYPRESS, Things.Tree.PEAR, Things.Tree.MULBERRY, Things.Tree.BIRCH};
 
     /** Blocks from house to house through a place, the shortest way; {@link #NARROW} or more where it is wide or open to one side. */

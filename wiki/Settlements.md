@@ -404,10 +404,15 @@ Widths, distances, the numbers of houses and how often something comes are choic
   door of an inn, a hall or a rich house.
 - Where three blocks of a street stay free, a bed is let into the ground along the wall, one to three blocks long, with
   bushes of the climate. Narrow and poor streets have none.
-- Streets that are well off have trees in their outer third: two blocks stay free between the trunk and the houses, or the
+- How many trees a street has goes by the wealth of the place, by what its people care for and by the street: an avenue
+  with trees on both sides in the middle of a rich town, thinning out towards its edge, a row on one side, a single tree
+  here and there, or none in the paving; then more of them grow on the grass and before the houses. They stand 7 to 12
+  blocks apart, further where a door, a lamp or a crossing is.
+- Street trees stand in the outer third of the paving: two blocks stay free between the trunk and the houses, or the
   tree stands at the very edge where no house is, and beside its bed three blocks stay free for a cart. A street too narrow
-  for that has none. None stands before a door or the middle of a shop. The first bough of a street tree hangs five blocks
-  above the paving.
+  for that has none. Where wagons pass, every trunk keeps 2.4 blocks from the middle of the way and four blocks from the
+  next one across it; elsewhere three stay free between two. None stands before a door or the middle of a shop. The first
+  bough of a street tree hangs five blocks above the paving.
 - Where a street runs on for more than about fifteen blocks with nothing green in sight, something flat grows at the foot of a
   wall or a fence or in the rim of an open yard: a strip of grass with a flower in it, a low bush where three blocks stay
   free beside it, a climber on wall without windows. None grows before a door, and one can walk over all but the bushes.
@@ -415,7 +420,7 @@ Widths, distances, the numbers of houses and how often something comes are choic
   the wet hills, with needles in the cold) with stones across its corners, turf in a kerb of another stone, and in the richest
   streets a grate over the roots. The grate lies only where there is paving on all sides; at the green edge of a way the grass
   runs in round the trunk. A tree stands only where at least three sides of its trunk are open earth.
-- Where a main street has no trees of its own for about 17 blocks, one grows beside it: on the grass, in an open front yard,
+- Where a main street has no trees of its own for about 15 blocks, one grows beside it: on the grass, in an open front yard,
   on a leftover corner, best of all on the outer side of a bend. Other streets of the town have one about every 28 blocks.
   Narrow closed rows of houses leave no place for that.
 - Trees on squares stand in the ground: one, a pair, a row, a group or one to each corner, by the shape of the square.

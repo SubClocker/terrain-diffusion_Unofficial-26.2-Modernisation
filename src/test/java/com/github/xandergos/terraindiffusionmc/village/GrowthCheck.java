@@ -811,6 +811,7 @@ public final class GrowthCheck {
         int over = p.rejected ? 0 : overRiver(p);
         filled += over;
         double took = (System.nanoTime() - t0) / 1e9;
+        if (!p.rejected) TrunkCheck.look(p);
         ends(p);
         if (!p.rejected) {
             int T = Terrain.size();
@@ -901,6 +902,7 @@ public final class GrowthCheck {
 
     public static void main(String[] args) throws Exception {
         prepare(args[0]);
+        KeptTree.inGame();   // (with the living trees, as in a new world)
         int places = args.length > 1 ? Integer.parseInt(args[1]) : 220;
         Set<Integer> only = new HashSet<>();
         for (int i = 2; i < args.length; i++) only.add(Integer.parseInt(args[i]));
@@ -941,8 +943,9 @@ public final class GrowthCheck {
         System.out.println(String.format(Locale.ROOT, "%s %.2f %% of %d walked blocks near houses have no light", darkness < 0.01 * walked ? "PASS" : "DARK", 100.0 * darkness / Math.max(1, walked), walked) + (lanes == 0 ? "" : String.format(Locale.ROOT, "; of %d in the back lanes of poor places %.1f %%", lanes, 100.0 * unlit / lanes)) + shades);
         System.out.println((steep == 0 && lips == 0 ? "PASS " : "CART ") + steep + " of " + road + " samples of main roads climb more than one in six" + climbs + " " + lips + " have a step of more than half a block" + steps);
         System.out.println((noticed == barred ? "PASS " : "FAIL ") + noticed + " of " + barred + " doors with a stone before them are seen to be shut");
+        boolean trunks = TrunkCheck.report();
         // (in this program, since starting one more takes longer than the few hundred places that are tried)
         ClearAirCheck.sample();
-        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && crowded.isEmpty() && bare == 0 && lostRoads == 0 && stray == 0 && linked && crammed.isEmpty() && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
+        System.exit(few == 0 && filled == 0 && whole && trunks && flooded == 0 && crowded.isEmpty() && bare == 0 && lostRoads == 0 && stray == 0 && linked && crammed.isEmpty() && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
     }
 }

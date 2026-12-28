@@ -45,6 +45,8 @@ final class Layout {
     java.util.List<Things.Planting> trees = new java.util.ArrayList<>();
     /** Living trees trained against walls. */
     java.util.List<KeptTree> walls = new java.util.ArrayList<>();
+    /** What lay where the beds of trees are now, and what the beds are made of, by the foot of the tree. */
+    java.util.Map<Long, BlockState[][]> beds = new java.util.HashMap<>();
     /** Half step of earth and gravel roads. */
     BlockState sill = Blocks.COBBLESTONE_SLAB.defaultBlockState();
     /** Whether every half step without a slab of its own gets that one, whatever its ground. */
@@ -84,6 +86,7 @@ final class Layout {
         n.alike = alike;
         n.trees = trees;
         n.walls = walls;
+        n.beds = beds;
         for (int z = 0; z < t.h; z++) {
             int from = z * t.w, to = b.i(t.x0, t.z0 + z);
             Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, flat, pass, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.flat, n.pass, n.top, n.half, n.fill};
@@ -98,6 +101,13 @@ final class Layout {
 
     void take(int x, int z) {
         if (t.in(x, z)) taken[t.i(x, z)] = true;
+    }
+
+    /** Gives a column back that a thing stood on. */
+    void leave(int x, int z) {
+        if (!t.in(x, z)) return;
+        taken[t.i(x, z)] = false;
+        if (kind[t.i(x, z)] == THING) kind[t.i(x, z)] = NONE;
     }
 
     /** How far a column keeps from every trunk that people must walk round, read past or sit by: two free blocks at least. */
@@ -176,6 +186,7 @@ final class Layout {
         n.alike = alike;
         n.trees = trees;
         n.walls = walls;
+        n.beds = beds;
         Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, flat, pass, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.flat, n.pass, n.top, n.half, n.fill};
         for (int k = 0; k < a.length; k++) System.arraycopy(a[k], 0, c[k], 0, kind.length);
         return n;
@@ -446,6 +457,7 @@ final class Layout {
         for (KeptTree k : walls) o.tree(k);
         walls = new java.util.ArrayList<>();
         trees = new java.util.ArrayList<>();
+        beds = new java.util.HashMap<>();
     }
 
     /** A tree with the room it really has: how far off the next house stands, and whether people pass under it. */
