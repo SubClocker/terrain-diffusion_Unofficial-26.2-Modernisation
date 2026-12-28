@@ -361,6 +361,16 @@ def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
 }
 check.dependsOn finishedRiversCheck
 
+// The maps of settlements: every kind of building has a use and a name, and no damaged file is taken for a map (a few seconds; see the class).
+def townMapCheck = tasks.register('townMapCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a building has no use, name or symbol on the map of a settlement, or a kept map comes back wrong.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.TownMapCheck'
+    maxHeapSize = '330m'
+}
+check.dependsOn townMapCheck
+
 // Nothing worked out for one world may be there in the next one of the same game (a few seconds; see the class).
 def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
     group = 'verification'
