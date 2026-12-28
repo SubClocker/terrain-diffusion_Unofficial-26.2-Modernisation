@@ -264,7 +264,7 @@ final class SnowShape {
         for (int k = 0; (built || wood) && k < 4; k++) {
             int q = at + around(k);
             if (kind[q] == BUILT && h[q] > h[at]) return 1;
-            if (kind[q] == NONE && h[q] > h[at] || kind[q] == TAKEN && h[q] == h[at]) m = Math.min(m, 2);
+            if (kind[q] == NONE && h[q] > h[at]) m = Math.min(m, 2);
         }
         return m;
     }
