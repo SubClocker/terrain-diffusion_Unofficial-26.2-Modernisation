@@ -813,8 +813,12 @@ public final class Castle {
 
         boolean free(int x, int y, int z) { return at(x, y, z).isAir(); }
 
+        /** Whether nothing touches a block, not even with an edge: the slabs of a roof that runs aslant do no more than that. */
         private boolean alone(int x, int y, int z) {
-            for (Direction d : Direction.values()) if (!free(x + d.getStepX(), y + d.getStepY(), z + d.getStepZ())) return false;
+            for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) for (int a = -1; a <= 1; a++) {
+                int n = Math.abs(a) + Math.abs(b) + Math.abs(c);
+                if (n > 0 && n < 3 && !free(x + a, y + b, z + c)) return false;
+            }
             return true;
         }
 
