@@ -97,7 +97,8 @@ Each point goes through these steps in order. The first one that applies decides
 |---|---|---|
 | 1. Sea | elevation below sea level | the seas, coral reef, pack ice, ice shelf |
 | 2. Perennial ice | Tw below −0.5 °C | Ice Sheet, Alpine Glacier, Nunataks |
-| 3. Coast | cliffs, tidal flats, beaches and dunes at the shore | beaches, dunes, sea cliffs, salt marsh, mangrove forest |
+| 3a. Deltas | ground a river itself has built (bars, islands, the plain between the arms) | marshes, fens, swamp forests, mudflats; clay pans and salt in the desert |
+| 3b. Coast | cliffs, tidal flats, beaches and dunes at the shore | beaches, dunes, sea cliffs, salt marsh, mangrove forest |
 | 4. Azonal landforms | volcanic, arid, rock and wetland landforms | the 10 azonal biomes and the wetlands |
 | 5. Tree line | Tw below 10 °C | tundras, alpine biomes, polar desert, puna |
 | 6. Timberline belt | Tw 10-12.5 °C; in the lowlands also T < 3 °C | forest-tundra, subalpine belt, cold steppe |
@@ -147,6 +148,51 @@ The coast biomes are as wide as the coast that makes them. Behind them the fores
 - **Beach width**: (40 + 90·E) m, narrower in pockets, at least 18 m. An open coast gets 80-130 m, a bay 20-40 m. Shores with E < 0.1 have no beach at all.
 - **Dune belt**: 40 to 120 m wide where E > 0.2-0.5, up to about three times that along some reaches (noise), none on sheltered, granite or cold coasts.
 - Frozen coasts (T below −6 °C) get no beach and take the land biome behind them.
+
+### Deltas
+
+*For preview 39.* The bars, islands and plain of a delta are kept wet by the river's floods, not by the rain. So the rule for the depth of the water table (below), under which a river drains the ground beside it, does not count there. What grows follows the height above the arm, the age of the ground and the reach of the sea's salt (`BiomeClassifier.delta`):
+
+| Ground | Climate | Biome |
+|---|---|---|
+| Youngest bars, low | any | Tidal Mudflats (bare) |
+| Salt water | coldest month above about 18 °C | Mangrove Forest; Nipa Palm Swamp where the water is only brackish and more than 1500 mm fall |
+| Salt water | cooler | Salt Marsh, in the desert Salt Flats on the higher ground |
+| Low, under 0.5 m above the arm | T 2-19 °C | Reed Bed along the arms, Freshwater Marsh behind; Fen in the basins between the arms at T 2-11 °C and P > 1.1 E; Peat Bog only on old ground more than 600 m from an arm under a cool sky with P > 2 E |
+| Low and middle | T < 2 °C | Wet Meadow and Tussock Sedge Meadow, on old plains with alder and willow |
+| Rims, over 0.9 m | T < 15 °C | Alder Carr, on the highest in the north Boreal Forest |
+| Rims and old ground | T ≥ 15 °C, P > 1100 mm | Bottomland Hardwood Forest, Deepwater Swamp |
+| Tropics | rain all year, or over 1500 mm | Deepwater Swamp, with Freshwater Marsh in the lowest |
+| Tropics | long dry season | Freshwater Marsh, Flooded Savanna, trees along the arms |
+| Dry country (A < 0.65) | | reeds and a gallery of trees along the arms; behind them steppe or grassland, and in the desert bare clay |
+| North of the trees | | Wet Sedge Tundra, Shrub Tundra on the rims |
+
+The height counts from the level the plain's own water stands at: that of the arms beside them and, between them, a smooth surface falling from the head of the delta to the sea. High ground further than about 400 m from every arm is no levee but the crest of an old beach: a ridge of sand. Rain drains from it to the hollows on either side (between two of them 230 m apart 1500 mm of surplus raise the water in the sand by 0.2 m), so no mire or swamp grows there. It carries what its climate often grows on dry sand elsewhere: kerangas in the rainy tropics, longleaf pine, oak savanna, heath or pine further from the equator, shrub tundra beyond the trees; dune grass on the youngest. The wet hollows between the crests follow the table (in the Danube delta oak and ash stand on the old beach ridges, marsh between them). That crests are dry and hollows wet, and the trees of the Danube delta, are general knowledge here; no source was opened for it.
+
+An arm that silted up keeps its own ground for long: marsh in its bed, ragged and in pieces away from the lake that is left of it, and trees closing in from the sides, Deepwater Swamp where T ≥ 15 °C and P > 1100 mm, Alder Carr (willow and alder) in cooler forest country. In dry country and north of the trees the table holds there too.
+
+Sand that the waves built at the outer edge stays with the coast's rule. Outside deltas nothing changes.
+
+The rule was set against 35 real deltas (ESA WorldCover 2021 in boxes drawn by hand, climate from ERA5, water, fields and towns left out). The game's column is the rule on **one made-up plain** 15 km long, with arms every 1.7 km, under each delta's climate; the real shapes differ in age, salt and height, so only the order of size can agree. Share of the land in %, woods and scrub / marsh / grass / bare / mangrove:
+
+| Delta | Climate | Real | Rule |
+|---|---|---|---|
+| Lena | −13 °C, 280 mm | 0 / 74 / 26 / 1 / 0 | 10 / 86 / 0 / 4 / 0 |
+| Kolyma | −10 °C, 280 mm | 7 / 88 / 4 / 0 / 0 | 34 / 62 / 0 / 4 / 0 |
+| Mackenzie | −8 °C, 320 mm | 29 / 23 / 47 / 0 / 0 | 34 / 62 / 0 / 4 / 0 |
+| Peace-Athabasca | 0 °C, 440 mm | 72 / 21 / 6 / 0 / 0 | 41 / 54 / 0 / 6 / 0 |
+| Northern Dvina | 2 °C, 700 mm | 55 / 42 / 3 / 0 / 0 | 35 / 60 / 0 / 4 / 0 |
+| Danube | 13 °C, 480 mm | 7 / 85 / 8 / 0 / 0 | 14 / 82 / 0 / 4 / 0 |
+| Volga | 11 °C, 250 mm | 2 / 79 / 18 / 0 / 0 | 14 / 76 / 2 / 8 / 0 |
+| Ili | 9 °C, 170 mm | 10 / 27 / 41 / 22 / 0 | 9 / 42 / 33 / 17 / 0 |
+| Atchafalaya | 21 °C, 1400 mm | 44 / 54 / 2 / 0 / 0 | 36 / 59 / 0 / 5 / 0 |
+| Colorado | 25 °C, 70 mm | 5 / 15 / 0 / 80 / 0 | 8 / 9 / 17 / 66 / 0 |
+| Senegal | 27 °C, 150 mm | 2 / 20 / 70 / 8 / 0 | 12 / 10 / 33 / 42 / 2 |
+| Orinoco | 26 °C, 1700 mm | 69 / 23 / 5 / 0 / 3 | 73 / 21 / 0 / 4 / 3 |
+| Niger | 26 °C, 3300 mm | 65 / 0 / 7 / 0 / 27 | 71 / 22 / 0 / 4 / 4 |
+| Okavango | 23 °C, 640 mm | 23 / 65 / 12 / 0 / 0 | 11 / 77 / 6 / 4 / 2 |
+
+Real mangrove deltas have salt far inland where the tide is strong; the made-up plain's ends after 4 km. The Mississippi's outermost arms are 92 % marsh although the climate would let swamp forest grow: the ground there is too young, which only the age in the real shapes can tell.
 
 ### Step 4: azonal landforms and wetlands
 

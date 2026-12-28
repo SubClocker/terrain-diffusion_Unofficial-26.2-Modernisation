@@ -66,9 +66,11 @@ public final class WorldSwitchCheck {
         setting("no_beaches", () -> WorldCoast.set(WorldCoast.CLASSIC));
         setting("no_falls", () -> WorldFalls.set(WorldFalls.NONE));
         setting("older_brooks", () -> WorldBrooks.set(WorldBrooks.SWINGING));
+        setting("older_mouths", () -> WorldDeltas.set(WorldDeltas.BY_MOUTH));
         setting("biomes_off", () -> AzonalBiomeToggles.setDisabled(AzonalBiomeToggles.TOGGLEABLE));
         option("coastline_evolution", "true");
         option("river_meanders", TerrainDiffusionConfig.riverMeanders() ? "false" : "true");
+        option("river_deltas", TerrainDiffusionConfig.riverDeltas() ? "false" : "true");
         option("river_deltas_rcm", TerrainDiffusionConfig.riverDeltasRcm() ? "false" : "true");
         option("glacial_deposits", TerrainDiffusionConfig.glacialDeposits() ? "false" : "true");
         option("hill_relief", "false");
@@ -77,7 +79,7 @@ public final class WorldSwitchCheck {
         // many at once: a chain of worlds then takes minutes; the ones above tell which it is
         add("options_a", SEED, ContinentSize.SUPERCONTINENT, false, 8, turned("coastline_evolution", "glacial_deposits", "talus"),
                 () -> WorldRivers.set(false));
-        add("options_b", SEED, ContinentSize.SUPERCONTINENT, false, 8, turned("river_meanders", "river_deltas_rcm", "hill_relief", "wind_grown_dunes"),
+        add("options_b", SEED, ContinentSize.SUPERCONTINENT, false, 8, turned("river_meanders", "river_deltas", "river_deltas_rcm", "hill_relief", "wind_grown_dunes"),
                 () -> { });
         setting("older", () -> {
             WorldTerrain.set(WorldTerrain.NATURAL_RIVERS);
@@ -86,6 +88,7 @@ public final class WorldSwitchCheck {
             WorldCoast.set(WorldCoast.CLASSIC);
             WorldFalls.set(WorldFalls.NONE);
             WorldBrooks.set(WorldBrooks.SWINGING);
+            WorldDeltas.set(WorldDeltas.BY_MOUTH);
         });
     }
 

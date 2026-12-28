@@ -351,6 +351,16 @@ def riverStoreCheck = tasks.register('riverStoreCheck', JavaExec) {
 }
 check.dependsOn riverStoreCheck
 
+// The river mouths of older worlds must be told what is saved in them (a moment; see the class).
+def keptMouthsSetCheck = tasks.register('keptMouthsSetCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the mod does not say at its start how the saved settlements are read that keep a river mouth as it was.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.KeptMouthsSetCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn keptMouthsSetCheck
+
 // What a finished cell tells the maps of its rivers (a second; see the class).
 def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
     group = 'verification'
