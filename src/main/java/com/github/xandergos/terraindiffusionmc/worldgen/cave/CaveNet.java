@@ -21,12 +21,20 @@ public final class CaveNet {
         GATE,
         /** A narrow crack across a band that does not dissolve. */
         CLEFT,
+        /** On top of a bed that does not dissolve: a flat floor under an arch. */
+        STREAM,
         /** From a passage out to a hillside: a flat floor under an arch, wide enough to walk in. Only made where the ground may be open. */
         MOUTH
     }
 
-    /** Where a passage begins, and where the water of a level comes out. An {@link #OLD_SPRING} is a mouth on a hillside, a {@link #MOUTH} a passage cut open by one. */
-    public enum End { SINK, CHOKE, DRAIN, GATE, SPRING, OLD_SPRING, MOUTH }
+    /**
+     * Where a passage begins, and where the water of a level comes out. An {@link #OLD_SPRING} is a mouth on a hillside, a
+     * {@link #MOUTH} a passage cut open by one, a {@link #CONTACT} a mouth where a hillside cuts the foot of a soluble bed.
+     */
+    public enum End { SINK, CHOKE, DRAIN, GATE, SPRING, OLD_SPRING, MOUTH, CONTACT }
+
+    /** Pieces and marks of this level and higher ones belong to no water level: they run on top of beds, a number for each bed. */
+    public static final int BEDS = 100;
 
     /**
      * A straight piece from a to b, the way the water went. {@code half} its half width, {@code high} its half height,

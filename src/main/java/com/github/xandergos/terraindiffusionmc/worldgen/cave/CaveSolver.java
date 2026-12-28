@@ -16,15 +16,16 @@ import java.util.List;
  * time to the outlet is worked out by fast marching through a field of how readily water passes, each inlet follows it back, and
  * the inlets come in generations, each of which finds the passages of the ones before and prefers them. That is done once for
  * the level of today's water and once for every older, higher level, in the slab of rock under that level; between the levels
- * water only falls. Speeds, chances and sizes are fitted by eye, not measured.
+ * water only falls. Over all that, water also runs down on top of the beds that do not dissolve ({@link CaveContacts}), to
+ * springs of its own on the hillsides or into the levels below. Speeds, chances and sizes are fitted by eye, not measured.
  */
 final class CaveSolver {
     private static final int DEEP = CavePlan.DEEP, STEP = CavePlan.STEP;
     private static final int GRID = CavePlan.GRID, GENERATIONS = 4;
     /** How much quicker water goes through a passage than through sound limestone. */
     private static final double PASSAGE = 25;
-    /** How slowly it goes through cracks in rock that does not dissolve, more quickly along a fault; and the least speed in rock that does. */
-    private static final double CRACK = 0.003, ALONG_FAULT = 8, DISSOLVES = 0.05;
+    /** Share of the inlets that are open to the sky in flat land. How slowly it goes through cracks in rock that does not dissolve, more quickly along a fault; and the least speed in rock that does. */
+    private static final double WELLS = 0.15, CRACK = 0.003, ALONG_FAULT = 8, DISSOLVES = 0.05;
 
     private final CavePlan plan;
     private final int region, g, x0, z0;
@@ -74,23 +75,23 @@ final class CaveSolver {
         this.x0 = region % plan.n * g;
         this.z0 = region / plan.n * g;
         this.water = plan.water[region];
-        this.seed = CavePlan.mix(plan.seed + 0x632BE59BD9B4E019L * (region + 1));
+        this.seed = plan.seed(region);
         this.mostLevels = 2 + (int) Math.round(4 * plan.amount);
         this.roof = plan.roofs(region);
         this.joints = plan.rock.joints(plan.ground.originX() + (x0 + g / 2) * GRID * plan.mpb, plan.ground.originZ() + (z0 + g / 2) * GRID * plan.mpb);
     }
 
     CaveNet solve() {
-        if (plan.hops[region] < 0) return new CaveNet(Double.NaN, new double[0], List.of(), new int[0], List.of());
-        double[] tops = heights();
+        double[] tops = plan.hops[region] < 0 ? new double[0] : heights();
         levels = new Level[tops.length];
         for (int k = 0; k < tops.length; k++) {
             levels[k] = new Level(tops[k]);
             speeds(levels[k], k);
             outlets(k);
         }
+        contacts();
         for (int k = tops.length - 1; k >= 0; k--) passages(k);
-        cutOpen();
+        if (tops.length > 0) cutOpen();
         return finish(tops);
     }
 
@@ -125,7 +126,7 @@ final class CaveSolver {
                     if (soluble(x(cx), y, z(cz))) much[j]++;
                 }
         double[] out = new double[mostLevels];
-        out[0] = water;
+        out[0] = plan.top[region];
         int n = 1, least = Math.max(4, (g - 2) * (g - 2) / 4 / 16);
         while (n < mostLevels) {
             int best = -1;
@@ -237,32 +238,10 @@ final class CaveSolver {
     /** Places on hillsides that passages come out at: {x, z}. */
     private final List<double[]> hills = new ArrayList<>();
     /** How far (blocks) an old spring lies under the passage that leads to it. */
-    private static final double FALL = 0.4;
-    private static final double[][] COMPASS = new double[16][];
+    private static final double FALL = CavePlan.FALL;
 
-    static {
-        for (int d = 0; d < 16; d++) COMPASS[d] = new double[]{StrictMath.cos(d * Math.PI / 8), StrictMath.sin(d * Math.PI / 8)};
-    }
-
-    /** Where a level way out from (x, y, z) through soluble rock first meets the open air, at most {@code far} blocks away: {x, z}, or null. */
     private double[] hillside(double x, double y, double z, double far) {
-        double[] best = null;
-        double low = Math.max(1, water + 1);
-        for (double[] d : COMPASS)
-            for (double s = 2; s < far; s++) {
-                double px = x + s * d[0], pz = z + s * d[1];
-                if (px < x0 * GRID + 12 || pz < z0 * GRID + 12 || px > (x0 + g) * GRID - 12 || pz > (z0 + g) * GRID - 12) break;
-                double top = plan.ground.top(px, pz);
-                if (top <= y - 1) {
-                    if (top >= low) {
-                        far = s;
-                        best = new double[]{px, pz};
-                    }
-                    break;
-                }
-                if (!soluble(px, y, pz) || !soluble(px, y - FALL, pz)) break;
-            }
-        return best;
+        return plan.hillside(region, x, y, z, far);
     }
 
     /** Mouths where a hillside has cut a passage open since the water left it, and the one over a spring on a hillside. */
@@ -516,7 +495,8 @@ final class CaveSolver {
                 if (c < 0 || l.net[c] != id || CavePlan.unit(h + 2) > 0.62 * plan.amount) continue;
                 int gen = 1 + (int) ((GENERATIONS - 1) * CavePlan.unit(h + 3));
                 double ground = plan.ground.top(x(cx), z(cz)), y = l.y(c);
-                boolean sink = ground - y < 150 && column(x(cx), z(cz), y, ground - 1);
+                // (in flat land most of them would only be more wells; no water of a river may fall in)
+                boolean sink = ground - y < 150 && ground > water + 2 && !plan.damp(x(cx), z(cz)) && (!plan.sunk[region] || CavePlan.unit(h + 4) < WELLS) && column(x(cx), z(cz), y, ground - 1);
                 for (int j = k + 1; j < levels.length && sink; j++) sink = levels[j].top > ground;   // else the level above takes it
                 if (sink) {
                     int a = node(x(cx), ground - 1, z(cz), Kind.SHAFT, k, Double.NaN);
@@ -528,6 +508,155 @@ final class CaveSolver {
                 }
             }
         return in;
+    }
+
+    // ------------------------------------------------------------------
+    // Water on top of beds
+    // ------------------------------------------------------------------
+
+    /** Passages along the feet of soluble beds, from where water sinks to springs on hillsides, or down through the bed below. */
+    private void contacts() {
+        CaveContacts b = plan.contacts(region);
+        if (b.count == 0) return;
+        int[] beds = Arrays.stream(b.layer, 0, b.count).distinct().sorted().toArray(), node = new int[b.count];
+        Arrays.fill(node, -1);
+        boolean[] passed = new boolean[b.count], begun = new boolean[b.count];
+        double[] out = new double[b.count];
+        for (int i = 0; i < b.count; i++) out[i] = b.mouth[i] != null ? 0 : Double.POSITIVE_INFINITY;
+        int[][] fall = new int[b.count][];
+        streams(b, out, node, beds, fall, passed);
+        // down into the passages of a level, for the lowest beds
+        for (int i = 0; i < b.count; i++) {
+            if (b.below[i] >= 0 || !b.broken(i) || out[i] < Double.POSITIVE_INFINITY) continue;
+            int c = b.column[i], cx = c % g, cz = c / g;
+            for (int k = levels.length - 1; k >= 0 && fall[i] == null; k--) {
+                int e = open(levels[k], cx, cz);
+                if (e < 0 || levels[k].net[e] < 0 || levels[k].y(e) > b.under[i] - 2 || !column(x(cx), z(cz), levels[k].y(e), b.under[i] - 1)) continue;
+                fall[i] = new int[]{k, e};
+                out[i] = 60 + 0.5 * (b.height[i] - b.under[i]);
+            }
+        }
+        // where water comes in: at the edge of what lies on the bed first, then anywhere, open shafts where the bed is bare
+        final int S = 6;
+        List<int[]> in = new ArrayList<>();
+        for (int sz = 0; sz < g; sz += S)
+            for (int sx = 0; sx < g; sx += S) {
+                long h = CavePlan.mix(seed + (sz * 4096L + sx) * 0x2F0B4C47L);
+                int edge = -1;
+                for (int k = 0; k < S * S; k++) {
+                    int cx = sx + k % S, cz = sz + k / S, c = cz * g + cx;
+                    if (cx < 2 || cz < 2 || cx >= g - 2 || cz >= g - 2 || !b.bare[c] || b.first[c] == b.first[c + 1]) continue;
+                    boolean up = false;
+                    for (int d = 0; d < 4; d++) {
+                        int o = c + (d == 0 ? 1 : d == 1 ? -1 : d == 2 ? g : -g);
+                        up |= !b.bare[o] && roof[o] > roof[c] + 1;
+                    }
+                    if (up && (edge < 0 || CavePlan.unit(h + 50 + k) < 0.4)) edge = c;
+                }
+                int cx = sx + (int) (S * CavePlan.unit(h)), cz = sz + (int) (S * CavePlan.unit(h + 1));
+                if (edge >= 0 && CavePlan.unit(h + 2) < 0.7 * plan.amount) in.add(new int[]{b.first[edge + 1] - 1, 0});
+                if (cx < 1 || cz < 1 || cx >= g - 1 || cz >= g - 1) continue;
+                for (int i = b.first[cz * g + cx]; i < b.first[cz * g + cx + 1]; i++)
+                    if (CavePlan.unit(h + 7L * i) < 0.62 * plan.amount) in.add(new int[]{i, 1 + (int) ((GENERATIONS - 1) * CavePlan.unit(h + 7L * i + 1))});
+            }
+        for (int gen = 0; gen < GENERATIONS; gen++) {
+            b.ways(out, passed, PASSAGE);
+            for (int[] q : in) {
+                int i = q[0];
+                if (q[1] != gen || begun[i] || b.cost[i] == Double.POSITIVE_INFINITY) continue;
+                begun[i] = true;
+                boolean end = node[i] < 0;
+                lead(b, i, node, beds, fall);
+                for (int j = i; j >= 0; j = b.on[j]) passed[j] = true;
+                int c = b.column[i], level = of[node[i]];
+                double top = plan.ground.top(b.x(c), b.z(c));
+                if (top - ny[node[i]] < 150 && !plan.damp(b.x(c), b.z(c)) && column(b.x(c), b.z(c), b.height[i] + 1, top - 1)) {
+                    int a = node(b.x(c), top - 1, b.z(c), Kind.SHAFT, level, Double.NaN);
+                    marks.add(new Mark(End.SINK, level, b.x(c), top - 1, b.z(c), a));
+                    join(way(a, b.x(c), ny[node[i]], b.z(c), level), node[i]);
+                } else if (end && to[node[i]] >= 0) marks.add(new Mark(End.CHOKE, level, nx[node[i]], ny[node[i]], nz[node[i]], node[i]));
+            }
+        }
+    }
+
+    /**
+     * What comes over the edge from the next regions, and what goes there: the first on ways that end at springs of this region, whatever
+     * else is found later; the second leaves here, so its contacts are ways out as well.
+     */
+    private void streams(CaveContacts b, double[] out, int[] node, int[] beds, int[][] fall, boolean[] passed) {
+        List<CavePlan.Stream> all = new ArrayList<>(plan.streams(region, 0));
+        all.addAll(plan.streams(region, 1));
+        if (region % plan.n > 0) all.addAll(plan.streams(region - 1, 0));
+        if (region >= plan.n) all.addAll(plan.streams(region - plan.n, 1));
+        boolean in = false;
+        for (CavePlan.Stream s : all) in |= s.gate().to() == region;
+        if (in) b.ways(out, passed, 1);
+        for (CavePlan.Stream s : all) {
+            CavePlan.Gate q = s.gate();
+            int i = q.to() == region ? s.in() : s.out(), level = CaveNet.BEDS + Arrays.binarySearch(beds, b.layer[i]);
+            if (q.to() == region) {
+                lead(b, i, node, beds, fall);
+                for (int j = i; j >= 0; j = b.on[j]) passed[j] = true;
+                int a = node(q.x(), q.y(), q.z(), Kind.GATE, level, Double.NaN);
+                to[a] = node[i];
+                marks.add(new Mark(End.GATE, level, q.x(), q.y(), q.z(), a));
+            } else {
+                double[] p = b.over(i);
+                node[i] = node(p[0], p[1], p[2], Kind.GATE, level, Double.NaN);
+                int a = node(q.x(), q.y(), q.z(), Kind.GATE, level, Double.NaN);
+                to[node[i]] = a;
+                out(a, End.GATE, level);
+                out[i] = 30;
+            }
+        }
+    }
+
+    /** Makes the passage from a contact on to a way out, as far as there is none yet. */
+    private void lead(CaveContacts b, int i, int[] node, int[] beds, int[][] fall) {
+        int before = -1;
+        for (int at = i; at >= 0; at = b.on[at]) {
+            boolean made = node[at] >= 0;
+            if (!made) {
+                double[] p = b.over(at);
+                int level = CaveNet.BEDS + Arrays.binarySearch(beds, b.layer[at]);
+                boolean dammed = b.stands[at] > b.height[at];
+                node[at] = node(p[0], p[1], p[2], Kind.STREAM, level, dammed ? b.stands[at] + CaveContacts.OVER : Double.NaN);
+            }
+            if (before >= 0) {
+                int a = node[before], o = node[at];
+                if (b.column[before] == b.column[at]) join(way(crack(a, b.under[before]), nx[o], ny[o], nz[o], of[o]), o);
+                else join(a, o);
+            }
+            if (made) return;
+            before = at;
+        }
+        int a = node[before], level = of[a];
+        if (b.mouth[before] != null) {
+            double[] h = b.mouth[before];
+            int o = node(h[0], Math.max(plan.ground.top(h[0], h[1]), ny[a] - FALL), h[1], Kind.MOUTH, level, Double.NaN);
+            kind[a] = Kind.MOUTH;
+            to[a] = o;
+            out(o, End.CONTACT, level);
+            return;
+        }
+        int k = fall[before][0], c = fall[before][1];
+        marks.add(new Mark(End.DRAIN, level, nx[a], ny[a], nz[a], a));
+        waiting.add(new int[]{way(crack(a, b.under[before]), x(c % g), levels[k].y(c), z(c / g % g), k), k, c});
+    }
+
+    /** From a node down through a bed that does not dissolve to just under its lower face; slanting, along a joint. */
+    private int crack(int from, double face) {
+        double jx = joints.length >= 2 ? -joints[1] : 1, jz = joints.length >= 2 ? joints[0] : 0, sign = 1, x = nx[from], z = nz[from];
+        int at = from;
+        while (ny[at] > face - 1) {
+            double drop = Math.min(8, ny[at] - face + 1.01), run = sign > 0 ? drop / 1.5 : 0;
+            int b = node(x + jx * run, ny[at] - drop, z + jz * run, Kind.CLEFT, of[from], Double.NaN);
+            to[at] = b;
+            kind[at] = Kind.CLEFT;
+            at = b;
+            sign = -sign;
+        }
+        return at;
     }
 
     /** Blind ends to be marked: level, cell. */
@@ -586,8 +715,9 @@ final class CaveSolver {
     /** The way out of a region without a spring: up to the sill of its gate, which the water stands to, and across. */
     private void gate(int root, CavePlan.Gate q) {
         double[] s = q.end(region);
-        int a = node(s[0], q.y(), s[1], Kind.GATE, 0, q.y()), b = node(q.x(), q.y(), q.z(), Kind.GATE, 0, q.y());
-        lift[root] = q.y();
+        double high = q.sunk() ? water : q.y();
+        int a = node(s[0], q.y(), s[1], Kind.GATE, 0, high), b = node(q.x(), q.y(), q.z(), Kind.GATE, 0, high);
+        lift[root] = high;
         join(root, a);
         to[a] = b;
         out(b, End.GATE, 0);
@@ -663,7 +793,8 @@ final class CaveSolver {
         }
         // rooms: where passages meet under a weak roof, and rarely elsewhere
         for (int i = 0; i < nodes; i++) {
-            if (kind[i] != Kind.TUBE || to[i] < 0) continue;
+            boolean stream = kind[i] == Kind.STREAM;
+            if (kind[i] != Kind.TUBE && !stream || to[i] < 0) continue;
             double u = CavePlan.unit(seed + i * 0x369DEA0FL);
             if (u > (in[i] > 1 ? 0.22 : 0.025)) continue;
             double size = 5 + 8 * CavePlan.unit(seed + i * 0x369DEA0FL + 1) * Math.min(1, 0.4 + Math.sqrt(flow[i]) / 6);
@@ -671,7 +802,8 @@ final class CaveSolver {
             if (cx < 2 || cz < 2 || cx >= g - 2 || cz >= g - 2) continue;
             double up = Math.min(size * 0.55, roof[cz * g + cx] + 4 - ny[i]);
             if (up < 3 || !soluble(nx[i], ny[i] + up, nz[i])) continue;
-            pieces.add(new Piece(Kind.ROOM, of[i], nx[i], ny[i], nz[i], nx[i], ny[i], nz[i], size, up, 0, tops[of[i]]));
+            double y = stream ? ny[i] + 0.45 * up : ny[i];   // (what fell lies on the bed)
+            pieces.add(new Piece(Kind.ROOM, of[i], nx[i], y, nz[i], nx[i], y, nz[i], size, up, 0, stream ? Double.NaN : tops[of[i]]));
         }
         int[] all = Arrays.copyOf(next, pieces.size());
         for (int i = m; i < all.length; i++) all[i] = i;   // (a room is no way on)
@@ -692,7 +824,7 @@ final class CaveSolver {
             }
             case CANYON -> {
                 half = 1.1 + 0.8 * CavePlan.unit(h);
-                high = 2.2 + 2.5 * CavePlan.unit(h + 1);
+                high = 2.2 + 2.3 * CavePlan.unit(h + 1);
             }
             case CLEFT -> {
                 half = 0.9;
@@ -701,6 +833,10 @@ final class CaveSolver {
             case MOUTH -> {
                 half = Math.min(5, 2.2 + 0.35 * Math.sqrt(flow[a]) + CavePlan.unit(h));
                 high = 2.6 + 1.6 * CavePlan.unit(h + 1);
+            }
+            case STREAM -> {
+                half = Math.min(6, wide + 0.3);
+                high = Math.min(4.5, 1.9 + 0.3 * Math.sqrt(flow[a]) + 0.8 * CavePlan.unit(h + 1));
             }
             case GATE -> {
                 half = 1.8;

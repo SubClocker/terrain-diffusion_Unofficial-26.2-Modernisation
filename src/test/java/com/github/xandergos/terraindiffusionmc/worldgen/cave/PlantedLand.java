@@ -7,10 +7,10 @@ import java.util.List;
 
 /**
  * A made-up land over made-up rock, to try the caves on: a river in a valley between hills, limestone beds with shale between
- * them, tilted and cut by faults. {@code far} moves all of it by so many blocks, with nothing else changed.
+ * them, tilted and cut by faults; or a plain a few blocks over its river. {@code far} moves all of it by so many blocks, with nothing else changed.
  */
 final class PlantedLand implements CaveGround, CaveRock {
-    enum Look { KARST, BEDS, NO_RIVER, TILTED }
+    enum Look { KARST, BEDS, NO_RIVER, TILTED, PLAIN }
 
     final int size;
     final double mpb, far;
@@ -39,6 +39,7 @@ final class PlantedLand implements CaveGround, CaveRock {
     @Override
     public double top(double x, double z) {
         double d = Math.max(0, Math.abs(x - river(z)) - 8);
+        if (look == Look.PLAIN) return Math.floor(level(z) + 1 + 5 * Math.min(1, d / 30) + 2 * Math.sin(x / 41) * Math.sin(z / 53) * Math.min(1, d / 30));
         double hills = 150 * (1 - Math.exp(-d / 260)) + 16 * Math.sin(x / 83 + 1) * Math.cos(z / 97) * Math.min(1, d / 120) + 7 * Math.sin(x / 29) * Math.sin(z / 37) * Math.min(1, d / 60);
         return Math.floor(level(z) + 1 + hills);
     }
@@ -76,8 +77,9 @@ final class PlantedLand implements CaveGround, CaveRock {
             tilted.at(x - 1500, y, z - 1500, out);
             return;
         }
+        boolean thick = look == Look.KARST || look == Look.PLAIN;
         double h = y - DIP * x + 0.012 * z - thrown(x, z);
-        double cycle = look == Look.KARST ? 640 : 170, stone = look == Look.KARST ? 560 : 80;
+        double cycle = thick ? 640 : 170, stone = thick ? 560 : 80;
         double n = Math.floor((h + 60) / cycle), in = h + 60 - n * cycle;
         boolean lime = in < stone;
         out.layer = (int) (2 * n + (lime ? 0 : 1));
