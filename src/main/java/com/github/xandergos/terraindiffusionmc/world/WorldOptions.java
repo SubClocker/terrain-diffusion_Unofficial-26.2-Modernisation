@@ -90,8 +90,8 @@ public final class WorldOptions {
                 s -> Boolean.toString(state(s).getFeatureVersion(WorldSlopes.HILLS_KEY, 1) > 0), null);
         add(ConfigOption.flag("world.talus", true, WORLD, NEW_WORLD).in("world_fixed"),
                 s -> Boolean.toString(state(s).getFeatureVersion(WorldSlopes.TALUS_KEY, 1) > 0), null);
-        add(ConfigOption.choice("world.shapes", "measured", WORLD, NEW_WORLD, "measured", "before").in("world_fixed"),
-                s -> state(s).getFeatureVersion(WorldShapes.KEY, WorldShapes.BEFORE) >= WorldShapes.MEASURED ? "measured" : "before", null);
+        add(ConfigOption.choice("world.shapes", "calmer", WORLD, NEW_WORLD, "calmer", "measured", "before").in("world_fixed"),
+                s -> new String[] {"before", "measured", "calmer"}[Math.clamp(state(s).getFeatureVersion(WorldShapes.KEY, WorldShapes.BEFORE), 0, 2)], null);
         add(ConfigOption.flag("world.wind_grown_dunes", true, WORLD, NEW_WORLD).in("world_fixed"),
                 s -> Boolean.toString(state(s).getFeatureVersion(WorldDunes.KEY, 0) > 0), null);
         add(ConfigOption.choice("world.biome_borders", "natural", WORLD, NEW_WORLD, "natural", "classic").names(NAMES + "biome_borders").in("world_fixed"),

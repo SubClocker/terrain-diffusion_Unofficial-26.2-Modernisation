@@ -46,6 +46,7 @@ public final class ServerOptions {
         add(ConfigOption.number("worldgen.landscape_evolution.strength", "1.0", 0, 4, 0.1, "x", LAND, WORLD).in("valleys").mark(SEAMS));
         add(ConfigOption.number("worldgen.landscape_evolution.hillslopes", "1.0", 0, 1, 0.05, "x", LAND, WORLD).in("valleys").mark(SEAMS));
         add(ConfigOption.flag("worldgen.hill_relief", true, LAND, NEW_WORLD).in("hills"));
+        add(ConfigOption.choice("worldgen.rock_walls", "calmer", LAND, NEW_WORLD, "calmer", "measured").in("hills"));
         add(ConfigOption.flag("worldgen.talus", true, LAND, NEW_WORLD).in("hills"));
         add(ConfigOption.flag("worldgen.ground_decorations", true, LAND, NEW_CHUNKS).in("hills"));
         add(ConfigOption.flag("worldgen.wind_grown_dunes", true, LAND, NEW_WORLD).in("desert"));

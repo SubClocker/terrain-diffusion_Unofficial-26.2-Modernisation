@@ -773,7 +773,7 @@ public final class LocalTerrainProvider {
 
     /**
      * The versions of the features added after the ground version that change a tile, packed (0 = all classic). Each has
-     * bits of its own; 17 to 30 are free.
+     * bits of its own; 18 to 30 are free.
      * Plants by species, soils and disturbance are not here: they change no tile.
      */
     private static int laterOptions() {
@@ -790,7 +790,7 @@ public final class LocalTerrainProvider {
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus() ? 0 : 1) << 13;   // 1 bit
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldDunes.grown() ? 0 : 1) << 14;   // 1 bit (off, as above)
         f |= (CoastEvolution.on() ? 1 : 0) << 15;                                            // 1 bit
-        f |= com.github.xandergos.terraindiffusionmc.world.WorldShapes.version() << 16;     // 1 bit
+        f |= com.github.xandergos.terraindiffusionmc.world.WorldShapes.version() << 16;     // 2 bits
         return f;
     }
 
