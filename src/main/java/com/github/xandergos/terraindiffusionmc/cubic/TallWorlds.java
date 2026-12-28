@@ -20,6 +20,9 @@ public final class TallWorlds {
     /** {@link TallSwitch#ON}. */
     public static final boolean ON = TallSwitch.ON;
 
+    /** Animals and monsters that come while the world runs come at most so many blocks under the top of a column. */
+    public static final int SPAWN_DEPTH = 128;
+
     /** The features that stay out of a tall world. */
     public static final TagKey<PlacedFeature> OUT = TagKey.create(Registries.PLACED_FEATURE, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "not_in_tall_worlds"));
 

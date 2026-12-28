@@ -21,6 +21,7 @@
     "SectionPosWideMixin",
     "ServerLightTallMixin",
     "SetBlockTallMixin",
+    "SpawnerTallMixin",
     "TallFeaturesMixin",
     "TallLandMixin",
     "TallOreMixin",

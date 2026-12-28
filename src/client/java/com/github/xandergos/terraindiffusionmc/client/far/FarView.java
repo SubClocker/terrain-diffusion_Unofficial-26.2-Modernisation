@@ -13,6 +13,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.Level;
@@ -115,6 +116,8 @@ public final class FarView {
             return;
         }
         if (closing || !client.hasSingleplayerServer() || !RiverWater.isActive()) return;
+        // (until the player stands in the world the camera is at 0, 0: far land and its climate would be worked out there for nobody)
+        if (land == null && client.gui.screen() instanceof LevelLoadingScreen) return;
         Camera c = client.gameRenderer.mainCamera();
         Vec3 p = c.position();
         double yaw = Math.toRadians(c.yRot()), aspect = (double) client.getWindow().getWidth() / Math.max(1, client.getWindow().getHeight());

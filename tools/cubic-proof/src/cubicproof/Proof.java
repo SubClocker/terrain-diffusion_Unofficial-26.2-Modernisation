@@ -76,6 +76,10 @@ public class Proof implements FabricClientGameTest {
             Photon.run(ctx);
             return;
         }
+        if (System.getProperty("td.run", "").equals("menu")) {
+            Menu.run(ctx);
+            return;
+        }
         if (System.getProperty("td.run", "").equals("peak")) {
             Peak.run(ctx);
             return;
