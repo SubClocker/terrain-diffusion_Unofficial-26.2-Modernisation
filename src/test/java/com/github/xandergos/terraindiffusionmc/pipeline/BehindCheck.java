@@ -136,6 +136,27 @@ public class BehindCheck {
         t.join(5000);
         check("world closed before it began: nothing is asked", end.size() == 1 && end.get(0) instanceof CancellationException && ran.isEmpty());
 
+        // deltas are grown ahead of the tiles while settlements made ahead of time ask for something: the settlements go first
+        ran.clear();
+        CountDownLatch grows = new CountDownLatch(1), asked = new CountDownLatch(1);
+        queue.execute((Runnable) job.newInstance((Callable<Void>) () -> {
+            for (int k = 0; k < 3; k++) {
+                com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow.run();
+                ran.add("delta" + k);
+                grows.countDown();
+                asked.await();
+            }
+            return null;
+        }, 4));
+        grows.await();
+        t = ahead(1, end);
+        end.clear();
+        t.start();
+        until(1);
+        asked.countDown();
+        t.join(5000);
+        check("deltas grown ahead of the tiles give way to settlements made ahead: " + ran, ran.equals(List.of("delta0", "ahead0")) && end.isEmpty());
+
         // a tile comes while something made ahead is under way: it goes in between two windows of the models
         ran.clear();
         CountDownLatch first = new CountDownLatch(1), come = new CountDownLatch(1);
