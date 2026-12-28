@@ -157,6 +157,10 @@ public final class ReefsCheck {
         for (int k = 0; k < far.length; k++) there[k] = ground(p, far[k][0], far[k][1], far[k][0] + 64, far[k][1] + 64);
         // ---- in blocks, at several scales
         for (int scale : new int[]{8, 30, 4, 2, 1}) {
+            if (WorldScaleManager.clampScale(scale) != scale) {   // (1 block = 1 m is a world only where the game may be that tall)
+                System.out.println("     scale " + scale + ": no such world here");
+                continue;
+            }
             p = open(true, scale);
             blocks(p, site(p), scale);
         }
@@ -192,9 +196,7 @@ public final class ReefsCheck {
                 int z = CoastStep.zone(d.shore[r * T + c]);
                 if (z != 0) zones++;
                 if (z == CoastStep.REEF_FRONT || z == CoastStep.REEF_GROOVE) front++;
-                // (the game's heights end at scale 8; above it the metres themselves are counted)
-                int y = scale <= WorldScaleManager.MAX_SCALE ? HeightConverter.convertToMinecraftHeight(d.heightmap[r][c]) - HeightConverter.seaLevel()
-                        : (int) Math.floor(d.heightmap[r][c] * scale / 30.0);
+                int y = HeightConverter.convertToMinecraftHeight(d.heightmap[r][c]) - HeightConverter.seaLevel();
                 if (z == CoastStep.ISLET) {
                     islets++;
                     if (CoastStep.distBlocks(d.shore[r * T + c]) * 30.0 / scale >= 23 && y < 1) low++;   // (the beach is widest at an islet's tips)
