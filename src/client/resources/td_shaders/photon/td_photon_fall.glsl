@@ -66,7 +66,7 @@ float td_fall_top(vec4 t, float y) {
     The sheet: where the blocks of water beside a fall stand higher than its foot, smoothed over a block and a half each way
     (a quadratic B-spline), is 1/2. On a straight lip that is the side of the blocks itself (a little before it, TD_FALL_EDGE);
     a corner that stands out is cut round, one that goes in is filled. Banks have no say: the sheet runs straight into them.
-    y: a height above the fall's foot. slope: towards the water.
+    y: a height above the fall's foot.
 */
 const float TD_FALL_EDGE = 0.47;
 
@@ -75,9 +75,11 @@ ivec2 td_sheet_from = ivec2(-1000000);
 float td_sheet_y = -1e6;
 mat4 td_sheet_river, td_sheet_water;   // 1 where a river's column is, and where its water stands above y; [z][x]
 
-float td_fall_sheet(vec2 scene_xz, float y, out vec2 slope) {
-    vec2 q = cameraPositionFract.xz + scene_xz - uRiverBox.xy, i = floor(q), f = q - i - 0.5;
+// f: where between them the place is; on: whether it is the second three of the four that count.
+void td_sheet_columns(vec2 scene_xz, float y, out vec2 f, out bvec2 on) {
+    vec2 q = cameraPositionFract.xz + scene_xz - uRiverBox.xy, i = floor(q);
     ivec2 c = ivec2(i) - 1;
+    f = q - i - 0.5;
     if (y != td_sheet_y || any(lessThan(c, td_sheet_from)) || any(greaterThan(c, td_sheet_from + 1))) {
         td_sheet_y = y;
         td_sheet_from = clamp(c - ivec2(lessThan(f, vec2(0.0))), ivec2(0), ivec2(int(uRiverBox.z) - 4));
@@ -93,15 +95,33 @@ float td_fall_sheet(vec2 scene_xz, float y, out vec2 slope) {
             td_sheet_water[b] = td_sheet_river[b] * step(512.0, mod(w[b] - 1.0 + 8.0 / 9.0 - y + 512.0, 1024.0));
         }
     }
-    vec3 wx = vec3(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x)), dx = vec3(f.x - 0.5, -2.0 * f.x, f.x + 0.5);
-    vec3 wz = vec3(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y)), dz = vec3(f.y - 0.5, -2.0 * f.y, f.y + 0.5);
-    bvec2 on = greaterThan(c, td_sheet_from);
-    vec4 kx = on.x ? vec4(0.0, wx) : vec4(wx, 0.0), ex = on.x ? vec4(0.0, dx) : vec4(dx, 0.0);
-    vec4 kz = on.y ? vec4(0.0, wz) : vec4(wz, 0.0), ez = on.y ? vec4(0.0, dz) : vec4(dz, 0.0);
+    on = greaterThan(c, td_sheet_from);
+}
+
+vec4 td_sheet_weights(float f, bool on) {
+    vec3 w = vec3(0.5 * (0.5 - f) * (0.5 - f), 0.75 - f * f, 0.5 * (0.5 + f) * (0.5 + f));
+    return on ? vec4(0.0, w) : vec4(w, 0.0);
+}
+
+vec4 td_sheet_slopes(float f, bool on) { return on ? vec4(0.0, f - 0.5, -2.0 * f, f + 0.5) : vec4(f - 0.5, -2.0 * f, f + 0.5, 0.0); }
+
+float td_fall_sheet(vec2 scene_xz, float y) {
+    vec2 f;
+    bvec2 on;
+    td_sheet_columns(scene_xz, y, f, on);
+    vec4 kx = td_sheet_weights(f.x, on.x), kz = td_sheet_weights(f.y, on.y);
+    return dot(td_sheet_water * kz, kx) / (1e-4 + dot(td_sheet_river * kz, kx));
+}
+
+// Its slope, towards the water.
+vec2 td_fall_slope(vec2 scene_xz, float y) {
+    vec2 f;
+    bvec2 on;
+    td_sheet_columns(scene_xz, y, f, on);
+    vec4 kx = td_sheet_weights(f.x, on.x), kz = td_sheet_weights(f.y, on.y), ex = td_sheet_slopes(f.x, on.x), ez = td_sheet_slopes(f.y, on.y);
     vec4 a = td_sheet_river * kz, h = td_sheet_water * kz;
     vec3 all = vec3(1e-4 + dot(a, kx), dot(a, ex), dot(td_sheet_river * ez, kx)), water = vec3(dot(h, kx), dot(h, ex), dot(td_sheet_water * ez, kx));
-    slope = (water.yz * all.x - water.x * all.yz) / (all.x * all.x);
-    return water.x / all.x;
+    return (water.yz * all.x - water.x * all.yz) / (all.x * all.x);
 }
 
 // Does the river stand as high as a fall's lip in one of the four columns beside this one?
@@ -138,20 +158,19 @@ bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
     td_fall_from = 1.5;
     if (uRiverBox.z <= 0.0) return false;
     float eye = float(cameraPositionInt.y) + cameraPositionFract.y, y = eye + scene.y, level = length(scene.xz);
-    vec2 slope, was;
     vec4 own = td_fall_texel(side.y > 0.5 ? scene.xz : scene.xz - 0.5 * side.xz);
     td_fall_own = own;
     td_fall_looked = true;
     if (side.y < -0.5) {
         // (from below: the river's surface where the sheet does not reach, in a corner of the blocks that stands out)
         TdFall f = td_fall_of(own, y);
-        return in_air && f.on && y > f.lip - 0.4 && td_fall_sheet(scene.xz, f.foot + 0.5, slope) < TD_FALL_EDGE;
+        return in_air && f.on && y > f.lip - 0.4 && td_fall_sheet(scene.xz, f.foot + 0.5) < TD_FALL_EDGE;
     }
     if (side.y > 0.5) {
         // (what the sight comes to a block and more further down counts too: there the river's bed ends, in blocks)
         vec2 down = scene.xz * min(1.6 / max(-scene.y, 1e-3), 3.0 / max(level, 1e-3));
         TdFall ahead = td_fall_at(scene.xz + down, y);
-        if (ahead.on && y > ahead.lip - 0.4) td_fall_lip = td_fall_brink(td_fall_blocks(td_fall_sheet(scene.xz + down, ahead.foot + 0.5, slope)));
+        if (ahead.on && y > ahead.lip - 0.4) td_fall_lip = td_fall_brink(td_fall_blocks(td_fall_sheet(scene.xz + down, ahead.foot + 0.5)));
     } else {
         float a = td_fall_top(own, y);
         bool here = y < a + 0.02;
@@ -178,7 +197,7 @@ bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
     if (side.y < 0.5 && eye > f.lip + 0.02 && y < f.lip - 0.02) {
         // (where the sight comes down to the height of the lip: through the river's surface, or beside it)
         float k = (f.lip - eye) / scene.y;
-        float s = td_fall_sheet(scene.xz * k, over, slope);
+        float s = td_fall_sheet(scene.xz * k, over);
         vec4 there = td_fall_texel(scene.xz * k);
         if (s >= TD_FALL_EDGE && there.w > 0.5) {
             if (runs || abs(td_fall_top(there, f.lip) - f.lip) < 0.05) return true;
@@ -189,7 +208,8 @@ bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
             return false;
         }
     }
-    float s = td_fall_sheet(scene.xz, over, slope) - TD_FALL_EDGE;
+    float s = td_fall_sheet(scene.xz, over) - TD_FALL_EDGE;
+    bool end = false;
     if (s >= 0.0) {
         if (side.y > 0.5) {
             td_fall_from = td_fall_blocks(s + TD_FALL_EDGE);
@@ -198,27 +218,21 @@ bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
         }
         // (the sheet lies before this side: back to where the sight comes into it; but where no river is before it, by a bank
         // that ends lower down, the side is the sheet's own end)
-        bool end = td_fall_texel(scene.xz + 0.5 * side.xz).w < 0.5;
-        if (end) slope = vec2(0.0);
+        end = td_fall_texel(scene.xz + 0.5 * side.xz).w < 0.5;
         for (int i = 0; i < 6 && t > step - 0.95 && !end; i++) {
-            float s1 = td_fall_sheet(scene.xz * (1.0 + t - step), over, was) - TD_FALL_EDGE;
+            float s1 = td_fall_sheet(scene.xz * (1.0 + t - step), over) - TD_FALL_EDGE;
             if (s1 < 0.0) {
-                float k = s / (s - s1);
-                t -= step * k;
-                slope = mix(slope, was, k);
+                t -= step * s / (s - s1);
                 break;
             }
             t -= step;
             s = s1;
-            slope = was;
         }
     } else {
         bool met = false;
         for (int i = 0; i < (runs ? 11 : 6); i++) {
-            float s1 = td_fall_sheet(scene.xz * (1.0 + t + step), over, was) - TD_FALL_EDGE;
-            float k = s1 >= 0.0 ? s / (s - s1) : 1.0;
-            t += step * k;
-            slope = was;
+            float s1 = td_fall_sheet(scene.xz * (1.0 + t + step), over) - TD_FALL_EDGE;
+            t += s1 >= 0.0 ? step * s / (s - s1) : step;
             if (scene.y < -1e-3 && y + scene.y * t < f.foot) {   // (it comes to the pool before)
                 td_fall_lip = 0.0;
                 td_fall_scene = scene * (1.0 + (f.foot - y) / scene.y);
@@ -239,6 +253,7 @@ bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
     td_fall_scene = scene * (1.0 + t);
     if (eye < f.lip && td_fall_scene.y > f.lip - eye) return true;   // (over the lip and away)
     td_fall_scene.y = min(td_fall_scene.y, f.lip - eye);
+    vec2 slope = end ? vec2(0.0) : td_fall_slope(td_fall_scene.xz, over);
     td_fall_side = dot(slope, slope) > 1e-4 ? -normalize(vec3(slope.x, 0.0, slope.y)) : side;
     if (abs(td_fall_side.y) > 0.5) return false;
     td_fall_here = f;
@@ -275,17 +290,30 @@ void td_fall_corner(inout vec3 scene, inout mat3 turned) {
     if (abs(turned[2].y) > 0.5) turned = mat3(1.0, 0.0, 0.0, 0.0, 0.0, sign(turned[2].y), 0.0, sign(turned[2].y), 0.0);   // (level now)
 }
 
+// What td_foam_hash makes of its three products.
+vec4 td_fall_hash(uvec4 h) {
+    h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+    h = (h ^ (h >> 12u)) * 0x297a2d39u;
+    h ^= h >> 15u;
+    return vec4(h & 0xffffffu) * (1.0 / 16777215.0);
+}
+
 // Value noise of k cells a block across and m cells a second, x its value and yz its slope in x and z. The clock comes round
 // after 819.2 s: m times that must be whole.
 vec3 td_fall_noise(vec2 at, float time, int k, float m, uint salt) {
     vec2 q = (cameraPositionFract.xz + at) * float(k), i = floor(q), f = q - i;
     ivec2 c = cameraPositionInt.xz * k + ivec2(i);
     float s = time * m, j = floor(s), g = s - j, turn = 819.2 * m;
-    uint s0 = salt + uint(mod(j, turn)) * 8u, s1 = salt + uint(mod(j + 1.0, turn)) * 8u;
+    // (td_foam_hash of the cell's four corners, now and next: it multiplies x, y and the salt each by a number of its own,
+    // and one more of x is one more of that number)
+    const uvec3 by = uvec3(0x8da6b343u, 0xd8163841u, 0xcb1ab31fu);
+    uvec2 x = uint(c.x) * by.x + uvec2(0u, by.x), z = uint(c.y) * by.y + uvec2(0u, by.y);
+    uvec4 h = x.xyxy ^ z.xxyy;
+    vec4 now = td_fall_hash(h ^ (salt + uint(mod(j, turn)) * 8u) * by.z), next = td_fall_hash(h ^ (salt + uint(mod(j + 1.0, turn)) * 8u) * by.z);
     vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f) * float(k);
     g = g * g * (3.0 - 2.0 * g);
-    float a = mix(td_foam_hash(c, s0), td_foam_hash(c, s1), g), b = mix(td_foam_hash(c + ivec2(1, 0), s0), td_foam_hash(c + ivec2(1, 0), s1), g);
-    float d = mix(td_foam_hash(c + ivec2(0, 1), s0), td_foam_hash(c + ivec2(0, 1), s1), g), e = mix(td_foam_hash(c + ivec2(1, 1), s0), td_foam_hash(c + ivec2(1, 1), s1), g);
+    now = mix(now, next, g);
+    float a = now.x, b = now.y, d = now.z, e = now.w;
     float n = a - b - d + e;
     return vec3(a + (b - a) * u.x + (d - a) * u.y + n * u.x * u.y, du * (vec2(b - a, d - a) + n * u.yx));
 }
@@ -345,8 +373,7 @@ float td_fall_shut(float part) {
     }
     if (shut <= 0.0) return 0.0;
     // (only where the river itself is behind: past a corner of the lip the sight goes on through the open air)
-    vec2 slope;
-    return shut * smoothstep(0.70, 0.95, td_fall_sheet(td_fall_scene.xz * (1.0 + 1.6 / max(level, 0.5)), td_fall_here.foot + 0.5, slope));
+    return shut * smoothstep(0.70, 0.95, td_fall_sheet(td_fall_scene.xz * (1.0 + 1.6 / max(level, 0.5)), td_fall_here.foot + 0.5));
 }
 #endif
 

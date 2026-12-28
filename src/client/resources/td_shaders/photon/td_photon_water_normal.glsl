@@ -395,8 +395,7 @@ vec3 get_water_normal(
                 if (brink) {
                     // (where the sight goes on below the foot, out beyond the lip, the river's bed has ended before it)
                     if (td_wave_depth > fall.lip - fall.foot - 0.3) {
-                        vec2 slope;
-                        float past = td_fall_sheet(td_wave_scene.xz * (1.0 + (fall.foot + 0.3 - y) / min(td_wave_scene.y, -1e-3)), fall.foot + 0.5, slope);
+                        float past = td_fall_sheet(td_wave_scene.xz * (1.0 + (fall.foot + 0.3 - y) / min(td_wave_scene.y, -1e-3)), fall.foot + 0.5);
                         td_fall_lip = max(td_fall_lip, 1.0 - smoothstep(TD_FALL_EDGE - 0.1, TD_FALL_EDGE + 0.2, past));
                     }
                     float rim = 1.0 - smoothstep(0.0, 0.6, td_fall_from), light, part;
