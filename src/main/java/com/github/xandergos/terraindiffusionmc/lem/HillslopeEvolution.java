@@ -85,7 +85,8 @@ public final class HillslopeEvolution {
         final double[] kdt = new double[n], ddt = new double[n];
         for (int c = 0; c < n; c++) {
             ddt[c] = in.d[c] * p.dt;
-            kdt[c] = ddt[c] / Math.pow(in.lc[c], 2.0 * p.m + 1.0);
+            double lc = in.lc[c];
+            kdt[c] = ddt[c] / (p.m == 0.5 ? lc * lc : Math.pow(lc, 2.0 * p.m + 1.0));   // (the square of a float has no rounding)
         }
         final double[] pinned = p.pin > 0 ? blockMeans(in.z, w, h, p.pin) : null;
         final double[] share = pinned == null ? null : slopes(in.z, w, h, p.dx);
@@ -110,48 +111,41 @@ public final class HillslopeEvolution {
     }
 
     static final class Work {
-        final long[] heap;
-        final boolean[] seen;
+        final Turns turns;
         final byte[] state, wait;
         final int[] fifo;
         final double[] gx, gy, cp, dp, row;
 
         Work(int n, int side) {
-            heap = new long[n + 1];
-            seen = new boolean[n];
+            turns = new Turns(n);
             state = new byte[n];
             wait = new byte[n];
             fifo = new int[n + 1];
             gx = new double[n];
             gy = new double[n];
-            cp = new double[side];
-            dp = new double[side];
+            cp = new double[TOGETHER * side];
+            dp = new double[TOGETHER * side];
             row = new double[n];
         }
     }
 
+    /** Rows that are swept side by side: the cells of a row wait for one another, those of two rows do not. */
+    private static final int TOGETHER = 4;
     private static final int[] DI = {-1, -1, -1, 0, 0, 1, 1, 1}, DJ = {-1, 0, 1, -1, 1, -1, 0, 1};
     private static final double SQ2 = Math.sqrt(2.0);
     /** Rise per cell given to filled ground so it drains (m). */
     private static final double EPS = 2e-3;
 
-    /** Heap key: height (its float, ordered as an unsigned number) above, cell below. */
-    private static long key(double z, int c) {
-        int b = Float.floatToRawIntBits((float) z);
-        b = b < 0 ? ~b : b | 0x80000000;
-        return (long) b << 32 ^ 0x8000000000000000L | c;
-    }
-
     /** Filled surface, receivers-first order, steepest receiver and drainage area (m^2) of every cell. */
     static void route(double[] z, double[] f, int[] order, int[] rec, double[] area, boolean[] fixed, int w, int h,
                       double dx, Work wk) {
         final int n = w * h;
-        final long[] heap = wk.heap;
+        final Turns turns = wk.turns;
         final byte[] st = wk.state;   // 0 open, 1 seen, 2 seen and an end (edge, sea): takes water, gives none
         final int[] fifo = wk.fifo;
         final int[] off = {-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1};
         System.arraycopy(z, 0, f, 0, n);
-        int hs = 0;
+        turns.start(z, n);
         for (int c = 0; c < n; c++) st[c] = (byte) (fixed != null && fixed[c] ? 2 : 0);
         for (int j = 0; j < w; j++) st[j] = st[n - 1 - j] = 2;
         for (int i = 0; i < h; i++) st[i * w] = st[i * w + w - 1] = 2;
@@ -167,7 +161,7 @@ public final class HillslopeEvolution {
                     if (a >= 0 && b >= 0 && a < h && b < w) open |= st[a * w + b] == 0;
                 }
             }
-            if (open) hs = push(heap, hs, key(z[c], c));
+            if (open) turns.put(z[c], c);
         }
         // the flood: up a slope and through a pit cells follow one another in a plain queue; only a cell with lower
         // open ground beside it waits its turn by height (Zhou, Sun and Fu 2016)
@@ -176,10 +170,8 @@ public final class HillslopeEvolution {
             int c;
             boolean turn = false;
             if (head < tail) c = fifo[head++];
-            else if (hs > 0) {
+            else if ((c = turns.next()) >= 0) {
                 head = tail = 0;
-                c = (int) heap[1];
-                hs = pop(heap, hs);
                 turn = true;
             } else break;
             double fc = f[c], lift = fc + EPS;
@@ -196,7 +188,7 @@ public final class HillslopeEvolution {
                         break;
                     }
                     if (waits) {
-                        hs = push(heap, hs, key(fc, c));
+                        turns.put(fc, c);
                         continue;
                     }
                 }
@@ -310,28 +302,82 @@ public final class HillslopeEvolution {
         return s * Double.longBitsToDouble(b / 10 + 4146464176920015872L);
     }
 
-    private static int push(long[] a, int n, long k) {
-        int i = ++n;
-        while (i > 1 && a[i >> 1] > k) {
-            a[i] = a[i >> 1];
-            i >>= 1;
-        }
-        a[i] = k;
-        return n;
-    }
+    /**
+     * Cells waiting for their turn, the lowest first (of two as low the one with the smaller number). They come out in rising
+     * order and none is put in that is lower than the last one out, so only those of the lowest step of height are kept in
+     * order, in a heap, and the others just by their step.
+     */
+    private static final class Turns {
+        private static final int STEPS = 1024;
+        private final int[] first = new int[STEPS], after;
+        private final float[] height;
+        private final long[] heap;
+        private int size, step;
+        private float low, scale;
 
-    private static int pop(long[] a, int n) {
-        long k = a[n--];
-        int i = 1;
-        while (2 * i <= n) {
-            int c = 2 * i;
-            if (c < n && a[c + 1] < a[c]) c++;
-            if (a[c] >= k) break;
-            a[i] = a[c];
-            i = c;
+        Turns(int n) {
+            after = new int[n];
+            height = new float[n];
+            heap = new long[n + 1];
         }
-        a[i] = k;
-        return n;
+
+        void start(double[] z, int n) {
+            double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+            for (int c = 0; c < n; c++) {
+                double v = z[c];
+                lo = v < lo ? v : lo;
+                hi = v > hi ? v : hi;
+            }
+            low = (float) lo;
+            scale = hi > lo ? (float) ((STEPS - 1) / (hi - lo)) : 0f;
+            size = step = 0;
+            Arrays.fill(first, -1);
+        }
+
+        void put(double z, int c) {
+            float v = (float) z;
+            int s = Math.min(STEPS - 1, (int) ((v - low) * scale));
+            if (s <= step) {
+                push(v, c);
+                return;
+            }
+            height[c] = v;
+            after[c] = first[s];
+            first[s] = c;
+        }
+
+        /** Takes out the cell whose turn it is; -1: none is left. */
+        int next() {
+            while (size == 0) {
+                if (++step >= STEPS) return -1;
+                for (int c = first[step]; c >= 0; c = after[c]) push(height[c], c);
+            }
+            final long[] a = heap;
+            int c = (int) a[1], n = size--, i = 1;
+            long k = a[n--];
+            while (2 * i <= n) {
+                int q = 2 * i;
+                if (q < n && a[q + 1] < a[q]) q++;
+                if (a[q] >= k) break;
+                a[i] = a[q];
+                i = q;
+            }
+            a[i] = k;
+            return c;
+        }
+
+        private void push(float v, int c) {
+            final long[] a = heap;
+            // height (its float, ordered as an unsigned number) above, cell below
+            int b = Float.floatToRawIntBits(v), i = ++size;
+            b = b < 0 ? ~b : b | 0x80000000;
+            long k = (long) b << 32 ^ 0x8000000000000000L | c;
+            while (i > 1 && a[i >> 1] > k) {
+                a[i] = a[i >> 1];
+                i >>= 1;
+            }
+            a[i] = k;
+        }
     }
 
     /** Implicit stream-power incision, n = 1 (Braun and Willett 2013). */
@@ -378,7 +424,28 @@ public final class HillslopeEvolution {
                 gy[o + j] = hq * (ddt[o + j] + ddt[dn + j]) / (1.0 - Math.min(cap, (a * a + b * b) / (s * s)));
             }
         }
-        for (int i = 0; i < h; i++) {
+        int i0 = 0;
+        for (; i0 + TOGETHER <= h; i0 += TOGETHER) {
+            for (int j = 0; j < w; j++) {
+                for (int k = 0; k < TOGETHER; k++) {
+                    int c = (i0 + k) * w + j, a = TOGETHER * j + k;
+                    double gl = j > 0 ? gx[c - 1] : 0, gr = j < w - 1 ? gx[c] : 0;
+                    if (fixed != null && fixed[c]) gl = gr = 0;
+                    double dd = 1 + gl + gr - (j > 0 ? gl * cp[a - TOGETHER] : 0);
+                    cp[a] = gr / dd;
+                    dp[a] = (z[c] + (j > 0 ? gl * dp[a - TOGETHER] : 0)) / dd;
+                }
+            }
+            double x0 = 0, x1 = 0, x2 = 0, x3 = 0;
+            for (int j = w - 1, a = TOGETHER * j, c = i0 * w + j; j >= 0; j--, a -= TOGETHER, c--) {
+                boolean on = j < w - 1;
+                z[c] = x0 = dp[a] + (on ? cp[a] * x0 : 0);
+                z[c + w] = x1 = dp[a + 1] + (on ? cp[a + 1] * x1 : 0);
+                z[c + 2 * w] = x2 = dp[a + 2] + (on ? cp[a + 2] * x2 : 0);
+                z[c + 3 * w] = x3 = dp[a + 3] + (on ? cp[a + 3] * x3 : 0);
+            }
+        }
+        for (int i = i0; i < h; i++) {
             int o = i * w;
             for (int j = 0; j < w; j++) {
                 int c = o + j;
@@ -417,7 +484,13 @@ public final class HillslopeEvolution {
     private static double[] blockMeans(double[] z, int w, int h, int s) {
         int bw = w / s, bh = h / s;
         double[] m = new double[bw * bh];
-        for (int i = 0; i < bh * s; i++) for (int j = 0; j < bw * s; j++) m[i / s * bw + j / s] += z[i * w + j];
+        for (int i = 0; i < bh * s; i++) {
+            for (int b = 0, k = i / s * bw, c = i * w; b < bw; b++, k++) {
+                double t = m[k];
+                for (int e = c + s; c < e; c++) t += z[c];
+                m[k] = t;
+            }
+        }
         for (int k = 0; k < m.length; k++) m[k] /= s * s;
         return m;
     }
@@ -433,17 +506,23 @@ public final class HillslopeEvolution {
      */
     private static void slide(double[] z, float[] rest, int w, int h, double dx, boolean[] fixed) {
         final double[] was = z.clone();
-        for (int k = 0; k < 4; k++) {
+        boolean moved = true;
+        // (where one sweep finds nothing too steep the others find nothing either)
+        for (int k = 0; k < 4 && moved; k++) {
             boolean down = k < 2, right = k == 0 || k == 3;
+            moved = false;
             for (int i = down ? 0 : h - 1; i >= 0 && i < h; i += down ? 1 : -1) {
-                int o = i * w, up = i > 0 ? -w : w, dn = i < h - 1 ? w : -w;
-                for (int j = right ? 0 : w - 1; j >= 0 && j < w; j += right ? 1 : -1) {
+                int o = i * w, up = i > 0 ? -w : w, dn = i < h - 1 ? w : -w, step = right ? 1 : -1;
+                for (int j = right ? 0 : w - 1; j >= 0 && j < w; j += step) {
                     int c = o + j;
-                    double a = Math.min(z[j > 0 ? c - 1 : c + 1], z[j < w - 1 ? c + 1 : c - 1]), b = Math.min(z[c + up], z[c + dn]);
-                    double g = rest[c] * dx, lo = Math.min(a, b);
-                    if (z[c] <= lo + 0.70710678 * g || fixed != null && fixed[c]) continue;
+                    double l = z[j > 0 ? c - 1 : c + 1], r = z[j < w - 1 ? c + 1 : c - 1], u = z[c + up], v = z[c + dn];
+                    double a = l < r ? l : r, b = u < v ? u : v, g = rest[c] * dx, lo = a < b ? a : b, zc = z[c];
+                    if (zc <= lo + 0.70710678 * g || fixed != null && fixed[c]) continue;
                     double d = a - b, most = d * d >= g * g ? lo + g : 0.5 * (a + b + Math.sqrt(2.0 * g * g - d * d));
-                    if (z[c] > most) z[c] = most;
+                    if (zc > most) {
+                        z[c] = most;
+                        moved = true;
+                    }
                 }
             }
         }
@@ -463,7 +542,7 @@ public final class HillslopeEvolution {
                 k[i * bw + j] = t * t * (3.0 - 2.0 * t);
             }
         }
-        spread(k, bw, bh, s, w, h, (q, v) -> out[q] = v);
+        for (int i = 0; i < h; i++) spread(k, bw, bh, s, w, i, out, i * w);
         return out;
     }
 
@@ -472,29 +551,27 @@ public final class HillslopeEvolution {
         int bw = w / s, bh = h / s;
         double[] m = blockMeans(z, w, h, s);
         for (int k = 0; k < m.length; k++) m[k] = (target[k] - m[k]) * (shares == null ? 1.0 : shares[k]);
-        spread(m, bw, bh, s, w, h, (q, v) -> {
-            if (fixed == null || !fixed[q]) z[q] += share == null ? v : v * share[q];
-        });
-    }
-
-    private interface Cell {
-        void take(int q, double v);
-    }
-
-    /** Hands every cell the bilinear value of a field given at the centres of blocks of s x s cells. */
-    private static void spread(double[] m, int bw, int bh, int s, int w, int h, Cell to) {
+        double[] row = new double[w];
         for (int i = 0; i < h; i++) {
-            double u = (i + 0.5) / s - 0.5;
-            int a = (int) Math.floor(u);
-            double tu = u - a;
-            int a0 = Math.max(0, Math.min(bh - 1, a)) * bw, a1 = Math.max(0, Math.min(bh - 1, a + 1)) * bw;
-            for (int j = 0; j < w; j++) {
-                double v = (j + 0.5) / s - 0.5;
-                int b = (int) Math.floor(v);
-                double tv = v - b;
-                int b0 = Math.max(0, Math.min(bw - 1, b)), b1 = Math.max(0, Math.min(bw - 1, b + 1));
-                to.take(i * w + j, (m[a0 + b0] * (1 - tv) + m[a0 + b1] * tv) * (1 - tu)
-                        + (m[a1 + b0] * (1 - tv) + m[a1 + b1] * tv) * tu);
+            spread(m, bw, bh, s, w, i, row, 0);
+            for (int j = 0, q = i * w; j < w; j++, q++) if (fixed == null || !fixed[q]) z[q] += share == null ? row[j] : row[j] * share[q];
+        }
+    }
+
+    /** The bilinear values, on the cells of row i, of a field given at the centres of blocks of s x s cells. */
+    private static void spread(double[] m, int bw, int bh, int s, int w, int i, double[] out, int at) {
+        double u = (i + 0.5) / s - 0.5;
+        int a = (int) Math.floor(u);
+        double tu = u - a;
+        int a0 = Math.max(0, Math.min(bh - 1, a)) * bw, a1 = Math.max(0, Math.min(bh - 1, a + 1)) * bw;
+        for (int j = 0; j < w; ) {
+            // (cells between the same two centres)
+            int b = (int) Math.floor((j + 0.5) / s - 0.5), b0 = Math.max(0, Math.min(bw - 1, b)), b1 = Math.max(0, Math.min(bw - 1, b + 1));
+            double m00 = m[a0 + b0], m01 = m[a0 + b1], m10 = m[a1 + b0], m11 = m[a1 + b1];
+            for (; j < w; j++) {
+                double tv = (j + 0.5) / s - 0.5 - b;
+                if (tv >= 1) break;
+                out[at + j] = (m00 * (1 - tv) + m01 * tv) * (1 - tu) + (m10 * (1 - tv) + m11 * tv) * tu;
             }
         }
     }

@@ -187,6 +187,7 @@ public final class WorldScaleManager {
         WorldFlora.set(WorldFlora.CURRENT);
         WorldSeaIce.set(WorldSeaIce.CURRENT);   // feature versions
         WorldSoils.set(WorldSoils.CURRENT);
+        WorldShapes.set(WorldShapes.CURRENT);
         WorldSlopes.reset();
         WorldDunes.reset();
         // --- disturbance (feat-disturbance) ---
@@ -364,9 +365,9 @@ public final class WorldScaleManager {
                         com.github.xandergos.terraindiffusionmc.weather.Season.dayIndex(serverWorld.getOverworldClockTime())),
                 WorldFarming.current().id);
         LOGGER.info("Terrain Diffusion: planet version {}, coast version {}, sea ice version {}, soil version {}, "
-                        + "desert version {}, glacial version {}, waterfalls version {}",
+                        + "desert version {}, glacial version {}, waterfalls version {}, shapes version {}",
                 WorldPlanet.version(), WorldCoast.version(), WorldSeaIce.version(), WorldSoils.version(),
-                WorldDesert.version(), WorldGlacial.version(), WorldFalls.version());
+                WorldDesert.version(), WorldGlacial.version(), WorldFalls.version(), WorldShapes.version());
         // --- disturbance (feat-disturbance) ---
         WorldDisturbance.initialize(serverWorld, startingNewWorld);
     }

@@ -25,10 +25,10 @@ import java.util.*;
  *
  * <pre>
  * java -Xmx560m -cp (test classes, main classes, resources, Minecraft and libraries) \
- *     com.github.xandergos.terraindiffusionmc.pipeline.WorldSwitchCheck GAMEDIR SUMS fresh|switch|keys WORLD...|all
+ *     com.github.xandergos.terraindiffusionmc.pipeline.WorldSwitchCheck GAMEDIR SUMS fresh|switch|keys WORLD...|all|endless
  * </pre>
  * GAMEDIR needs the folder terrain-diffusion-models with the model files and an empty folder config. SUMS is a folder: one
- * file of checksums per world, and the places. {@code all}: every world but the one with plates, which needs 1.5 GB. Exit code 0 when all agree.
+ * file of checksums per world, and the places. {@code keys} makes what it needs in both ({@code gradle worldKeysCheck}). {@code all}: every world but the one with plates, which needs 1.5 GB; {@code endless}: without the planet too, whose map takes half a minute of a processor each time. Exit code 0 when all agree.
  */
 public final class WorldSwitchCheck {
     /** How a world differs from the first one: options of the file, and what is set after everything else. */
@@ -63,6 +63,7 @@ public final class WorldSwitchCheck {
         setting("older_terrain", () -> WorldTerrain.set(WorldTerrain.NATURAL_RIVERS));
         setting("older_relief", () -> WorldRelief.set(WorldRelief.CHANNELS));
         setting("no_troughs", () -> WorldGlacial.set(WorldGlacial.CLASSIC));
+        setting("older_shapes", () -> WorldShapes.set(WorldShapes.BEFORE));
         setting("closed_seas", () -> WorldSeaIce.set(WorldSeaIce.CLASSIC));
         setting("no_beaches", () -> WorldCoast.set(WorldCoast.CLASSIC));
         setting("no_falls", () -> WorldFalls.set(WorldFalls.NONE));
@@ -116,6 +117,9 @@ public final class WorldSwitchCheck {
     private static volatile boolean cold;
     private static final float COLDER = 25f;
 
+    /** For their keys alone the worlds are not closed between each other: that makes the terrain ready once more each time. */
+    private static boolean onlyKeys;
+
     private static void models() {
         OnnxModel.stand = (name, inputs) -> {
             float[] out = new StandInModels().run(name, inputs);
@@ -138,7 +142,7 @@ public final class WorldSwitchCheck {
         clear.setAccessible(true);
         clear.invoke(null);
         try {
-            LocalTerrainProvider.class.getMethod("closeWorld").invoke(null);   // the last world's server stops
+            if (!onlyKeys) LocalTerrainProvider.class.getMethod("closeWorld").invoke(null);   // the last world's server stops
         } catch (NoSuchMethodException e) {
             // (before it existed)
         }
@@ -448,6 +452,7 @@ public final class WorldSwitchCheck {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         Path gameDir = Path.of(a[0]), sums = Path.of(a[1]);
+        if (a[2].equals("keys")) StandInModels.files(gameDir);
         Class<?> fl = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
         Object loader = fl.getField("INSTANCE").get(null);
         Method sgd = fl.getDeclaredMethod("setGameDir", Path.class);
@@ -460,9 +465,8 @@ public final class WorldSwitchCheck {
         worlds();
         Files.createDirectories(sums);
         List<String> to = new ArrayList<>(List.of(a).subList(3, a.length));
-        if (to.contains("all")) {
-            to.remove("all");
-            for (String w : WORLDS.keySet()) if (!to.contains(w) && !w.equals("planet_plates")) to.add(w);
+        for (String every : List.of("all", "endless")) if (to.remove(every)) {
+            for (String w : WORLDS.keySet()) if (!to.contains(w) && !w.equals("planet_plates") && (every.equals("all") || !w.equals("planet"))) to.add(w);
         }
         if (a[2].equals("fresh")) {
             if (!Files.exists(sums.resolve("places.txt"))) to.add(0, "first");
@@ -491,7 +495,7 @@ public final class WorldSwitchCheck {
         }
         models();
         PipelineModels.load();
-        if (a[2].equals("keys")) {
+        if (onlyKeys = a[2].equals("keys")) {
             int same = keys(to);
             putBack();
             say(same == 0 ? "ALL " + to.size() + " WORLDS HAVE A KEY OF THEIR OWN" : same + " WORLDS SHARE A KEY WITH ANOTHER");

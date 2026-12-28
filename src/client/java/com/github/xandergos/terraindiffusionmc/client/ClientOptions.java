@@ -84,7 +84,7 @@ public final class ClientOptions {
         flag("wave_foam", true, CLOUDS, ClientSettings::waveFoam, ClientSettings::setWaveFoam).in("waves");
         choice("surf", ClientSettings.Surf.MEDIUM, CLOUDS, ClientSettings::surf, ClientSettings::setSurf).in("waves");
         flag("waves_player_scale", true, CLOUDS, ClientSettings::wavesPlayerScale, ClientSettings::setWavesPlayerScale).in("waves");
-        flag("river_wakes", true, CLOUDS, ClientSettings::riverWakes, ClientSettings::setRiverWakes).in("waves");
+        choice("river_wakes", ClientSettings.RiverWakes.NEAR, CLOUDS, ClientSettings::riverWakes, ClientSettings::setRiverWakes).alias("off", "false").in("waves");
         if (ClientSettings.WORLD_CURVE_OFFERED) {
             choice("world_curve", ClientSettings.WorldCurve.OFF, CLOUDS, ClientSettings::worldCurve, ClientSettings::setWorldCurve).in("horizon");
         }

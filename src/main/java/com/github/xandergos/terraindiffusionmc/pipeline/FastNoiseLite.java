@@ -417,6 +417,36 @@ public class FastNoiseLite implements java.io.Serializable
     }
 
     /// <summary>
+    /// How far one may go from (x, y) in the 2D cellular pattern of this noise and still have the same point nearest, and
+    /// so the same CellValue; 0 or less: not at all for sure
+    /// </summary>
+    double cellRoom(float x, float y)
+    {
+        x *= mFrequency;
+        y *= mFrequency;
+        int xr = FastRound(x), yr = FastRound(y);
+        float jitter = 0.43701595f * mCellularJitterModifier;
+        double near = Double.MAX_VALUE, next = Double.MAX_VALUE;
+        // (points three cells off are farther than two of these always are)
+        for (int xi = xr - 2; xi <= xr + 2; xi++)
+        {
+            for (int yi = yr - 2; yi <= yr + 2; yi++)
+            {
+                int idx = Hash(mSeed, xi * PrimeX, yi * PrimeY) & (255 << 1);
+                double d = Math.hypot((double) xi - x + RandVecs2D[idx] * jitter, (double) yi - y + RandVecs2D[idx | 1] * jitter);
+                if (d < near)
+                {
+                    next = near;
+                    near = d;
+                }
+                else if (d < next) next = d;
+            }
+        }
+        // (nearer than 1 it is one of the nine points that are looked at from any place)
+        return Math.min(0.5 * (next - near), 1.0 - near) - 1e-4;
+    }
+
+    /// <summary>
     /// 3D noise at a place in the world, see at(x, y)
     /// </summary>
     public float at(double x, double y, double z)

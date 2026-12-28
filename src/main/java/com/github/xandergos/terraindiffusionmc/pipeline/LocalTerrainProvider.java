@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
+import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
@@ -7,6 +9,7 @@ import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -373,7 +376,9 @@ public final class LocalTerrainProvider {
     static {
         com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow = () -> {
             Job<?> r = RUNNING.get();
-            if (r != null && (r.unwanted() || r.priority == BACKGROUND && othersWait())) throw new Unwanted();
+            if (r != null && (r.unwanted() || r.priority == BACKGROUND && othersWait()
+                    // (whatever it is that waits, and however it came into the queue)
+                    || r.priority == AHEAD && !INFERENCE_EXECUTOR.getQueue().isEmpty())) throw new Unwanted();
             Behind.giveWay();   // (only for its own jobs: the distant view has a place of its own after them)
         };
     }
@@ -488,6 +493,7 @@ public final class LocalTerrainProvider {
         long t0 = System.nanoTime();
         modelDetailMode = TerrainDiffusionConfig.experimentalModelDetail();
         pipeline.setWorld(seed, continents, planet);
+        aheadOf = null;
         instanceSeed = seed;
         instanceContinents = continents;
         instancePlanet = planet;
@@ -929,6 +935,7 @@ public final class LocalTerrainProvider {
         f |= (RiverDeltas.on() ? 1 : 0) << 16;                                               // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() << 17;      // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() << 18;      // 1 bit (which mouths get them)
+        f |= com.github.xandergos.terraindiffusionmc.world.WorldShapes.version() << 19;      // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldSeaDepth.version() << 20;    // 1 bit (rivers are cut in blocks)
         return f;
     }
@@ -1295,6 +1302,41 @@ public final class LocalTerrainProvider {
         return a;
     }
 
+    /** Something worked out when it is first asked for, and once only. */
+    private static final class Once<T> implements java.util.function.Supplier<T> {
+        private java.util.function.Supplier<T> from;
+        private T is;
+
+        Once(java.util.function.Supplier<T> from) {
+            this.from = from;
+        }
+
+        @Override
+        public T get() {
+            if (from != null) is = from.get();
+            from = null;
+            return is;
+        }
+    }
+
+    /** Nearness to open water of the columns of a tile and a ring of one block (see {@link WaterContext#waterNear()}), or null without rivers. */
+    private float[] waterNear(int i1, int j1, int H, int W, int scale) {
+        float[][] near = rivers() == null ? null : WaterContext.waterNear(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers());
+        return near == null ? null : near[0];
+    }
+
+    /** The lakes of the cells within four pixels of native pixels (i1, j1) to (i2, j2). */
+    private List<RiverRouter.Lake> lakesNear(int i1, int j1, int i2, int j2) {
+        List<RiverRouter.Lake> lakes = new ArrayList<>();
+        if (rivers() == null) return lakes;
+        for (int ci = Math.floorDiv(i1 - 4, HydroNetwork.CELL); ci <= Math.floorDiv(i2 + 4, HydroNetwork.CELL); ci++) {
+            for (int cj = Math.floorDiv(j1 - 4, HydroNetwork.CELL); cj <= Math.floorDiv(j2 + 4, HydroNetwork.CELL); cj++) {
+                lakes.addAll(rivers().cell(ci, cj).lakes);
+            }
+        }
+        return lakes;
+    }
+
     /**
      * Blends a tile {@code a} near a pole with {@code b}, the same rows half way round the planet: heights by
      * {@link com.github.xandergos.terraindiffusionmc.world.WorldPlanet#poleOwnWeight}, biomes and water from one or
@@ -1498,23 +1540,39 @@ public final class LocalTerrainProvider {
 
     /**
      * Grows the deltas a little way on from this tile while no tile waits, so that whoever comes to one finds it ready. A tile
-     * that is asked for meanwhile ends it before the next window of a model; what is missing is done after that tile. It ends
-     * too when the world's server stops ({@link #dropWorld}).
+     * that is asked for meanwhile, or anything else, ends it before the next window of a model; what is missing is done after
+     * that. It ends for good when the world's server stops ({@link #dropWorld}).
      */
     private void lookAhead(int i1, int j1, int i2, int j2) {
-        if (!RiverDeltas.on() || !AHEAD_WAITS.compareAndSet(false, true)) return;
-        int scale = WorldScaleManager.getCurrentScale();
-        RiverDeltas deltas = pipeline.deltas();
-        Wish wish = new Wish(), of = world;
+        if (!RiverDeltas.on()) return;
+        aheadOf = new int[]{i1, j1, i2, j2};
+        growAhead();
+    }
+
+    /** The blocks of the tile made last, null as long as the open world has none. On the inference thread only. */
+    private int[] aheadOf;
+
+    private void growAhead() {
+        if (!AHEAD_WAITS.compareAndSet(false, true)) return;   // (one is enough: it looks for the last tile when its turn comes)
+        Wish wish = new Wish();
         INFERENCE_EXECUTOR.execute(new Job<>(() -> {
             AHEAD_WAITS.set(false);
+            Wish of = world;
+            int[] a = aheadOf;
+            if (a == null) return null;
+            int scale = WorldScaleManager.getCurrentScale();
+            boolean more = true;
             aheadRuns = wish;
             try {
-                while (!wish.gone && !of.gone && INFERENCE_EXECUTOR.getQueue().isEmpty() && deltas == pipeline.deltas()
-                        && deltas.ahead(Math.floorDiv(i1, scale), Math.floorDiv(j1, scale), Math.ceilDiv(i2, scale), Math.ceilDiv(j2, scale)));
+                while (more && !wish.gone && !of.gone && INFERENCE_EXECUTOR.getQueue().isEmpty())
+                    more = pipeline.deltas().ahead(Math.floorDiv(a[0], scale), Math.floorDiv(a[1], scale), Math.ceilDiv(a[2], scale), Math.ceilDiv(a[3], scale));
+            } catch (Unwanted e) {
+                // (it gave way; the windows made by then are kept)
             } finally {
                 aheadRuns = null;
             }
+            // whatever it gave way to is done first, as everything goes before AHEAD
+            if (more && !of.gone) growAhead();
             return null;
         }, AHEAD, wish));
     }
@@ -1919,6 +1977,12 @@ public final class LocalTerrainProvider {
                     H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink(),
                     over);
         }
+        Once<float[]> nearWater = new Once<>(() -> waterNear(i1, j1, H, W, scale));
+        if (com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured()) {
+            // (here the ring of one block round the tile is as whole as the tile: dunes are laid on the tile's own blocks only,
+            // so after them two tiles would not agree on the blocks along their edge)
+            SingleBlocks.mend(elevOutBig, nearWater, rivers == null ? null : rivers.water(), H, W, pixelSizeM);
+        }
         // feat-desert: heightmap dunes, on the finished ground (after the drainage gullies, which would otherwise
         // be cut and fanned over the sand); biomes still use elevSmooth
         DesertDunes.Tile desert = null;
@@ -1936,14 +2000,24 @@ public final class LocalTerrainProvider {
                             : () -> DesertDunes.besideWater(H, W, i1, j1, scale, pixelSizeM, rivers(), elevOutBig, elevUp, cropI1, cropJ1));
         }
         // rockfall talus: where the debris of the cliffs lands (sorting zones), and the wedge it builds at their foot
-        Talus.Tile talus = null;
+        short[] talus = null;
         if (scale >= 2 && com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus()) {
-            talus = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
-                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, rivers(), z, gh, gw, r0, c0, per, scale, cacheStamp()));
-            if (talus.raises()) {
-                float[] near = rivers() == null ? null
-                        : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();
-                Talus.applyRaise(elevOutBig, talus, rivers == null ? null : rivers.water(), near, H, W);
+            if (com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured()) {
+                Talus.Tile t = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
+                        : HillRelief.forScree(pipeline, rivers(), scale, cacheStamp()),
+                        lakesNear(i1n, j1n, i2n, j2n));
+                if (t.raises()) {
+                    Talus.applyRaise(elevOutBig, t, rivers == null ? null : rivers.water(), rivers == null ? null : rivers.flow(),
+                            nearWater.get(), H, W, i1 - 1, j1 - 1, pixelSizeM);
+                }
+                talus = t.cls;
+            } else {
+                TalusBefore.Tile t = TalusBefore.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
+                        : (z, r0, c0, gh, gw, per) -> HillRelief.benchesBefore(pipeline, rivers(), z, gh, gw, r0, c0, per, scale, cacheStamp()));
+                if (t.raises()) {
+                    TalusBefore.applyRaise(elevOutBig, t, rivers == null ? null : rivers.water(), waterNear(i1, j1, H, W, scale), H, W);
+                }
+                talus = t.cls;
             }
         }
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
@@ -1990,7 +2064,7 @@ public final class LocalTerrainProvider {
         if (desert != null) data.desert = desert.classes();   // feat-desert
         if (talus != null) {
             data.talus = new short[H][W];
-            for (int r = 0; r < H; r++) System.arraycopy(talus.cls, r * W, data.talus[r], 0, W);
+            for (int r = 0; r < H; r++) System.arraycopy(talus, r * W, data.talus[r], 0, W);
         }
         if (glacial != null) data.glacial = new GlacialDeposits.Tile(glacial, i1p, j1p, nH, nW, scale, i1, j1);
         return data;

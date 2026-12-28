@@ -12,7 +12,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 
 /**
- * Self-checking test (run its main with a game folder that holds the terrain models; only their settings are read): the
+ * Self-checking test (run its main with a folder for a game, which is made if need be; {@code gradle behindCheck}): the
  * queue of the terrain models. Work done ahead of time waits behind the game's tiles, goes first once somebody waits for
  * it, and ends when the world is closed.
  */
@@ -91,6 +91,7 @@ public class BehindCheck {
     }
 
     public static void main(String[] a) throws Exception {
+        StandInModels.files(java.nio.file.Path.of(a[0]));
         game(java.nio.file.Path.of(a[0]));
         var f = LocalTerrainProvider.class.getDeclaredField("INFERENCE_EXECUTOR");
         f.setAccessible(true);
@@ -135,6 +136,27 @@ public class BehindCheck {
         t.start();
         t.join(5000);
         check("world closed before it began: nothing is asked", end.size() == 1 && end.get(0) instanceof CancellationException && ran.isEmpty());
+
+        // deltas are grown ahead of the tiles while settlements made ahead of time ask for something: the settlements go first
+        ran.clear();
+        CountDownLatch grows = new CountDownLatch(1), asked = new CountDownLatch(1);
+        queue.execute((Runnable) job.newInstance((Callable<Void>) () -> {
+            for (int k = 0; k < 3; k++) {
+                com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow.run();
+                ran.add("delta" + k);
+                grows.countDown();
+                asked.await();
+            }
+            return null;
+        }, 4));
+        grows.await();
+        t = ahead(1, end);
+        end.clear();
+        t.start();
+        until(1);
+        asked.countDown();
+        t.join(5000);
+        check("deltas grown ahead of the tiles give way to settlements made ahead: " + ran, ran.equals(List.of("delta0", "ahead0")) && end.isEmpty());
 
         // a tile comes while something made ahead is under way: it goes in between two windows of the models
         ran.clear();
