@@ -385,6 +385,8 @@ final class FloraFields {
 
                 float sv = smooth(0.05f, 0.25f, sea) * (1f - smooth(Math.max(2f, mpb), Math.max(4f, 2f * mpb), eCol));
                 if (b != null) sv = Math.max(sv, saltBiome(b));
+                // an islet carries a lens of fresh water under its middle (Laura on Majuro: fresh up to 30 m from the lagoon's shore)
+                if (islet != null && islet[k] > 0) sv *= 1f - 0.9f * (islet[k] - 1) / 99f;
                 sal[k] = sv;
 
                 if (d.water != null && d.water[lz][lx] != HeightmapData.NO_WATER) {

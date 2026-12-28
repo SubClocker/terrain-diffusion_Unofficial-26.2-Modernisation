@@ -234,6 +234,10 @@ reef; the size of the ring, the warmth, the sinking, the waves and the tide come
 the rim of Rangiroa. The outline of the ring and the lengths of its islets are drawn by the seed, with the spread measured on 8 real atolls.
 How many deep passes stay open follows the tide.
 
+**What grows on the islets** follows the mod's own rule for plants, by climate: mostly coconut palms, with figs and a few others between them. The beach is bare, and
+40 m from the shore they stand as thick as they can. The ground is salt at the shore and fresh in the middle, as under real islets, where rain
+floats on the sea water (measured at Laura on Majuro: fresh up to 30 m from the lagoon). That keeps mangroves to the edge.
+
 **Set by hand:** the height of the islets, their distance from the edge, the strip where the waves break, the grooves on the front, the heads
 in the lagoon, the size of a deep pass and where it lies. All but the last lie within what was measured on real reefs, mostly on Bikini and its neighbours; the grooves are about
 twice as far apart as real ones, because a real groove is narrower than a block at most scales. Which coral stands where (robust kinds and dead rock where the waves break, branching kinds behind, sand and
@@ -268,7 +272,7 @@ in warm water 48 %, and many of the others went under within a million years the
 years in the middle, in Hawaii after about 15.
 
 Sources: Emery, Tracey and Ladd 1954 (Bikini, Enewetak, Rongelap, Rongerik), Moore 1987 and Clague and Sherrod 2014 (the Hawaiian chain), all U.S. Geological Survey;
-Bruyère and others 2023 (Raroia, Takapoto, Takaroa), Earth System Science Data.
+Bruyère and others 2023 (Raroia, Takapoto, Takaroa), Earth System Science Data. The fresh water of Laura: U.S. Geological Survey, Scientific Investigations Report 2005-5098.
 
 ### Arc volcanoes
 
