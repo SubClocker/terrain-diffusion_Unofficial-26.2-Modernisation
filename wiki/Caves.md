@@ -113,6 +113,32 @@ setting for it yet.
 A cave's own measures count one block as one metre at every scale, as houses and trees do: at 3.75 m a block most real passages
 would be thinner than a block. Rock layers, hills and rivers keep their real metres.
 
+## Against surveyed caves
+
+Nine networks of three cells of real model ground were measured the way two studies measure surveyed caves. The limits are the
+smallest and the largest value among the real caves. They were written down before the networks were measured, and nothing was
+changed afterwards. One block counts as one metre.
+
+| | real caves | networks here | within |
+|---|---|---|---|
+| winding: length of a passage by the straight distance | 1.12 to 1.54 | 1.10 to 1.18 | 6 of 9 |
+| ways at a crossing, dead ends counted as one | 1.75 to 2.57 | 1.53 to 1.91 | 5 of 9 |
+| loops (Howard's alpha) | 0 to 15.6 % | 0 to 4.9 % | 9 of 9 |
+| **how much lengths between crossings differ** (standard deviation by mean) | 90 to 256 % | 60 to 96 % | **1 of 9** |
+| length between crossings | 8 to 332 m | 59 to 97 blocks | 9 of 9 |
+| spread of directions (1 = all alike) | 0.75 to 1.00 | 0.94 to 0.99 | 9 of 9 |
+| crossings beside crossings (correlation) | -0.56 to -0.15 | -0.52 to -0.05 | 6 of 9 |
+| width by height, mean | 0.25 to 2.77 | 1.30 | 1 of 1 |
+| radius, median | 0.4 to 4.8 m | 2.6 blocks | 1 of 1 |
+
+So passages have a natural size and shape, though they are wider than most: half of the real caves have a median radius below 1.2 m.
+They run too straight and are too even in length: real caves have many short side passages and a few very long ones. A network here
+covers a whole region and falls into up to 32 separate caves, while each surveyed cave is one. That is part of why there are few
+ways at a crossing. No study that was open to read gives the share of dry and flooded passages.
+
+Winding to correlation: Collon and others 2017, *Geomorphology* 283 (31 to 34 caves, corrected author copy of 2021). Width and
+radius: Frantz and others 2021, *Geomorphology* 377 (49 caves), here from the dug blocks of one region.
+
 ## Notes and limitations
 
 - **No passage crosses the edge of a cell of the river network**, every 7.68 km. Inside a cell, passages go from region to region.
