@@ -966,7 +966,8 @@ public final class LocalTerrainProvider {
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() >> 1) << 26;  // and this one
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() & 1) << 18;  // 2 bits (which mouths get them, and their form): this one,
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() >> 1) << 27;  // and this one
-        f |= com.github.xandergos.terraindiffusionmc.world.WorldShapes.version() << 19;      // 1 bit
+        final int shapes = com.github.xandergos.terraindiffusionmc.world.WorldShapes.version();
+        f |= (shapes & 1) << 19 | (shapes >> 1) << 22;                                       // 2 bits, apart (0 to 3)
         f |= com.github.xandergos.terraindiffusionmc.world.WorldRock.version() << 24;        // 1 bit
         return f;
     }
@@ -997,6 +998,17 @@ public final class LocalTerrainProvider {
     /** This world's river courses, or null when the world has no rivers. Inference thread only. */
     private com.github.xandergos.terraindiffusionmc.hydro.RiverRouter rivers() {
         return com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? pipeline.rivers() : null;
+    }
+
+    /** What {@code task} makes with the terrain models: here when this is their thread, else on it. */
+    static <T> T withModels(Callable<T> task) {
+        try {
+            return onInferenceThread() ? task.call() : submitToInferenceThread(task);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**

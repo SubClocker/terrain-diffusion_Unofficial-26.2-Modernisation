@@ -204,6 +204,7 @@ worldgen/RockFaces.java | rock | 3 | waves of 190 m and more; distances across t
 worldgen/RockFaces.java | sheeting | 2 | waves of 190 m and more; distances across the strike to a vein
 worldgen/StrataStyle.java | metamorphic | 4 | waves of 190 m and more; distances across the strike to a vein
 worldgen/StrataStyle.java | setUp | 14 | waves of 190 m and more; distances across the strike to a vein
+worldgen/WallLedges.java | move | 4 | waves of 200 m and more, along a wall
 worldgen/disturbance/DisturbanceHooks.java | static | 1 | no place: a height read from the tile, or a place within it
 worldgen/flora/FloraFeature.java | decideOnly | 4 | a measuring hook without a world: whole blocks near the middle
 worldgen/flora/FloraFields.java | compute | 2 | no place: a height read from the tile, or a place within it
