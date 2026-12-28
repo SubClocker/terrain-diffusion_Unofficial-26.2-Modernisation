@@ -493,6 +493,7 @@ public final class LocalTerrainProvider {
         long t0 = System.nanoTime();
         modelDetailMode = TerrainDiffusionConfig.experimentalModelDetail();
         pipeline.setWorld(seed, continents, planet);
+        aheadOf = null;
         instanceSeed = seed;
         instanceContinents = continents;
         instancePlanet = planet;
@@ -1538,23 +1539,39 @@ public final class LocalTerrainProvider {
 
     /**
      * Grows the deltas a little way on from this tile while no tile waits, so that whoever comes to one finds it ready. A tile
-     * that is asked for meanwhile ends it before the next window of a model; what is missing is done after that tile. It ends
-     * too when the world's server stops ({@link #dropWorld}).
+     * that is asked for meanwhile, or anything else, ends it before the next window of a model; what is missing is done after
+     * that. It ends for good when the world's server stops ({@link #dropWorld}).
      */
     private void lookAhead(int i1, int j1, int i2, int j2) {
-        if (!RiverDeltas.on() || !AHEAD_WAITS.compareAndSet(false, true)) return;
-        int scale = WorldScaleManager.getCurrentScale();
-        RiverDeltas deltas = pipeline.deltas();
-        Wish wish = new Wish(), of = world;
+        if (!RiverDeltas.on()) return;
+        aheadOf = new int[]{i1, j1, i2, j2};
+        growAhead();
+    }
+
+    /** The blocks of the tile made last, null as long as the open world has none. On the inference thread only. */
+    private int[] aheadOf;
+
+    private void growAhead() {
+        if (!AHEAD_WAITS.compareAndSet(false, true)) return;   // (one is enough: it looks for the last tile when its turn comes)
+        Wish wish = new Wish();
         INFERENCE_EXECUTOR.execute(new Job<>(() -> {
             AHEAD_WAITS.set(false);
+            Wish of = world;
+            int[] a = aheadOf;
+            if (a == null) return null;
+            int scale = WorldScaleManager.getCurrentScale();
+            boolean more = true;
             aheadRuns = wish;
             try {
-                while (!wish.gone && !of.gone && INFERENCE_EXECUTOR.getQueue().isEmpty() && deltas == pipeline.deltas()
-                        && deltas.ahead(Math.floorDiv(i1, scale), Math.floorDiv(j1, scale), Math.ceilDiv(i2, scale), Math.ceilDiv(j2, scale)));
+                while (more && !wish.gone && !of.gone && INFERENCE_EXECUTOR.getQueue().isEmpty())
+                    more = pipeline.deltas().ahead(Math.floorDiv(a[0], scale), Math.floorDiv(a[1], scale), Math.ceilDiv(a[2], scale), Math.ceilDiv(a[3], scale));
+            } catch (Unwanted e) {
+                // (it gave way; the windows made by then are kept)
             } finally {
                 aheadRuns = null;
             }
+            // whatever it gave way to is done first, as everything goes before AHEAD
+            if (more && !of.gone) growAhead();
             return null;
         }, AHEAD, wish));
     }
