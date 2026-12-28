@@ -280,6 +280,7 @@ What belongs to the open world alone and is saved with it.
 | Shapes of Cliffs and Flat Ground | New (preview 39), As before | New (preview 39) | when the world is created | How the scree, rims and rock faces of cliffs and the hollows of moraine and karst are made. New: measured on real cliffs and plains, in worlds made with preview 39 or later. As before: a world made earlier keeps the shapes it has, also in land it makes later. |
 | Dunes Grown by the Wind | On, Off | On | when the world is created | Whether a model of blown sand has grown the crescent dunes and ridges of this world (Land & Rivers). |
 | Biome Borders | Natural, Classic | Natural | when the world is created | How the biomes meet. Natural: they reach into each other. Classic: sharp borders. |
+| Hot Springs | As on Earth, More, None | As on Earth | when the world is created | How many hot springs this world has. As on Earth: few and far between. More: three times as many. |
 | Plants | Living trees, By climate, Classic | Living trees | when the world is created | How plants and trees are chosen. Living trees: they also grow, and fall when cut. |
 | Biomes Switched Off |  | None | when the world is created | Special biomes left out of this world. |
 

@@ -32,10 +32,20 @@ public final class SpringFieldCheck {
             public boolean rift(double mx, double mz) {
                 return false;
             }
+
+            @Override
+            public double strike(double mx, double mz) {
+                return Math.PI / 2;
+            }
         };
         SpringField.Ground g = new SpringField.Ground() {
             @Override
             public double year(double mx, double mz) {
+                return 10;
+            }
+
+            @Override
+            public double yearAtSea(double mx, double mz) {
                 return 10;
             }
 
@@ -49,7 +59,7 @@ public final class SpringFieldCheck {
                 return (Math.floorMod((long) Math.floor(mx / 7680), 5184L) & 7) == 0 ? BiomeClassifier.Province.LIMESTONE : BiomeClassifier.Province.GRANITE;
             }
         };
-        return new SpringField.World(seed, seam, l, g, List.of(new double[]{100, 5000, 1}));
+        return new SpringField.World(seed, 1, seam, l, g, List.of(new double[]{100, 5000, 1}), null);
     }
 
     private static List<SpringField.Spring> in(SpringField.World w, long j0, long i0, int n) {
@@ -72,11 +82,112 @@ public final class SpringFieldCheck {
         }).count();
     }
 
+    /** Pools and runnels on made-up slopes with a brook: no water beside open air, downhill all the way, the same again. */
+    private static void pools() {
+        int made = 0, none = 0, runs = 0, leaks = 0, up = 0, high = 0, other = 0, seen = 0, banks = 0;
+        for (int k = 0; k < 600; k++) {
+            long seed = 77L * k;
+            double steep = 0.02 + 0.13 * (k % 7) / 6, m = new double[]{3.75, 1, 7.5}[k % 3];
+            boolean dry = k % 5 == 4;
+            int ox = k % 2 == 0 ? -40 : 19_999_960, oz = k % 4 < 2 ? 25 : -8_000_013;
+            SpringPool.Ground g = new SpringPool.Ground() {
+                private double at(int x, int z) {
+                    double a = x - ox, b = z - oz, brook = 20 + 6 * Math.sin(b / 9);
+                    return 90 + steep * Math.abs(a - brook) * 0.9 + 1.2 * Math.sin(a / 5 + seed) * Math.cos(b / 7 - seed)
+                            + 0.8 * new SplittableRandom(seed ^ x * 341873128712L ^ z * 132897987541L).nextDouble();
+                }
+
+                @Override
+                public int top(int x, int z) {
+                    double a = Math.abs(x - ox - 20 - 6 * Math.sin((z - oz) / 9.0));
+                    return (int) Math.floor(a < 1.5 && !dry ? 87 : at(x, z));
+                }
+
+                @Override
+                public int water(int x, int z) {
+                    return !dry && Math.abs(x - ox - 20 - 6 * Math.sin((z - oz) / 9.0)) < 1.5 ? 89 : SpringPool.DRY;
+                }
+            };
+            SpringPlace.Column c = new SpringPlace.Column(ox, oz, 0, SpringPlace.pool(m));
+            SpringPool one = SpringPool.plan(c, m, g), two = SpringPool.plan(c, m, g);
+            if (one == null || two == null) {
+                none++;
+                if (one != two) other++;
+                continue;
+            }
+            made++;
+            if (one.runs) runs++;
+            if (!one.cells.equals(two.cells) || one.runs != two.runs) other++;
+            leaks += leaks(one.cells, g);
+            for (var e : one.cells.entrySet()) {
+                int x = (int) (e.getKey() >> 32), z = e.getKey().intValue();
+                SpringPool.Cell v = e.getValue();
+                if (v.from() != g.top(x, z) || Math.hypot(x - ox, z - oz) > SpringPool.reach(m)) other++;
+                if (v.part() == SpringPool.Part.BANK) {
+                    banks++;
+                    if (v.y() - v.from() > 0) high++;
+                } else if (v.fall() < v.y() || v.part() == SpringPool.Part.RUNNEL && v.y() < 88) up++;
+            }
+            // a bank taken away, or the pool filled three blocks too high
+            var hurt = new java.util.HashMap<>(one.cells);
+            hurt.entrySet().stream().filter(e -> e.getValue().part() == SpringPool.Part.BANK).map(java.util.Map.Entry::getKey).findFirst()
+                    .ifPresentOrElse(hurt::remove, () -> hurt.replaceAll((q, v) -> v.part() == SpringPool.Part.POOL ? new SpringPool.Cell(v.part(), v.y() + 3, v.from(), v.y() + 3) : v));
+            if (leaks(hurt, g) > 0) seen++;
+        }
+        say(leaks == 0 && up == 0 && high == 0 && other == 0, "pools on made-up ground: " + made + " laid, " + none + " do not fit, " + runs + " run to a brook, " + banks
+                + " columns raised; water beside air " + leaks + ", uphill " + up + ", raised by more than one block " + high + ", other than before " + other);
+        say(made > 300 && runs > 100, "  enough of them");
+        say(seen == made, "  planted: a bank taken away or the pool too full is seen in " + seen + " of " + made);
+    }
+
+    /** Sides of standing water that are open air. */
+    private static int leaks(java.util.Map<Long, SpringPool.Cell> cells, SpringPool.Ground g) {
+        int n = 0;
+        int[] dx = {1, 0, -1, 0}, dz = {0, 1, 0, -1};
+        for (var e : cells.entrySet()) {
+            if (e.getValue().part() == SpringPool.Part.BANK) continue;
+            int x = (int) (e.getKey() >> 32), z = e.getKey().intValue(), y = e.getValue().y();
+            for (int d = 0; d < 4; d++) {
+                SpringPool.Cell c = cells.get(SpringPool.key(x + dx[d], z + dz[d]));
+                boolean shut = c != null ? c.part() != SpringPool.Part.BANK || c.y() >= y
+                        : g.top(x + dx[d], z + dz[d]) - 1 >= y || g.water(x + dx[d], z + dz[d]) != SpringPool.DRY;
+                if (!shut) n++;
+            }
+        }
+        return n;
+    }
+
+    /** In endless worlds the springs of geothermal fields lie where the biomes see those fields, wherever the seed has moved them. */
+    private static void volcanoes() {
+        long seed = 4242;
+        SpringField.World w = SpringField.endless(seed, 1);
+        Volcanism.Field field = Volcanism.endless(seed);
+        List<SpringField.Spring> all = new ArrayList<>();
+        for (int i = 0; all.size() < 200 && i < 400; i++)
+            for (int j = 0; j < 400; j++) {
+                List<SpringField.Spring> some = new ArrayList<>(2);
+                w.square(j - 200, i - 200, some);
+                for (SpringField.Spring s : some) if (s.kind() == SpringField.Kind.VOLCANIC) all.add(s);
+            }
+        Volcanism.Sample s = new Volcanism.Sample();
+        int off = 0, seen = 0;
+        for (SpringField.Spring q : all) {
+            field.sample(q.x(), q.z(), s);
+            if (!(s.geo > 0)) off++;
+            field.sample(q.x() + 200_000, q.z(), s);
+            if (!(s.geo > 0)) seen++;
+        }
+        say(off == 0 && all.size() > 50, "endless: " + all.size() + " springs of geothermal fields, " + off + " of them where the volcanoes have none");
+        say(seen > all.size() / 2, "  planted: asked 200 km beside, " + seen + " have none");
+    }
+
     public static void main(String[] args) {
-        SpringField.World e = SpringField.endless(1234567), p = planet(99, true);
+        pools();
+        SpringField.World e = SpringField.endless(1234567, 1), p = planet(99, true);
         double round = PlanetMap.NC * SpringField.SQUARE_M;
-        say(different(e, SpringField.endless(1234567), 0, 4e7) == 0, "endless: 400 places, several threads, other order");
-        say(different(e, SpringField.endless(1234568), 0, 4e7) > 300, "  planted: another seed is seen");
+        say(different(e, SpringField.endless(1234567, 1), 0, 4e7) == 0, "endless: 400 places, several threads, other order");
+        say(different(e, SpringField.endless(1234568, 1), 0, 4e7) > 300, "  planted: another seed is seen");
+        volcanoes();
         say(different(p, planet(99, true), round, 3e6) == 0 && different(p, p, -7 * round, 3e6) == 0, "planet: the same one and seven rounds on, across the seam");
         long over = different(p, planet(99, false), round, 3e6);
         // (west of the seam the wrong number happens to be the right one: half of the places)

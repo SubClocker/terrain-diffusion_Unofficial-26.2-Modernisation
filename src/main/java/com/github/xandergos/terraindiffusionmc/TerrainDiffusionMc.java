@@ -81,6 +81,7 @@ public class TerrainDiffusionMc implements ModInitializer {
         registerFeature("palm", new com.github.xandergos.terraindiffusionmc.worldgen.PalmFeature());
         registerFeature("cypress", new com.github.xandergos.terraindiffusionmc.worldgen.CypressFeature());
         registerFeature("erratics", new com.github.xandergos.terraindiffusionmc.worldgen.ErraticsFeature());
+        registerFeature("hot_springs", new com.github.xandergos.terraindiffusionmc.worldgen.HotSpringFeature());
         com.github.xandergos.terraindiffusionmc.worldgen.decor.DecorBlocks.register();
         com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks.register();
         com.github.xandergos.terraindiffusionmc.trees.TreeSeeds.register();
@@ -108,6 +109,10 @@ public class TerrainDiffusionMc implements ModInitializer {
         BiomeModifications.addFeature(ctx -> MOD_ID.equals(ctx.getBiomeKey().identifier().getNamespace()),
                 GenerationStep.Decoration.LOCAL_MODIFICATIONS,
                 ResourceKey.create(Registries.PLACED_FEATURE, Identifier.fromNamespaceAndPath(MOD_ID, "erratics")));
+        // hot springs, few and far between (the feature does nothing in worlds without them)
+        BiomeModifications.addFeature(ctx -> MOD_ID.equals(ctx.getBiomeKey().identifier().getNamespace()),
+                GenerationStep.Decoration.LOCAL_MODIFICATIONS,
+                ResourceKey.create(Registries.PLACED_FEATURE, Identifier.fromNamespaceAndPath(MOD_ID, "hot_springs")));
         TDBiomeMembership.register();
         com.github.xandergos.terraindiffusionmc.smooth.SmoothTerrain.init();
 

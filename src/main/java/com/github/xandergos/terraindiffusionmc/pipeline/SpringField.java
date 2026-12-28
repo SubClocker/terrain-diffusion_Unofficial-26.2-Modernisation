@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.world.WorldSprings;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -48,6 +50,9 @@ public final class SpringField {
      */
     public record Spring(long id, double x, double z, float level, float tempC, float litresPerSecond, Kind kind, boolean sulphur,
                          boolean iron, boolean calcareous, boolean travertine, boolean placed) {
+        Spring at(double x) {
+            return x == this.x ? this : new Spring(id, x, z, level, tempC, litresPerSecond, kind, sulphur, iron, calcareous, travertine, placed);
+        }
     }
 
     /**
@@ -60,12 +65,18 @@ public final class SpringField {
 
         /** Whether the ground is being stretched there: hotter rock. */
         boolean rift(double mx, double mz);
+
+        /** Direction (radians from +x to +z) the faults run in there. */
+        double strike(double mx, double mz);
     }
 
     /** What is known of the ground before the terrain model has made it. */
     interface Ground {
         /** Mean warmth of the year (degC) at the ground. */
         double year(double mx, double mz);
+
+        /** The same reckoned down to the sea's height, NaN where nobody knows it without the terrain model. */
+        double yearAtSea(double mx, double mz);
 
         /** False where there is surely sea. */
         boolean land(double mx, double mz);
@@ -87,17 +98,26 @@ public final class SpringField {
     /** The springs of one world. */
     static final class World {
         final long seed;
+        final double times;
         final boolean planet;
         final Lines lines;
         final Ground ground;
         /** Geothermal fields {x, z (m), whether CO2-rich} by square; endless worlds ask {@link Volcanism}. */
         private final Map<Long, List<double[]>> fields;
+        /** Endless worlds: {@link Volcanism#endlessOrigin}. */
+        private final double[] origin;
 
-        World(long seed, boolean planet, Lines lines, Ground ground, List<double[]> fields) {
+        /**
+         * @param times  how many times Earth's springs, beside those of geothermal fields
+         * @param fields those of a planet, null in endless worlds
+         */
+        World(long seed, double times, boolean planet, Lines lines, Ground ground, List<double[]> fields, double[] origin) {
             this.seed = seed;
+            this.times = times;
             this.planet = planet;
             this.lines = lines;
             this.ground = ground;
+            this.origin = origin;
             if (fields == null) this.fields = null;
             else {
                 this.fields = new HashMap<>();
@@ -110,19 +130,58 @@ public final class SpringField {
             return ci << 32 ^ (planet ? Math.floorMod(cj, (long) PlanetMap.NC) : cj) & 0xFFFFFFFFL;
         }
 
+        /** The spring with the height and warmth of the column it comes up in. */
+        Spring placed(Spring s, double x, double z, int height, double squareSea) {
+            float t = s.tempC;
+            if (s.kind != Kind.VOLCANIC) {
+                double sea = ground.yearAtSea(x, z);
+                if (Double.isNaN(sea)) sea = squareSea;
+                t = (float) warmth(depth(s.id), s.kind == Kind.BASIN ? COLD : lines.rift(x, z) ? RIFT : FAULT, s.litresPerSecond, Math.max(0, sea - 6.5 * height / 1000));
+            }
+            return new Spring(s.id, x, z, height, t, s.litresPerSecond, s.kind, s.sulphur, s.iron, s.calcareous, s.calcareous && t > 30 && s.litresPerSecond > 2, true);
+        }
+
+        /** The springs of a square, kept: chunks ask for the same few over and over. */
+        List<Spring> springs(long cj, long ci) {
+            long k = ci << 32 ^ cj & 0xFFFFFFFFL;
+            synchronized (known) {
+                List<Spring> l = known.get(k);
+                if (l != null) return l;
+            }
+            List<Spring> l = new ArrayList<>(1);
+            square(cj, ci, l);
+            l = List.copyOf(l);
+            synchronized (known) {
+                known.put(k, l);
+            }
+            return l;
+        }
+
+        private final Map<Long, List<Spring>> known = new java.util.LinkedHashMap<>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Long, List<Spring>> e) {
+                return size() > 256;
+            }
+        };
+
+        /** Direction of the fault a spring of deep water comes up along: that of the lines there, turned by up to 20 degrees. */
+        double trace(Spring s) {
+            return s.kind != Kind.DEEP ? 0 : lines.strike(s.x, s.z) + Math.toRadians(40 * unit(s.id, 12) - 20);
+        }
+
         /** Adds the springs of the square in column cj and row ci: of its geothermal fields, and one more at most. */
         void square(long cj, long ci, List<Spring> out) {
             if (planet && (ci < -PlanetMap.ZP || ci >= PlanetMap.ZP)) return;
             long own = planet ? Math.floorMod(cj, (long) PlanetMap.NC) : cj;
             double round = (cj - own) * SQUARE_M;     // from the planet's first round to the asker's
-            List<double[]> f = fields != null ? fields.getOrDefault(key(cj, ci), List.of()) : Volcanism.endlessFields(own, ci, SQUARE_M);
+            List<double[]> f = fields != null ? fields.getOrDefault(key(cj, ci), List.of()) : Volcanism.endlessFields(own, ci, SQUARE_M, origin);
             int n = 0;
             for (double[] q : f) if (ground.land(q[0], q[1])) out.add(volcanic(mix(mix(seed ^ 0x5F81A60L, own, ci), ++n, 1), q, round));
 
             long h = mix(seed ^ 0x5F81A61L, own, ci);
             double x = (own + 0.1 + 0.8 * unit(h, 1)) * SQUARE_M, z = (ci + 0.1 + 0.8 * unit(h, 2)) * SQUARE_M;
             double km2 = SQUARE_M * SQUARE_M / 1e6 * (planet ? Math.cos(Math.PI / 2 * Math.min(1, Math.abs(z) / SQUARE_M / PlanetMap.ZP)) : 1);
-            double lot = unit(h, 3) * 1000 / km2;
+            double lot = unit(h, 3) * 1000 / km2 / times;
             if (lot >= MOST || !ground.land(x, z)) return;
             BiomeClassifier.Province rock = ground.rock(x, z);
             boolean lime = rock == BiomeClassifier.Province.LIMESTONE;
@@ -130,8 +189,8 @@ public final class SpringField {
             if (lot >= deep + basin) return;
             boolean fault = lot < deep, rift = fault && lines.rift(x, z);
             double q = !fault && lime ? 10 * Math.pow(10, unit(h, 4)) : 6 * Math.exp(1.98 * gauss(h, 4));
-            double depth = Math.min(6, 35.0 / 30 * Math.exp(0.6 * gauss(h, 6)));
-            float t = (float) warmth(depth, rift ? 45 : fault ? 30 : 20, q, Math.max(0, ground.year(x, z)));
+            double depth = depth(h);
+            float t = (float) warmth(depth, rift ? RIFT : fault ? FAULT : COLD, q, Math.max(0, ground.year(x, z)));
             boolean chalk = lime || rift && unit(h, 8) < 0.5;
             boolean hardRock = rock == BiomeClassifier.Province.GRANITE || rock == BiomeClassifier.Province.SANDSTONE;
             out.add(new Spring(h, x + round, z, Float.NaN, t, (float) q, fault ? Kind.DEEP : Kind.BASIN, fault && unit(h, 9) < 1 / 3.0,
@@ -172,6 +231,13 @@ public final class SpringField {
         }
     }
 
+    /** How much warmer the rock gets with every km down: in quiet land, along faults, in rifts. */
+    private static final double COLD = 20, FAULT = 30, RIFT = 45;
+
+    private static double depth(long h) {
+        return Math.min(6, 35.0 / 30 * Math.exp(0.6 * gauss(h, 6)));
+    }
+
     /** Warmth (degC) of q l/s from z km down through rock that warms by g degC per km, where the year's mean is {@code year}. */
     static double warmth(double z, double g, double q, double year) {
         double loss = 1.4 * z / 3 / q, up = g * z * -Math.expm1(-loss) / loss, gives = 16e6 / (4186 * q);
@@ -184,25 +250,58 @@ public final class SpringField {
 
     static {
         WorldCaches.also(SpringField.class, "current", () -> current = null);
+        WorldCaches.also(SpringField.class, "asked", () -> asked = null);
     }
 
-    /** The nearest spring to a place (world metres) within so many metres, or null. Never waits for the terrain model. */
+    /** The nearest spring to a place (world metres) within so many metres, or null. Never waits for the terrain model, but see {@link #ready}. */
     public static Spring nearest(double x, double z, double maxMetres) {
+        if (!WorldSprings.on()) return null;
         return world().nearest(x, z, maxMetres, Double.NEGATIVE_INFINITY, 0);
     }
 
     /** The nearest one that fills a bath: at least 30 degC and 1 l/s. */
     public static Spring nearestForBath(double x, double z, double maxMetres) {
+        if (!WorldSprings.on()) return null;
         return world().nearest(x, z, maxMetres, 30, 1);
     }
 
-    private static World world() {
+    /**
+     * The spring where it comes up on the finished ground, with the height and warmth it has there; null when nothing in its
+     * square fits, and there is none then. Waits for the terrain: never on the server's thread. The answer is kept.
+     */
+    public static Spring place(Spring s) throws Exception {
+        if (s == null || s.placed) return s;
+        HotSprings.Found f = HotSprings.find(s);
+        return f == null ? null : f.spring().at(f.spring().x + HotSprings.round(s));
+    }
+
+    private static volatile Thread asked;
+
+    /**
+     * Whether a question is answered at once. Otherwise what it needs is begun aside: on a planet its volcanoes, which take
+     * seconds and are only there when ground has been made since the world was opened. For whoever may not wait.
+     */
+    public static boolean ready() {
+        Object[] c = current;
+        if (c != null && c[0] == LocalTerrainProvider.planetMap() && (long) c[1] == LocalTerrainProvider.getSeed()) return true;
+        Thread t = asked;
+        if (t == null || !t.isAlive()) {
+            asked = t = new Thread(SpringField::world, "terrain-diffusion-hot-springs");
+            t.setDaemon(true);
+            t.setPriority(Thread.MIN_PRIORITY);
+            t.start();
+        }
+        return false;
+    }
+
+    static World world() {
         PlanetMap pm = LocalTerrainProvider.planetMap();
         long seed = LocalTerrainProvider.getSeed();
         int number = WorldCaches.number();
         Object[] c = current;
         if (c != null && c[0] == pm && (long) c[1] == seed) return (World) c[2];
-        World w = pm == null ? endless(seed) : planet(pm, seed, Volcanism.field());
+        double times = WorldSprings.times();
+        World w = pm == null ? endless(seed, times) : planet(pm, seed, times, Volcanism.field());
         if (WorldCaches.open(number)) current = new Object[]{pm, seed, w};
         return w;
     }
@@ -210,7 +309,7 @@ public final class SpringField {
     // ---- planets
 
     /** @param v the planet's volcanoes, which take seconds to work out and are there already */
-    static World planet(PlanetMap pm, long seed, Volcanism.Field v) {
+    static World planet(PlanetMap pm, long seed, double times, Volcanism.Field v) {
         List<double[]> fields = null;
         if (v instanceof Volcanism.PlanetField p) {
             fields = new ArrayList<>();
@@ -219,8 +318,12 @@ public final class SpringField {
         Ground g = new Ground() {
             @Override
             public double year(double mx, double mz) {
-                double c = mx / SQUARE_M, r = mz / SQUARE_M;
-                return PlanetMap.bilinear(pm.yT, c, r) - 6.5 * Math.max(0, pm.trueElevation(c, r)) / 1000;
+                return yearAtSea(mx, mz) - 6.5 * Math.max(0, pm.trueElevation(mx / SQUARE_M, mz / SQUARE_M)) / 1000;
+            }
+
+            @Override
+            public double yearAtSea(double mx, double mz) {
+                return PlanetMap.bilinear(pm.yT, mx / SQUARE_M, mz / SQUARE_M);
             }
 
             @Override
@@ -233,7 +336,7 @@ public final class SpringField {
                 return BiomeClassifier.basementProvince(mx, mz);
             }
         };
-        return new World(seed, true, PlateLines.of(pm), g, fields);
+        return new World(seed, times, true, PlateLines.of(pm), g, fields, null);
     }
 
     /** The plates' active edges and rifts, on the planet's grid of 30.7 km. */
@@ -272,15 +375,50 @@ public final class SpringField {
             return PlanetMap.bilinear(g.riftG, c, r) > 0 ? PlanetMap.bilinear(g.riftD, c, r) : Double.MAX_VALUE;
         }
 
+        /** The nearest cell of an edge (its first number), or -1. */
+        private int nearest(double[] u) {
+            int best = -1;
+            double near = 5;
+            for (int k = 0; k < edge.length; k += 3) {
+                double dx = edge[k] - u[0], dy = edge[k + 1] - u[1], dz = edge[k + 2] - u[2], d = dx * dx + dy * dy + dz * dz;
+                if (d < near) {
+                    near = d;
+                    best = k;
+                }
+            }
+            return best;
+        }
+
+        private double edgeKm(double[] u, int k) {
+            return k < 0 ? Double.MAX_VALUE : 2 * Math.asin(Math.min(1, Math.sqrt(sq(edge[k] - u[0]) + sq(edge[k + 1] - u[1]) + sq(edge[k + 2] - u[2])) / 2)) * PlanetPeninsulas.R_KM;
+        }
+
+        private static double sq(double x) {
+            return x * x;
+        }
+
         /** Distance (km) to the nearest active edge or continental rift. */
         double km(double mx, double mz) {
-            double c = mx / SQUARE_M, r = mz / SQUARE_M, near = 4;
+            double[] u = at(mx / SQUARE_M, mz / SQUARE_M);
+            return Math.min(edgeKm(u, nearest(u)), riftKm(mx / SQUARE_M, mz / SQUARE_M));
+        }
+
+        @Override
+        public double strike(double mx, double mz) {
+            double c = mx / SQUARE_M, r = mz / SQUARE_M, east, south;
             double[] u = at(c, r);
-            for (int k = 0; k < edge.length; k += 3) {
+            int k = nearest(u);
+            if (riftKm(c, r) <= edgeKm(u, k)) {
+                // down the distance from the rift: square to it
+                east = PlanetMap.bilinear(g.riftD, c + PlanetMap.G, r) - PlanetMap.bilinear(g.riftD, c - PlanetMap.G, r);
+                south = PlanetMap.bilinear(g.riftD, c, r + PlanetMap.G) - PlanetMap.bilinear(g.riftD, c, r - PlanetMap.G);
+            } else {
+                double lon = 2 * Math.PI * c / PlanetMap.NC, flat = Math.hypot(u[0], u[1]);
                 double dx = edge[k] - u[0], dy = edge[k + 1] - u[1], dz = edge[k + 2] - u[2];
-                near = Math.min(near, dx * dx + dy * dy + dz * dz);
+                east = dy * Math.cos(lon) - dx * Math.sin(lon);
+                south = u[2] * (dx * Math.cos(lon) + dy * Math.sin(lon)) - flat * dz;
             }
-            return Math.min(2 * Math.asin(Math.min(1, Math.sqrt(near) / 2)) * PlanetPeninsulas.R_KM, riftKm(c, r));
+            return Math.atan2(south, east) + Math.PI / 2;
         }
 
         @Override
@@ -298,11 +436,16 @@ public final class SpringField {
 
     // ---- endless worlds
 
-    static World endless(long seed) {
+    static World endless(long seed, double times) {
         Ground g = new Ground() {
             @Override
             public double year(double mx, double mz) {
                 return UNKNOWN_YEAR;
+            }
+
+            @Override
+            public double yearAtSea(double mx, double mz) {
+                return Double.NaN;
             }
 
             @Override
@@ -315,21 +458,31 @@ public final class SpringField {
                 return BiomeClassifier.basementProvince(mx, mz);
             }
         };
-        return new World(seed, false, ENDLESS, g, null);
+        double[] origin = Volcanism.endlessOrigin(seed);
+        return new World(seed, times, false, endlessLines(origin), g, null, origin);
     }
 
-    /** The young arcs and rifts of {@link Volcanism}'s endless world. */
-    private static final Lines ENDLESS = new Lines() {
-        @Override
-        public double deep(double mx, double mz) {
-            return Volcanism.endlessLine(mx / 1000, mz / 1000, STRIP_KM, false) ? STRIP : OLD_BELT * Volcanism.endlessOldBelt(mx / 1000, mz / 1000);
-        }
+    /** The young arcs and rifts of {@link Volcanism}'s endless field, seen from the origin (km) of a world. */
+    private static Lines endlessLines(double[] origin) {
+        double x0 = origin[0], z0 = origin[1];
+        return new Lines() {
+            @Override
+            public double deep(double mx, double mz) {
+                double x = mx / 1000 + x0, z = mz / 1000 + z0;
+                return Volcanism.endlessLine(x, z, STRIP_KM, false) ? STRIP : OLD_BELT * Volcanism.endlessOldBelt(x, z);
+            }
 
-        @Override
-        public boolean rift(double mx, double mz) {
-            return Volcanism.endlessLine(mx / 1000, mz / 1000, 150, true);
-        }
-    };
+            @Override
+            public boolean rift(double mx, double mz) {
+                return Volcanism.endlessLine(mx / 1000 + x0, mz / 1000 + z0, 150, true);
+            }
+
+            @Override
+            public double strike(double mx, double mz) {
+                return Volcanism.endlessStrike(mx / 1000 + x0, mz / 1000 + z0);
+            }
+        };
+    }
 
     // ---- lots
 

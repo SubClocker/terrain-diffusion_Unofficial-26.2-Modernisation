@@ -43,6 +43,8 @@ public final class FeatureVersions {
         // worlds made before the setting too: what is not built yet follows it
         WorldStructures.set(s.getFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT));
         WorldStructures.consumePending();
+        changed |= WorldSprings.set(s.getFeatureVersion(WorldSprings.KEY, WorldSprings.NONE));
+        WorldSprings.consumePending();
         return changed;
     }
 
@@ -59,6 +61,7 @@ public final class FeatureVersions {
         WorldPatches.set(WorldPatches.CURRENT);
         WorldCastles.set(WorldCastles.CURRENT);
         WorldStructures.set(WorldStructures.pendingOrDefault());
+        WorldSprings.set(WorldSprings.pendingOrDefault());
     }
 
     /** A played world without saved settings: the classic versions. */
@@ -74,6 +77,7 @@ public final class FeatureVersions {
         WorldPatches.set(WorldPatches.SCATTERED);
         WorldCastles.set(WorldCastles.POINTED);
         WorldStructures.set(WorldStructures.DEFAULT);
+        WorldSprings.set(WorldSprings.NONE);
     }
 
     /** Stores the current versions in a new world's settings. */
@@ -89,6 +93,7 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.CURRENT);
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.CURRENT);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.pendingOrDefault());
+        s.setFeatureVersion(WorldSprings.KEY, WorldSprings.pendingOrDefault());
     }
 
     /** Stores the classic versions in the settings of a played world that had none. */
@@ -104,5 +109,6 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED);
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT);
+        s.setFeatureVersion(WorldSprings.KEY, WorldSprings.NONE);
     }
 }

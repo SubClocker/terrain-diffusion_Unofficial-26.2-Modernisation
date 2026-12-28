@@ -104,6 +104,44 @@ field's outer part where it lies on limestone. Arc fields mostly lay down silica
 Geothermal ground steams and stays free of snow, so the biome is allowed in any climate above the perennial ice:
 the old limit (warmest month above 6 °C) kept it out of Iceland's highlands and Kamchatka.
 
+## Hot springs
+
+New worlds have single hot springs beside the geothermal fields: a small pool, and where a brook is near, a runnel that leads
+the water to it. How many is chosen when the world is created: *As on Earth* (the default), *More* (three times as many) or
+*None*. Worlds made before have none.
+
+**Where.** Each square of 7.68 km has one at most, by a chance per 1,000 km² of land:
+
+- quiet land: 0.014, and three times that on limestone;
+- along active plate edges and rifts: 0.30 more at the edge, falling off over 600 km;
+- in old mountain belts: up to 0.12 more;
+- every geothermal field has one of its own.
+
+**How warm.** The water sinks to a depth of up to 6 km, warms with the rock (20 °C per km in quiet land, 30 along faults, 45 in
+rifts), loses heat on its way up and takes no more than the rock gives. The depths are fitted to 143 springs of the western
+United States in Waring's tables; on 172 others the spread is 6.2 °C off.
+
+**The exact spot.** The lowest ground that fits: for deep water along a fault, near a volcano within 2 km of its field, in quiet
+land anywhere in the square. It is never in or beside water, never in a delta or on a glacier or ice sheet, at least 3 m
+above the sea and never on more than 15 % slope. Where nothing fits, the spring is left out. The pool takes its colour from the water: pale calcite where it carries
+lime, brown where it carries iron, grey and yellow near volcanoes. It does not freeze.
+
+**Against Earth.** Limits were set from Waring's countries before counting:
+
+| | one planet | another planet | endless worlds | Earth |
+|---|---|---|---|---|
+| springs per 1,000 km² of land | 0.066 | 0.056 | **0.123** | 0.02 to 0.09 |
+| share of 30 °C and more, without the fields | 72 % | 79 % | 76 % | 50 to 80 % |
+| share of 50 °C and more, without the fields | 26 % | 29 % | 33 % | 15 to 45 % |
+
+What misses:
+
+- Endless worlds have about a third more than Earth's upper value, because plate lines lie closer together there.
+- In quiet land 74 to 77 % of the springs have 30 °C and more; in Waring's tables it is 48 %.
+- On planets only 25 to 30 % of the springs lie within 200 km of an active edge or 50 km of a young volcano. The first aim was 60 to
+  95 %; the second one, springs per area nearer and farther than 1,000 km, holds (81 and 83 % for 76 to 93 %). How far
+  each of Waring's countries lies from a plate edge was estimated by hand for it, not read from a map of plates.
+
 ## The volcanic biomes
 
 In the order the rules are tried ([[Biome Selection]], azonal step):
@@ -201,3 +239,5 @@ once per world in 1–2 s.
   California Press; Global Volcanism Program database.
 - Syracuse, E.M. and Abers, G.A. (2006). Global compilation of variations in slab depth beneath arc volcanoes and
   implications. *Geochem. Geophys. Geosyst.* 7, Q05017.
+- Waring, G.A. (1965), revised by Blankenship, R.R. and Bentall, R. Thermal springs of the United States and other countries of
+  the world: a summary. *U.S. Geological Survey Professional Paper* 492.
