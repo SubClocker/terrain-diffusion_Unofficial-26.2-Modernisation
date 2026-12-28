@@ -27,6 +27,7 @@ import java.util.Map;
  *   <li>{@code GET /api/point?i&j} or {@code ?lat&lon} everything the layers know at a place (the hover readout);</li>
  *   <li>{@code GET /api/wind_now?i0&j0&i1&j1&nx&ny} or {@code ?global=1} wind vectors for the arrows;</li>
  *   <li>{@code GET /api/features} the planet's named features ({@link ExplorerFeatures}) with their names;</li>
+ *   <li>{@code GET /api/volcanoes} the volcanoes among them whose ground is made by now, and whether it is a mountain ({@link ExplorerVolcanoes});</li>
  *   <li>{@code GET /api/names}, {@code POST /api/names {id, name}} renamed features ({@link ExplorerNames});</li>
  *   <li>{@code POST /api/export/start}, {@code POST /api/export/estimate} (each quality's detail and a rough time),
  *       {@code GET /api/export/status}, {@code POST /api/export/cancel},
@@ -49,6 +50,7 @@ final class ExplorerApi {
         server.createContext("/api/sun", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSun)));
         server.createContext("/api/wind_now", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleWindNow)));
         server.createContext("/api/features", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleFeatures)));
+        server.createContext("/api/volcanoes", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleVolcanoes)));
         server.createContext("/api/names", ExplorerServer.guard(ExplorerApi::handleNames));
         server.createContext("/api/rivers/search", ExplorerServer.guard(ExplorerApi::handleRiverSearch));
         server.createContext("/api/rivers/stop", ExplorerServer.guard(ExplorerApi::handleRiverStop));
@@ -764,6 +766,14 @@ final class ExplorerApi {
             LOG.warn("explorer features failed", e);
             ExplorerServer.sendError(ex, 500, ExplorerServer.say(e));
         }
+    }
+
+    /** The page asks again when more of the land has been made. */
+    private static void handleVolcanoes(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        ExplorerFeatures.Features f = ExplorerFeatures.peek();   // (never the first to look for the features: the page has them already)
+        ExplorerServer.sendJson(ex, 200, f == null ? Map.of("available", false)
+                : Map.of("available", true, "volcanoes", ExplorerFeatures.volcanoes(f, ExplorerNames.all(ExplorerServer.gameServer()), true)));
     }
 
     private static void handleNames(HttpExchange ex) throws IOException {

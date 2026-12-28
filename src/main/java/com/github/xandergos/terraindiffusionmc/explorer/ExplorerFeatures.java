@@ -30,9 +30,10 @@ import java.util.Map;
  *       endorheic and keep their water. Runoff by Budyko (1974); discharge accumulated downstream; rivers where it
  *       exceeds {@link #Q_RIVER}; Strahler (1957) stream order; watersheds by outlet.</li>
  *   <li><b>Continentality</b>: great-circle-ish distance to the world ocean (Dijkstra over the grid).</li>
- *   <li><b>Volcanoes and hazards</b> (with {@code worldgen.planet_tectonics}): arc volcanoes 120-260 km inside the
- *       overriding plate of convergent boundaries, rift volcanoes on subaerial spreading ridges; a seismic hazard index
- *       falling off with distance from the nearest boundary, scaled by its rate (a heuristic, not a hazard model).</li>
+ *   <li><b>Volcanoes</b>: the game's own young volcanic centres, a mountain only where the finished ground has one
+ *       ({@link ExplorerVolcanoes}).</li>
+ *   <li><b>Hazards</b> (with {@code worldgen.planet_tectonics}): a seismic hazard index falling off with distance from
+ *       the nearest plate boundary, scaled by its rate (a heuristic, not a hazard model).</li>
  * </ul>
  * Names are generated from the world and the feature's place, and can be renamed ({@link ExplorerNames}). Feature ids
  * are the block position of the defining cell (peak, deepest point, mouth, outlet), so they stay with the place.
@@ -83,6 +84,13 @@ final class ExplorerFeatures {
     // =========================================================================
 
     record Place(int cell, double lat, double lon, long x, long z, double elev) {}
+
+    /** A place that is no cell of the grid. */
+    static Place placeAt(double lat, double lon, double elev) { return placeAt(-1, lat, WorldPlanet.wrap(lon, 360), elev); }
+
+    private static Place placeAt(int cell, double lat, double lon, double elev) {
+        return new Place(cell, lat, lon, Math.round(lon / 360.0 * WorldPlanet.periodBlocks()), Math.round(-lat / 90.0 * WorldPlanet.poleBlocks()), elev);
+    }
 
     static final class Landmass {
         int id;
@@ -136,10 +144,17 @@ final class ExplorerFeatures {
         float[] path;   // lat, lon pairs from the mouth up the main stem
     }
 
+    /** One of the game's young volcanic centres, and what its ground says ({@link ExplorerVolcanoes}). */
     static final class Volcano {
         String fid;
+        /** The centre (no height: its ground may not be made yet). */
         Place at;
-        String kind;   // arc | rift
+        String kind;   // arc | rift | hotspot
+        /** The centre in coarse cells, and the radius of the volcano's foot (km). */
+        double row, col, reachKm;
+        volatile ExplorerVolcanoes.Look look = ExplorerVolcanoes.Look.NOT_YET;
+        /** The summit, where the ground is a mountain; set before {@link #look}. */
+        volatile Place top;
     }
 
     /** A mountain range: a connected block of mountain land (Kapos et al. 2000 classes) between major river valleys. */
@@ -251,6 +266,7 @@ final class ExplorerFeatures {
             PlanetMap.Tectonics t = pm != null ? pm.tectonics() : null;
             hazard = t != null ? new float[n] : null;
             if (t != null) tectonics(t);
+            volcanoes.addAll(ExplorerVolcanoes.centres());
             edges();
         }
 
@@ -283,9 +299,7 @@ final class ExplorerFeatures {
             return k;
         }
         Place place(int c) {
-            double la = lat(c / w), lo = lon(c % w);
-            long x = Math.round(lo / 360.0 * WorldPlanet.periodBlocks()), z = Math.round(-la / 90.0 * WorldPlanet.poleBlocks());
-            return new Place(c, la, lo, x, z, elev[c]);
+            return placeAt(c, lat(c / w), lon(c % w), elev[c]);
         }
         String fid(String kind, int c) {
             Place p = place(c);
@@ -1235,7 +1249,7 @@ final class ExplorerFeatures {
             }
         }
 
-        // ---- volcanoes and hazards from the plates
+        // ---- hazards from the plates
         private void tectonics(PlanetMap.Tectonics t) {
             int[] tk = new int[n];
             for (int c = 0; c < n; c++) {
@@ -1269,56 +1283,6 @@ final class ExplorerFeatures {
                 double hz = b == PlanetMap.Tectonics.CONVERGENT ? rf * Math.exp(-d / 250)
                         : b == PlanetMap.Tectonics.TRANSFORM ? 0.7 * rf * Math.exp(-d / 120) : 0.35 * rf * Math.exp(-d / 60);
                 hazard[c] = (float) Math.min(1, hz);
-            }
-            // arc volcanoes: inside the overriding plate (continental over oceanic, else the younger), 120-260 km in
-            List<Integer> cand = new ArrayList<>();
-            for (int c = 0; c < n; c++) {
-                int s = src[c];
-                if (s < 0 || dist[c] < 120 || dist[c] > 260 || t.boundary()[tk[s]] != PlanetMap.Tectonics.CONVERGENT) continue;
-                int ac = across(t, tk, s);
-                if (ac < 0) continue;
-                int me = t.plate()[tk[c]], ps = t.plate()[tk[s]], pa = t.plate()[tk[ac]];
-                int subCell = me == ps ? ac : me == pa ? s : -1;   // a cell of the other (subducting) plate at the boundary
-                if (subCell < 0) continue;
-                int sub = t.plate()[tk[subCell]];
-                boolean meCont = me >= 0 && me < t.continental().length && t.continental()[me];
-                boolean subCont = sub >= 0 && sub < t.continental().length && t.continental()[sub];
-                if (meCont && subCont) continue;   // continent-continent collision: mountains, no arc
-                // the denser plate goes down: oceanic under continental, else the older oceanic plate
-                boolean over = meCont || !subCont && t.age()[tk[c]] <= t.age()[tk[subCell]];
-                if (!over) continue;
-                cand.add(c);
-            }
-            cand.sort((a, b) -> Float.compare(elev[b], elev[a]));
-            pick(cand, 350, "arc");
-            List<Integer> rift = new ArrayList<>();
-            for (int c = 0; c < n; c++) if (isLand(c) && t.boundary()[tk[c]] == PlanetMap.Tectonics.DIVERGENT) rift.add(c);
-            rift.sort((a, b) -> Float.compare(elev[b], elev[a]));
-            pick(rift, 350, "rift");
-        }
-
-        /** A cell next to boundary cell s on another plate than s's (-1: none). */
-        private int across(PlanetMap.Tectonics t, int[] tk, int s) {
-            int me = t.plate()[tk[s]];
-            int[] nb = new int[8];
-            int k = neighbours(s, nb);
-            for (int i = 0; i < k; i++) if (t.plate()[tk[nb[i]]] != me) return nb[i];
-            return -1;
-        }
-
-        private void pick(List<Integer> cand, double spacingKm, String kind) {
-            List<Integer> chosen = new ArrayList<>();
-            for (int c : cand) {
-                if (volcanoes.size() >= 400) break;
-                boolean ok = true;
-                for (int o : chosen) if (km(c, o) < spacingKm) { ok = false; break; }
-                if (!ok) continue;
-                chosen.add(c);
-                Volcano v = new Volcano();
-                v.at = place(c);
-                v.kind = kind;
-                v.fid = fid("volcano", c);
-                volcanoes.add(v);
             }
         }
 
@@ -1463,7 +1427,7 @@ final class ExplorerFeatures {
     static String generated(Basin b) { return baseName(b.fid) + (b.areaKm2 > 2e7 ? " Ocean" : b.areaKm2 > 1e6 ? " Sea" : " Basin"); }
     static String generated(Watershed ws) { return baseName(ws.fid) + (ws.endorheic ? " Depression" : " Watershed"); }
     static String generated(River r) { return baseName(r.fid) + " River"; }
-    static String generated(Volcano v) { return "Mount " + baseName(v.fid); }
+    static String generated(Volcano v) { return ExplorerVolcanoes.mount(v) ? "Mount " + baseName(v.fid) : baseName(v.fid) + " volcanic field"; }
     static String generated(Range r) { return baseName(r.fid) + " " + r.type; }
     static String generated(Lake l) { return "Lake " + baseName(l.fid); }
     static String generated(Gulf g) {
@@ -1496,6 +1460,28 @@ final class ExplorerFeatures {
         m.put("generated", gen);
         m.put("renamed", o != null);
         return m;
+    }
+
+    /** The volcanoes for the page with what their ground says by now; {@code seen}: only those whose ground is made. */
+    static List<Object> volcanoes(Features f, Map<String, String> names, boolean seen) {
+        ExplorerVolcanoes.look(f);
+        List<Object> vs = new ArrayList<>();
+        for (Volcano v : f.volcanoes) {
+            if (seen && v.look.what() == ExplorerVolcanoes.UNSEEN) continue;
+            Map<String, Object> o = named(v.fid, generated(v), names);
+            ExplorerVolcanoes.Look l = v.look;
+            Place p = ExplorerVolcanoes.sign(v);
+            o.put("kind", v.kind);
+            o.put("ground", l.what() == ExplorerVolcanoes.MOUNT ? "mountain" : l.what() == ExplorerVolcanoes.FLAT ? "none" : "unseen");
+            o.put("at", Map.of("lat", Math.round(p.lat() * 1e4) / 1e4, "lon", Math.round(p.lon() * 1e4) / 1e4, "x", p.x(), "z", p.z()));
+            o.put("sea", (l.what() == ExplorerVolcanoes.UNSEEN ? f.elev[f.cellAt(p.lat(), p.lon())] : l.elev()) < 0);
+            if (l.what() == ExplorerVolcanoes.MOUNT) {
+                o.put("elev", Math.round(l.elev()));
+                o.put("over_m", Math.round(l.over()));
+            }
+            vs.add(o);
+        }
+        return vs;
     }
 
     private static double r1(double v) { return Math.round(v * 10) / 10.0; }
@@ -1593,14 +1579,7 @@ final class ExplorerFeatures {
             rs.add(o);
         }
         m.put("rivers", rs);
-        List<Object> vs = new ArrayList<>();
-        for (Volcano v : f.volcanoes) {
-            Map<String, Object> o = named(v.fid, generated(v), names);
-            o.put("at", place(v.at));
-            o.put("kind", v.kind);
-            vs.add(o);
-        }
-        m.put("volcanoes", vs);
+        m.put("volcanoes", volcanoes(f, names, false));
         List<Object> rg = new ArrayList<>();
         for (Range r : f.ranges) {
             Map<String, Object> o = named(r.fid, generated(r), names);
