@@ -10,6 +10,7 @@ import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import com.github.xandergos.terraindiffusionmc.world.WorldShapes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -51,6 +52,11 @@ public final class CliffRelief {
 
     /** Largest horizontal displacement, metres (hard ledge out, or soft recess in). */
     private static final float AMP_M = 13f;
+    /**
+     * Share of that displacement in worlds whose walls have measured shapes ({@link WorldShapes}): their ground brings its own ledges and
+     * faces, and rows moved the full way broke them up again (wiki: Hills and Cliffs, "Walls in blocks").
+     */
+    private static final float MEASURED_ROWS = 0.5f;
     /** The face moves from this slope (rise over run) up, fully from SLOPE_FULL. */
     private static final float SLOPE_MIN = 0.6f, SLOPE_FULL = 1.6f;
     /** Deepest foot notch (wave-cut, river-cut, elsewhere) and alcove, metres. */
@@ -82,6 +88,8 @@ public final class CliffRelief {
         float ux, uz;
         /** Displacement amplitude in blocks (slope weight and regional contrast included); 0: left alone. */
         float amp;
+        /** What of {@link #amp} the rows really move by the hardness of their rock (notches and alcoves are apart from this). */
+        float rowAmp;
         /** Rows that any displacement can reach: outside them nothing changes. */
         int lo, hi;
         /** Bedding period (blocks) and strength, by rock province. */
@@ -249,7 +257,7 @@ public final class CliffRelief {
     }
 
     private static float shifted(int x, int y, int z, ColumnState c) {
-        float d = c.amp * Math.max(-1.3f, Math.min(1.3f,
+        float d = c.rowAmp == 0f ? 0f : c.rowAmp * Math.max(-1.3f, Math.min(1.3f,
                 hardness(x, z, y, c) + 0.3f * ROUGH.at(x / 20.0, y / 8f, z / 20.0)));
         if (c.notchDepth > 0f) {
             float t = (y - c.notchY) / c.notchHalf;
@@ -333,6 +341,7 @@ public final class CliffRelief {
         // the contrast between the layers comes and goes along the cliffs (~1 km)
         float contrast = 0.6f + 0.4f * CONTRAST.GetNoise(x * res / 1100f, z * res / 1100f);
         c.amp = ampBlocks * contrast * w;
+        c.rowAmp = WorldShapes.measured() ? MEASURED_ROWS * c.amp : c.amp;
         BiomeClassifier.Province prov = BiomeClassifier.province(x * (double) res, z * (double) res);
         footAndAlcoves(c, prov, res, w);
         float extra = c.notchDepth;

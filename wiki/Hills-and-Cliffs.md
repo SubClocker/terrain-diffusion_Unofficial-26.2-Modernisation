@@ -174,7 +174,7 @@ The mod uses a mean of 19 m, and never less than three blocks. In sandstone beds
 That is less than measured, on purpose. By the table a face at Zion is 2.4 times as wide as one in granite, which would be 46 m.
 But real faces run aslant to the blocks as often as not and come out in shorter pieces, while those of the mod run along them:
 with 46 m more than a fifth of the tall steps stand in faces wider than 12 blocks, with 30 m some 13 %, and on the real ground
-in the same blocks 9 %. For the same reason the turn
+in the same blocks 9 % (counted in the heights of the ground, before the rows of the cliffs move). For the same reason the turn
 into even faces grows weaker where a wall runs aslant to the blocks: from 11° on, and by 80 % at 31° and more. Otherwise the
 corners between the faces stand far too high. In the thick sandstone, whose own faces are that high, it is 65 % at most, from 17° on.
 
@@ -182,27 +182,67 @@ corners between the faces stand far too high. In the thick sandstone, whose own 
 one tall sheer face, 30 to 75 % of the height of a strip some 75 m wide and 200 m long, with slabs above and below it. The
 faces follow whichever of four joint directions runs nearest to the wall.
 
-**Walls in blocks.** Four walls, measured on slopes of 50 to 62° in blocks of 3.75 m: lidar ground cut into blocks · worlds made
-before · new worlds. *High steps* are steps of eight blocks and more, as a share of all height; *lone columns* are tall steps one
-block wide; the last two columns count blocks that stand, or holes that lie, two or more beside at least three of their four
-neighbours, on one square kilometre.
+**Walls in blocks.** Five walls in finished blocks, laid by the mod's own steps outside the game: after the rows of the cliffs have
+moved (see below) and loose blocks are gone. Each is a square of 512 blocks at scale 8, looked at from above as the
+survey plane does, on slopes of 50 to 62°. The ground under all of them is lidar ground averaged to the 30 m of the terrain model, so
+everything finer is the mod's own. Each cell reads lidar ground cut into the same blocks · worlds made before · new worlds:
 
-| Place | High steps, % | Runs of 3 and more equal steps, % | Lone columns, % | Faces 3 to 12 blocks wide, % | Single blocks | One-block shafts |
+| Place | High steps, % | Steps of 5 to 7, % | Lone columns, % | Faces 3 to 12 wide, % | Wider faces, % | Level steps, % |
 |---|---|---|---|---|---|---|
-| Grand Canyon | 7.0 · 0.6 · 6.5 | 24 · 23 · 23 | 12 · 17 · 12 | 69 · 61 · 64 | 0.3 · 1.9 · 0.3 | 0 · 1.6 · 1.1 |
-| Teton Range | 4.7 · 3.1 · 2.7 | 24 · 27 · 26 | 13 · 21 · 17 | 63 · 57 · 60 | 0.3 · 3.3 · 0.3 | 0.3 · 4.3 · 0.8 |
-| Longs Peak | 1.5 · 3.3 · 2.4 | 33 · 30 · 29 | 13 · 19 · 15 | 67 · 57 · 62 | 0.8 · 1.9 · 0 | 0 · 2.4 · 0.5 |
-| Zion | 6.2 · 0.7 · 3.3 | 26 · 32 · 30 | 12 · 26 · 19 | 63 · 51 · 59 | 1.4 · 3.8 · 1.4 | 13 · 1.9 · 1.9 |
+| Grand Canyon | 7.0 · 9.1 · 7.4 | 12 · 20 · 17 | 12 · 19 · 14 | 69 · 57 · 64 | 4 · 4 · 7 | 13 · 19 · 17 |
+| Teton Range | 4.7 · 2.4 · 1.4 | 14 · 11 · 9 | 13 · 20 · 18 | 63 · 57 · 60 | 7 · 4 · 6 | 14 · 12 · 11 |
+| Longs Peak | 1.5 · 4.9 · 2.2 | 8 · 11 · 9 | 13 · 22 · 17 | 67 · 58 · 62 | 3 · 2 · 4 | 9 · 13 · 11 |
+| Zion | 6.2 · 7.9 · 4.6 | 13 · 19 · 12 | 12 · 30 · 24 | 63 · 46 · 56 | 9 · 2 · 2 | 16 · 17 · 15 |
+| Canyonlands | 13.3 · 8.0 · 2.8 | 25 · 22 · 12 | 7 · 22 · 21 | 71 · 53 · 54 | 9 · 3 · 4 | 26 · 15 · 9 |
 
-What still differs: at Zion a fifth of the tall steps are lone columns (an eighth on the real ground) and there is half as much
-height in high steps, since the ground of the terrain model has no beds as thick there; at the Teton Range high steps got
-slightly rarer; and at the Grand Canyon 11 % of the tall steps stand in faces wider than 12 blocks, 4 % on the real ground.
+*High steps* are steps of eight blocks and more, as a share of all height, and the next column is the same for five to seven blocks.
+*Lone columns* are tall steps (three blocks and more) one block wide, and the two after it are tall steps that stand in faces of that width.
+*Level steps* are places where the wall does not rise from one block to the next, as a share of all.
+
+Lone columns are fewer at the first four places, still more than on the real ground, and at Zion twice as many. At the Teton Range the steps
+came out lower than they were and than they should be. One-block shafts did not get rarer at the Grand Canyon (7 to 8 to the km² before and
+now, none on the real ground); single blocks are at most 1.4 to the km² everywhere.
+
+**Canyonlands is far off, and further than before** (by 12.8 percentage points in the mean, against 9.8 in worlds made before and 2 to 5 at the other four now). Its real
+walls stand in tall sheer steps with level benches between them; the mod's walls there rise in many small steps. Moving the rows only half as far (below) is what cost it its high steps. It was
+counted in finished blocks only after that had been set, and had no part in the choice.
+
+High steps are missing where the ground is steepest. In granite and gneiss (Teton Range, Longs Peak, Mount Whitney, the Black Canyon of the Gunnison, Yosemite
+and Liberty Bell in Washington together) the share of all height in steps of eight blocks and more is about right on ground that rises by less than 70° over 30 m. From 70 to 75° it is
+6 % against 14 % on the real ground, and above 75° it is 7 % against 39 %.
+
+Before a place is counted, look at how much of it lies between 50 and 62°: Mesa Verde has too little for a number, though its cliffs are well known.
+
+**Rows of the cliffs.** After the shape of the ground is made, each row of blocks in a cliff is moved in or out by the hardness of its rock, up to 13 m, and
+notches at the foot and alcoves are cut. That gives the overhangs. In new worlds the ground has ledges and faces of its own, and rows moved the full way
+broke them up again. So there they move half as far; notches and alcoves are as they were.
+
+The table shows how far each state is from the real walls: the mean difference over the six columns above, in percentage points (less is better).
+
+| In finished blocks | Grand Canyon | Teton Range | Longs Peak | Zion | Mean of these four | Canyonlands |
+|---|---|---|---|---|---|---|
+| Worlds made before | 5.9 | 4.2 | 4.8 | 8.7 | 5.9 | 9.8 |
+| New ground, rows moved the full way | 6.0 | 3.3 | 4.2 | 8.1 | 5.4 | 10.1 |
+| **New ground, rows moved half as far (new worlds)** | 3.0 | 3.3 | 2.3 | 5.0 | 3.4 | 12.8 |
+| New ground, rows moved a quarter as far | 2.3 | 2.9 | 2.0 | 4.5 | 2.9 | 13.6 |
+| New ground, rows not moved, notches and alcoves cut | 3.2 | 2.8 | 2.2 | 3.6 | 2.9 | 13.3 |
+| New ground, neither rows, notches nor alcoves | 2.7 | 2.8 | 2.2 | 4.2 | 2.9 | not measured |
+
+The half was picked by a rule set before the weaker rows were measured (rows moved the full way and not at all had been seen at the Grand
+Canyon by then): the largest share that comes within a tenth of not moving the rows at all, at
+the Grand Canyon and the Teton Range. Longs Peak and Zion had no part in it and only had to confirm it. A quarter came nearer at all four, so
+it was tried on four granite walls that had no part in either choice (Mount Whitney, the Black Canyon of the Gunnison, Yosemite, Liberty Bell). The full way is off by 3.5 there in the mean,
+half by 2.6, a quarter by 2.5 and no move by 2.9: the half stays. Of all nine places it is nearer than the full way at six, the same at the Teton Range and Liberty Bell and worse at Canyonlands, whose thick
+sandstone wants the full way. Which rock wants which is not settled: the Grand Canyon and Zion have beds too and are nearer with the half.
+
+It has a price: fewer overhangs. The share of columns on walls with air under rock falls from 5.5 to 4.1 % at the Grand Canyon,
+from 9.0 to 5.4 % at Zion and from 0.6 and 1.0 to 0.1 and 0.2 % in the granite of the Teton Range and Longs Peak. How many there should be is not known yet: a survey from above does not see them.
 
 **By the water** none of these three shapes is laid on: sharp rims, even faces and great faces begin 20 m above a river or
 lake and show fully from 56 m above it. A river has its say in this as far as 250 m from its banks, where its valley floor ends. The banks below are the river's own (see [[Rivers and Lakes]]).
 
-**Weathering of the face**, block by block: soft beds are cut back and hard ones overhang a little, as before; blocks one
-block thick are no longer left standing (see [Fins](#no-more-fins)).
+**Weathering of the face**, block by block: soft beds are cut back and hard ones overhang a little, in new worlds half as far as before (see
+*Rows of the cliffs* above); blocks one block thick are no longer left standing (see [Fins](#no-more-fins)).
 
 **Talus.** The rockfall model of [[Scree and Talus]] gets the cliffs and benches too, so each cliff has its own scree below
 it, and it lies on the bench that caught it. The scree is as thick as the wall is high, the climate frosty and moist, and the
@@ -265,6 +305,8 @@ Counted in blocks of steep ground, per 1000 exposed side faces, before · now:
 Free-standing plates larger than six blocks are rare in both (at most 0.05 per 1000 faces) and no block floats.
 
 ## Measured against real ground
+
+All numbers of this section are from the heights of the ground, before the rows of the cliffs move; *Walls in blocks* [above](#cliffs-and-benches-the-strength-of-the-beds) counts the finished blocks.
 
 Lidar ground of thirteen American landscapes (USGS 3DEP, 3.75 m) was averaged to the 30 m grid of the terrain model and given
 to the mod, which had to put the finer shape back at scale 8. Each cell reads real · before · now, "before" being the mod

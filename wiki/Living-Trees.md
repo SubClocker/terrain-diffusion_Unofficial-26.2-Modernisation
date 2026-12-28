@@ -32,6 +32,9 @@ two trees of a kind are alike.
   with the height of the tree. Where a thick trunk forks, its limbs share its cross-section (da Vinci's rule), so it
   stays broad right up to the fork. In closed forest, where trees race for the light, a trunk is up to a third thinner than
   that of a free-standing tree of the same height.
+- **Boughs** that leave a thick trunk start with about two fifths of its width and thin out on their way, so that none breaks
+  off into twigs. Each ends in leaves or right beside them, except in winter and on dead trees. The dark heart of a crown
+  bears no leaves: from below one sees the boughs run up into it.
 - **Roots** flare at the foot and follow the ground. Tall rainforest trees stand on plates (buttresses), mangroves and
   screw pines on stilts, bald cypresses on a swollen foot with knees round it.
 - **Light and room**: crowns grow into the room their neighbours leave. Trees in closed forest have a clear bole and

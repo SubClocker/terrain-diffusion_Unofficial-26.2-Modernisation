@@ -250,6 +250,9 @@ up, with bends where the hill is steeper; to a watch tower it is a path.
   so no two are the same. The walls are three blocks thick with a sloping foot. The wall walk goes up and down in steps with
   the hill, and the battlements with it. Where one can come on level ground a ditch lies before the wall, filled with
   water in river country.
+- **Where a crest gets too narrow** for a yard of 8 blocks between the walls, a wall across it ends the castle. No yard has
+  a corner sharper than 50 degrees, so none runs out into a point. (In worlds made with preview 39 and later. Older worlds
+  keep the walls they have, a few of them pointed: `feature_versions` key `castles`.)
 - **The way up** climbs 1 in 6 or less, in bends if need be, so that wagons get up. Where the hill allows no such way the castle
   stays a watch tower with a stepped path, and where not even that finds a way there is none.
 - **By country.** Rubble with bands of brick, round, square and eight-sided towers, some with a crown on corbels, in the hills
@@ -575,6 +578,9 @@ two villages that were counted. Job blocks match the building (see the table), s
 workplaces. Animals (cows, sheep, horses, donkeys, chickens) come in barns, byres, stables, coops and shut pastures, 41 at the
 most in the places counted, and do not despawn.
 
+A stray cat's coat is chosen by the country and the buildings where the cat stands. The game alone asks for them at 0, 0,
+before the cat is in its place, and far from there the server had to wait for that land.
+
 ## Roads and travellers
 
 **Which settlements are linked.** Two settlements are joined when no third one is closer to both of them than they are to
@@ -636,7 +642,8 @@ The kinds, distances and numbers are choices of the mod, not measured from real 
 - an inn about every 1,250 blocks, with a stable, a trough and a level paved court between its door and the road; more often than not something every 210 blocks: a farm with a
   barn, a trodden yard and fields, a house, a cottage, a wayside chapel, a smithy or a croft; crofts, huts and cottages along footpaths;
 - in stretches of 84 blocks dry walls, whole or broken, hedges, fences or rows of trees by the region, more of them on the
-  first way out of a place;
+  first way out of a place. None along a bridge and its ramps, and a gap wherever somebody who has slipped off the road
+  would be shut in or have more than 24 blocks to go back to it or out into the open;
 - milestones every 250 blocks from the first of the two places, shrines, benches under a tree, troughs, springs, a broken
   cart, boulders, cattle on the verge;
 - a signpost with names and distances where roads part. One metre is one block there. On the last stretch before a place the

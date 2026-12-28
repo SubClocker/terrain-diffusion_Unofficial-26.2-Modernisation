@@ -572,6 +572,17 @@ def poiSearchCheck = tasks.register('poiSearchCheck', JavaExec) {
 }
 check.dependsOn poiSearchCheck
 
+// Castles on narrow made-up crests, in a world made before and in a new one: only the first may have a yard that runs out into a point (a minute; see the class).
+def castleEndsCheck = tasks.register('castleEndsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a castle\'s yard runs out into a point, or a castle that has none is laid out otherwise than before.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.CastleCheck'
+    args 'ends', '6'
+    maxHeapSize = '500m'
+}
+check.dependsOn castleEndsCheck
+
 // Who goes first where the terrain is made: tiles, then settlements made ahead of time, last deltas grown ahead of time (a few seconds; see the class).
 def behindCheck = tasks.register('behindCheck', JavaExec) {
     group = 'verification'

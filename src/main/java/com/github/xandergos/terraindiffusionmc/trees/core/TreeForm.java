@@ -305,6 +305,16 @@ public final class TreeForm {
     private static volatile Map<String, TreeForm> forms;
     private static volatile TreeForm[] byIndex;
 
+    /**
+     * Blocks above the ground that the tallest kind of the table can reach, its last leaves included. Whoever needs the room trees
+     * take (how far up a column counts as empty, how high a window has to look) asks here, so that a taller kind raises it by itself.
+     */
+    public static int tallest() {
+        float h = 0;
+        for (TreeForm f : all().values()) h = Math.max(h, f.shown(true));
+        return Math.min(TreeGrowth.Y1, (int) Math.ceil(h) + 2);
+    }
+
     /** All forms by name (loaded once; empty when the table is missing). */
     public static Map<String, TreeForm> all() {
         Map<String, TreeForm> m = forms;

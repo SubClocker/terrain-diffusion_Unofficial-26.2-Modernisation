@@ -147,8 +147,40 @@ final class WakeField {
                 put(out.own, o * 4, bd[p], bv[p], out.high[(j * (TILE * MESH + 1) + i) * MESH / COARSE], 1);
             }
         }
+        for (int j = 0; j < TILE; j++) for (int i = 0; i < TILE; i++) uneven(out, bx, bz, i, j);
         for (Thing t : things) corners(t, bx, bz, out);
         return out;
+    }
+
+    /** How much of its height a wave lacks at most at a corner of the water's faces ({@link #uneven}). */
+    static final double GAPS = 0.6;
+
+    /**
+     * Where many waves add up, or a wide one stands along the blocks, corner after corner of the water's faces would lie at one
+     * height ({@link #limit}): an edge as straight as a board, and to an eye close over the water it looks as if the water ended
+     * there. Waves that stand in a river have no such crests, they are rows of humps. So a wave does not reach its height at every
+     * corner: of any nine that touch, some do and some lack more than half of it ({@link #rank}). Nothing stands higher for it, and water
+     * that is piled up before a wall ({@link #before}: no wave) stays level.
+     */
+    private void uneven(Tile out, int bx, int bz, int i, int j) {
+        int to = (j * C + i) * COARSE * 4 + 2, o = j * PER * (N + 2) + i * PER;
+        double h = Float.float16ToFloat(out.own[to]), waves = 0.25 * (power[o] + power[o + 1] + power[o + N + 2] + power[o + N + 3]);
+        if (h <= 0 || waves < 1e-6) return;
+        out.own[to] = Float.floatToFloat16((float) (h - GAPS * WakeFlow.smooth((rank(bx + i, bz + j) - 0.3) / 0.4) * Math.min(h, 2 * Math.sqrt(waves))));
+    }
+
+    /** How many of the eight corners round a block's corner have a smaller number of their own than it has, 0..1: neighbours are seldom alike. */
+    static double rank(int x, int z) {
+        long mine = number(x, z);
+        int less = 0;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) if (number(x + i, z + j) < mine) less++;
+        return less / 8.0;
+    }
+
+    private static long number(int x, int z) {
+        long h = (x * 0x9E3779B97F4A7C15L ^ z * 0xC2B2AE3D27D4EB4FL) * 0xBF58476D1CE4E5B9L;
+        h = (h ^ h >>> 30) * 0x94D049BB133111EBL;
+        return h ^ h >>> 31;
     }
 
     /**

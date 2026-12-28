@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.hydro.KeptDeltas;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverDelta;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
+import com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor;
 import com.github.xandergos.terraindiffusionmc.world.KeptMouths;
 import com.github.xandergos.terraindiffusionmc.world.WorldDeltas;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
@@ -366,6 +367,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         synchronized (grown) {
             if (grown.containsKey(key)) return grown.get(key);
         }
+        InfiniteTensor.beforePiece.run();
         long t = System.nanoTime();
         RiverDelta d = grow(ci, cj);
         if (d != null) {

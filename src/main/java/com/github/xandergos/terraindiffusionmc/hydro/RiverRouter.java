@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.hydro;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 
+import com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor;
 import com.github.xandergos.terraindiffusionmc.pipeline.CoastStep;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
@@ -2158,6 +2159,7 @@ public final class RiverRouter {
             CellRivers r = networkMemo.get(key);
             if (r != null) return r;
         }
+        InfiniteTensor.beforePiece.run();
         CellRivers r = compute(ci, cj, true);
         synchronized (networkMemo) {
             networkMemo.put(key, r);
@@ -2175,8 +2177,10 @@ public final class RiverRouter {
         StreamTable t = NO_STREAMS;
         FineGround fg = seaAround(ci, cj) ? null : fine(ci, cj);
         if (fg != null) {
+            CellRivers net = network(ci, cj);
+            InfiniteTensor.beforePiece.run();
             t = new StreamTable();
-            streams(ci, cj, fg, network(ci, cj), null, null, null, null, t);
+            streams(ci, cj, fg, net, null, null, null, null, t);
         }
         synchronized (ownTableMemo) {
             ownTableMemo.put(key, t);
@@ -2207,6 +2211,7 @@ public final class RiverRouter {
         // (one deep: each neighbour's table from its own ground alone, so a cell needs only its
         // four neighbours' networks and ground, not those of the cells beyond them)
         for (int k = 0; k < 4; k++) in[k] = beside ? ownTable(ci + SIDE_DI[k], cj + SIDE_DJ[k]) : NO_STREAMS;
+        InfiniteTensor.beforePiece.run();
         streams(ci, cj, fg, net, in, reaches, lakes, res.notes, null);
         int lowered = lowerToStreams(ci, cj, in, reaches);
         if (lowered > 0) res.notes.append(" [entries lowered ").append(lowered).append("]");
@@ -3121,6 +3126,7 @@ public final class RiverRouter {
             DrainBase d = baseMemo.get(key);
             if (d != null) return d;
         }
+        InfiniteTensor.beforePiece.run();
         DrainBase d = makeDrainBase(ci, cj, fg, net);
         synchronized (baseMemo) {
             baseMemo.put(key, d);

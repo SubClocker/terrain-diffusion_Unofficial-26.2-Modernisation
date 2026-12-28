@@ -128,7 +128,7 @@ public final class WorldCachesCheck {
                 "pipeline.LocalTerrainProvider.INSTANCE", "pipeline.OnnxModel.gpuSlotHolder",
                 "pipeline.OnnxModel.activeGpuSession", "pipeline.PipelineModels.INSTANCE",
                 "pipeline.PipelineModels.loadDone", "pipeline.PipelineModels.loadFailure",
-                "infinitetensor.InfiniteTensor.beforeWindow");
+                "infinitetensor.InfiniteTensor.beforeWindow", "infinitetensor.InfiniteTensor.beforePiece");
         not("what is being made at this moment: each takes itself out when it is done",
                 "pipeline.LocalTerrainProvider.CLIMATE_REQUESTS", "pipeline.LocalTerrainProvider.TILE_REQUESTS",
                 "pipeline.LocalTerrainProvider.running", "pipeline.LocalTerrainProvider$Behind.current",

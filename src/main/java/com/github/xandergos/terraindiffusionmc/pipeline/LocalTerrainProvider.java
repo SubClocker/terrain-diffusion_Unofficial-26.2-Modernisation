@@ -381,6 +381,11 @@ public final class LocalTerrainProvider {
                     || r.priority == AHEAD && !INFERENCE_EXECUTOR.getQueue().isEmpty())) throw new Unwanted();
             Behind.giveWay();   // (only for its own jobs: the distant view has a place of its own after them)
         };
+        // (seconds may lie between two windows: the coast's and the glaciers' ground, the streams)
+        com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforePiece = () -> {
+            Job<?> r = RUNNING.get();
+            if (r != null && r.priority == AHEAD && (r.unwanted() || !INFERENCE_EXECUTOR.getQueue().isEmpty())) throw new Unwanted();
+        };
     }
 
     /** Whether anything but the distant view stands in the inference thread's queue. */
