@@ -429,20 +429,55 @@ public class SnowBuiltCheck {
 
     /** Leaves that grew into the snow on the ground: the ground under them loses its white side with the next snow, or when it thaws. */
     private static void boughs() {
-        int[] white = new int[2];
+        int[] white = new int[2], powder = new int[2];
         for (int k = 0; k < 2; k++) {
             Place a = new Place();
             a.on(0, 0.5);
-            for (int x = 3; x < 13; x++) a.put(x, hill(x, 6) + 1, 6, Blocks.SPRUCE_LEAVES.defaultBlockState());
+            for (int x = 3; x < 13; x++) {   // (powder snow that somebody poured out: it lies on the ground like snow and does not thaw)
+                a.put(x, hill(x, 2) + 1, 2, Blocks.POWDER_SNOW.defaultBlockState());
+                a.put(x, hill(x, 2) + 2, 2, Blocks.AIR.defaultBlockState());
+            }
+            for (int x = 3; x < 13; x++) {
+                a.put(x, hill(x, 6) + 1, 6, Blocks.SPRUCE_LEAVES.defaultBlockState());
+                for (int y = 1; y < 3; y++) a.put(x, hill(x, 11) + y, 11, Blocks.AIR.defaultBlockState());   // (a leaf that has gone again)
+            }
             if (k == 1) a.on(0.5, 0.75);
             else a.on(0.5, 0);
             for (int c = 0; c < 256; c++) {
                 int x = c & 15, z = c >> 4, y = hill(x, z);
-                boolean snow = a.at(new BlockPos(x, y + 1, z)).is(Blocks.SNOW);
-                if (a.at(new BlockPos(x, y, z)).getValue(net.minecraft.world.level.block.SnowyBlock.SNOWY) != snow) white[k]++;
+                BlockState on = a.at(new BlockPos(x, y + 1, z));
+                boolean side = a.at(new BlockPos(x, y, z)).getValue(net.minecraft.world.level.block.SnowyBlock.SNOWY);
+                if (on.is(Blocks.POWDER_SNOW)) powder[k] += side ? 1 : 0;
+                else if (side != on.is(Blocks.SNOW)) white[k]++;
             }
         }
-        ok(white[0] + white[1] == 0, "leaves grew into deep snow over 10 columns: " + white[0] + " of them have a white side after the thaw, " + white[1] + " after two more layers of snow");
+        ok(white[0] + white[1] == 0, "leaves grew into deep snow over 10 columns, and into 10 more and went again: " + white[0] + " of them have a white side after the thaw, " + white[1] + " after two more layers of snow");
+        ok(powder[0] == 10 && powder[1] == 10, "under 10 blocks of powder snow the ground keeps its white side: " + powder[0] + " after the thaw, " + powder[1] + " after more snow");
+    }
+
+    /** Plants under snow that was taken away where none settles any more (a lamp): they stand there again when a winter thaws, step by step or at once. */
+    private static void waiting() {
+        int[] gone = new int[2], white = new int[2];
+        int hidden = 0;
+        for (int k = 0; k < 2; k++) {
+            Place a = new Place();
+            BlockState moss = Blocks.MOSS_CARPET.defaultBlockState();
+            for (int x = 0; x < 16; x++) a.put(x, hill(x, 7) + 1, 7, moss);
+            a.on(0, 0.5);
+            hidden += a.snow.under.size();
+            for (int x = 0; x < 16; x++) {
+                for (int y = 1; y < 3; y++) a.put(x, hill(x, 7) + y, 7, Blocks.AIR.defaultBlockState());
+                a.snow.leave(x, 7, hill(x, 7) + 1, 0);
+            }
+            if (k == 0) a.on(0.5, 0);
+            else a.to(0);
+            for (int x = 0; x < 16; x++) {
+                if (a.at(new BlockPos(x, hill(x, 7) + 1, 7)) != moss) gone[k]++;
+                if (a.at(new BlockPos(x, hill(x, 7), 7)).getValue(net.minecraft.world.level.block.SnowyBlock.SNOWY)) white[k]++;
+            }
+        }
+        ok(hidden == 32 && gone[0] + gone[1] + white[0] + white[1] == 0, "of 16 plants under snow taken away " + gone[0] + " are missing after a slow thaw, " + gone[1] + " after one at once; "
+                + white[0] + " and " + white[1] + " blocks have a white side");
     }
 
     /** A tree that grew over the snow on its leaves, and one that put leaves under the upper of two blocks of snow: nothing of it is left after the thaw. */
@@ -518,12 +553,13 @@ public class SnowBuiltCheck {
             file = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         }
         TagKey<Block> ground = TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "snow_ground"));
+        TagKey<Block> covers = TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "snow_covers"));   // (moss alone)
         Method bind = Holder.Reference.class.getDeclaredMethod("bindTags", java.util.Collection.class);
         bind.setAccessible(true);
         for (Block b : BuiltInRegistries.BLOCK) {
             boolean own = b == Blocks.GRASS_BLOCK || b == Blocks.STONE || file.contains("\"" + BuiltInRegistries.BLOCK.getKey(b) + "\"");
             boolean leaves = b instanceof net.minecraft.world.level.block.LeavesBlock;
-            bind.invoke(b.builtInRegistryHolder(), leaves ? List.of(net.minecraft.tags.BlockTags.LEAVES) : own ? List.of(ground) : List.of());
+            bind.invoke(b.builtInRegistryHolder(), leaves ? List.of(net.minecraft.tags.BlockTags.LEAVES) : b == Blocks.POWDER_SNOW || b == Blocks.SNOW_BLOCK || b == Blocks.SNOW ? List.of(net.minecraft.tags.BlockTags.SNOW) : b == Blocks.MOSS_CARPET ? List.of(covers) : own ? List.of(ground) : List.of());
         }
     }
 
@@ -557,6 +593,7 @@ public class SnowBuiltCheck {
         hollows();
         boughs();
         inside();
+        waiting();
         saved();
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILED");
         if (fails > 0) System.exit(1);
