@@ -77,11 +77,12 @@ public final class RockToday implements RockField {
                 double[] up = new double[2];
                 if (body == BEDS) slope(bx, bz, res, up);
                 else if (body == BASEMENT || body == DEEP) steep(c.seed, x, z, up);
-                double l = 1.0 / Math.sqrt(1.0 + up[0] * up[0] + up[1] * up[1]);
+                float[] n = new float[3];
+                normal(up, n, 0);
                 out.layered = body != PLUTON && body != PIPE;
-                out.nx = (float) (-up[0] * l);
-                out.ny = (float) l;
-                out.nz = (float) (-up[1] * l);
+                out.nx = n[0];
+                out.ny = n[1];
+                out.nz = n[2];
             }
         }
         if ((parts & JOINTS) != 0) joints(x, z, out);
@@ -99,8 +100,8 @@ public final class RockToday implements RockField {
         boolean kinds = (parts & KIND) != 0, planes = (parts & PLANE) != 0;
         if (kinds || planes) {
             Columns here = columns(x0, z0, step, res);
-            if (planes) here.slopes(x0, z0, step, res);
-            double[] beds = here.beds, old = here.old, place = new double[3];
+            if (planes) here.slopes(res);
+            double[] place = new double[3];
             RockKind first = null;
             boolean one = true;
             for (int k = 0; k < n; k++) {
@@ -119,12 +120,11 @@ public final class RockToday implements RockField {
                             one &= kind == first;
                         }
                         if (planes) {
-                            double[] of = body == BEDS ? beds : body == BASEMENT || body == DEEP ? old : FLAT;
-                            double tx = i / (n - 1.0), tz = k / (n - 1.0);
-                            double a = between(of, 0, tx, tz), b = between(of, 1, tx, tz), l = 1.0 / Math.sqrt(1.0 + a * a + b * b);
-                            out.nx[q] = (float) (-a * l);
-                            out.ny[q] = (float) l;
-                            out.nz[q] = (float) (-b * l);
+                            float[] of = body == BEDS ? here.beds : body == BASEMENT || body == DEEP ? here.old : FLAT;
+                            int o = of == FLAT ? 0 : 3 * (k << 4 | i);
+                            out.nx[q] = of[o];
+                            out.ny[q] = of[o + 1];
+                            out.nz[q] = of[o + 2];
                         }
                     }
                 }
@@ -141,22 +141,19 @@ public final class RockToday implements RockField {
     private static final class Columns {
         RockToday field;
         final Column[] of = new Column[RockSection.N * RockSection.N];
-        final double[] beds = new double[8], old = new double[8];
+        /** Normals of the beds and of the old steep bands under each column. */
+        final float[] beds = new float[3 * of.length], old = new float[3 * of.length];
         double x0, z0, step;
         boolean sloped;
 
-        /** The slopes of the layers change slowly: those of the four corner columns are kept, and between them evenly. */
-        void slopes(double x0, double z0, double step, double res) {
+        void slopes(double res) {
             if (sloped) return;
             double[] up = new double[2];
-            for (int q = 0; q < 4; q++) {
-                double x = x0 + ((q & 1) * 15 + 0.5) * step, z = z0 + ((q >> 1) * 15 + 0.5) * step;
-                field.slope(block(x, res), block(z, res), res, up);
-                beds[2 * q] = up[0];
-                beds[2 * q + 1] = up[1];
-                steep(of[0].seed, x, z, up);
-                old[2 * q] = up[0];
-                old[2 * q + 1] = up[1];
+            for (int q = 0; q < of.length; q++) {
+                field.slope(of[q].x, of[q].z, res, up);
+                normal(up, beds, 3 * q);
+                steep(of[q].seed, x0 + ((q & 15) + 0.5) * step, z0 + ((q >> 4) + 0.5) * step, up);
+                normal(up, old, 3 * q);
             }
             sloped = true;
         }
@@ -186,11 +183,14 @@ public final class RockToday implements RockField {
         return List.of();
     }
 
-    private static final double[] FLAT = new double[8];
+    private static final float[] FLAT = {0f, 1f, 0f};
 
-    private static double between(double[] of, int o, double tx, double tz) {
-        double a = of[o] + tx * (of[2 + o] - of[o]), b = of[4 + o] + tx * (of[6 + o] - of[4 + o]);
-        return a + tz * (b - a);
+    /** Normal of a plane that rises by {@code up} (m per m) towards the east and the south. */
+    private static void normal(double[] up, float[] out, int o) {
+        double l = 1.0 / Math.sqrt(1.0 + up[0] * up[0] + up[1] * up[1]);
+        out[o] = (float) (-up[0] * l);
+        out[o + 1] = (float) l;
+        out[o + 2] = (float) (-up[1] * l);
     }
 
     /** The block that holds a place (m); a place on the edge of two, a hair short of it by rounding, is of the second. */
