@@ -90,6 +90,14 @@ public final class AtollCheck {
             out = Math.max(out, a.height(x, z) - volcano(0, 0).at(15_000));
         }
         is(out < 1e-6, "15 km out the sea floor is the volcano's own: %.3f m over it", out);
+        int heads = 0, high = 0, off = 0;
+        for (Atoll one : three)
+            for (double[] h : one.heads()) {
+                heads++;
+                if (h[2] > -1) high++;
+                if (Math.abs(one.height(h[0], h[1]) - h[2]) > 1e-9) off++;
+            }
+        is(heads > 10 && high == 0 && off == 0, "%d heads in the lagoons: %d less than a metre under the water, %d not where they are said to be", heads, high, off);
         AtollSection s = a.section(true), older = new AtollSection(24_830, 1.4, 26, 0.0085e-3, 0.18, 600, -4_800_000, 1), usual = new AtollSection(24_830, 1.4, 26, 0.0085e-3, 0.18, 600, AtollSection.START, 1);
         is(Math.abs(older.deepest() - usual.deepest()) < 3 && Math.abs(older.rim() - usual.rim()) <= 50, "the start is forgotten: lagoon %.1f and %.1f m, rim %.0f and %.0f m", usual.deepest(), older.deepest(), usual.rim(), older.rim());
         for (AtollSection e : new AtollSection[]{s, new AtollSection(6020, 1.05, 26, 0.0085e-3, 0.18, 600, AtollSection.START, 1), new AtollSection(14700, 1.05, 27, 0.002e-3, 0.18, 600, AtollSection.START, 1)})

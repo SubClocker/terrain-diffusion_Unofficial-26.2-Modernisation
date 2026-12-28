@@ -244,6 +244,10 @@ twice as far apart as real ones, because a real groove is narrower than a block 
 rubble with scattered heads on the flat) is general knowledge. That an islet stands at least one whole block above the water at every scale
 is a choice for the game: at scale 8 its true 3 m would vanish.
 
+**Mind the heads when you sail a lagoon.** They end at any depth, as on Enewetak, and a few come up to within a block of the surface: at scale 8 two in the middle
+lagoon and 138 in the largest, at scale 4 six and 332, at scale 2 fourteen and 705 (counted in the 64 atolls of the test planet, which hold 12,124 heads). None comes closer
+than 1 m to the surface.
+
 **Compared with real atolls:**
 
 | | Ours | Real | |

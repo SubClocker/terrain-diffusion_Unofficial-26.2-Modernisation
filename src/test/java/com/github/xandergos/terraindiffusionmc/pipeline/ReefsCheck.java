@@ -192,7 +192,9 @@ public final class ReefsCheck {
                 int z = CoastStep.zone(d.shore[r * T + c]);
                 if (z != 0) zones++;
                 if (z == CoastStep.REEF_FRONT || z == CoastStep.REEF_GROOVE) front++;
-                int y = HeightConverter.convertToMinecraftHeight(d.heightmap[r][c]) - HeightConverter.seaLevel();
+                // (the game's heights end at scale 8; above it the metres themselves are counted)
+                int y = scale <= WorldScaleManager.MAX_SCALE ? HeightConverter.convertToMinecraftHeight(d.heightmap[r][c]) - HeightConverter.seaLevel()
+                        : (int) Math.floor(d.heightmap[r][c] * scale / 30.0);
                 if (z == CoastStep.ISLET) {
                     islets++;
                     if (CoastStep.distBlocks(d.shore[r * T + c]) * 30.0 / scale >= 23 && y < 1) low++;   // (the beach is widest at an islet's tips)

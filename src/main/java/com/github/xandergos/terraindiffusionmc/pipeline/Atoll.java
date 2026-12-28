@@ -364,6 +364,21 @@ public final class Atoll {
         return passes;
     }
 
+    /** The heads that stand out of the lagoon's floor: x and z (m from the volcano's middle) and the top (m over the sea). */
+    List<double[]> heads() {
+        List<double[]> all = new ArrayList<>();
+        long far = (long) Math.ceil(radius / HEADS);
+        for (long i = -far - 1; i <= far; i++)
+            for (long j = -far - 1; j <= far; j++) {
+                long k = 0x9E3779B97F4A7C15L * i + 0xC2B2AE3D27D4EB4FL * j;
+                if (draw(k + 7) > 0.4) continue;
+                double x = (i + draw(k + 1)) * HEADS, z = (j + draw(k + 2)) * HEADS;
+                Place p = place(x + v.x, z + v.z);
+                if (p != null && p.part == Part.HEAD) all.add(new double[]{x, z, p.height});
+            }
+        return all;
+    }
+
     double length() {
         return length;
     }
