@@ -37,7 +37,7 @@ public abstract class ServerGamePacketListenerWaitsMixin {
     @Inject(method = "handleMovePlayer", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;hasClientLoaded()Z"))
     private void terrainDiffusionMc$fly(ServerboundMovePlayerPacket packet, CallbackInfo ci) {
         if (awaitingPositionFromClient != null) return;   // (what he says is of the place he was sent away from)
-        if (!player.isPassenger()) PlayerWaits.towards(player, player, packet.getX(player.getX()), packet.getZ(player.getZ()));
+        if (packet.hasPosition() && !player.isPassenger()) PlayerWaits.towards(player, player, packet.getX(player.getX()), packet.getZ(player.getZ()));
         PlayerWaits.fly(player, packet);
     }
 

@@ -25,7 +25,8 @@ import org.slf4j.LoggerFactory;
  * world's chunks, and he is treated like one whose own game is still loading: nothing hurts him, and nothing that he does is
  * listened to, as every such thing asks for blocks. He is told what he waits for. His own game holds him where he is as long
  * as it has no land there; one without this mod lets him fall, and nobody believes it. When the land is there he is told once
- * more where he stands. One who flies by himself does not fall and may go on.
+ * more where he stands. One who comes to the edge of the finished land waits there and may turn round. One who flies by
+ * himself does not fall and may go on.
  *
  * <p>The game learns from a player's steps which land he needs. One who waits takes none, so it is told here where he is;
  * otherwise nobody would make the land that he waits for.
@@ -97,15 +98,28 @@ public final class PlayerWaits {
         return s.waits || !s.tooLong && !finished(p.level(), p.getBoundingBox());   // (he may have been sent there since his last tick)
     }
 
-    /** Before the game listens to where the player, or what he steers, goes: land that is not finished holds him, not the game. */
+    /**
+     * Before the game listens to where the player, or what he steers, goes: land that is not finished holds him, not the game.
+     * If he turns round he is listened to again, without having waited for the land he has left alone.
+     */
     public static void towards(ServerPlayer p, Entity moved, double x, double z) {
         State s = of(p);
         double dx = x - moved.getX(), dz = z - moved.getZ();
-        if (s.tooLong || !(dx * dx + dz * dz <= 100)) return;   // (more than ten blocks at once are not believed by the game either)
+        if (!(dx * dx + dz * dz <= 100)) return;   // (more than ten blocks at once are not believed by the game either)
         AABB there = moved.getBoundingBox().move(dx, 0, dz);
-        if (finished(p.level(), there)) return;
+        if (finished(p.level(), there)) {
+            if (s.towards != null && finished(p.level(), p.getBoundingBox())) turnsRound(p, s);
+            return;
+        }
+        if (s.tooLong) return;
         s.towards = there;
         s.waits = true;
+    }
+
+    /** He stands on finished land and no longer goes where there is none. */
+    private static void turnsRound(ServerPlayer p, State s) {
+        s.over();
+        catchUp(p);
     }
 
     /**
@@ -169,13 +183,15 @@ public final class PlayerWaits {
         return chunk != null && !chunk.getFullChunkFuture().isDone();
     }
 
-    /**
-     * Puts the player, or what he steers, back to where the server has him; how he looks and moves stays his own. What he did
-     * meanwhile went unheard: whether he crouches is taken from his keys, and he is shown the things he still has.
-     */
-    private static void goOn(ServerPlayer p) {
+    /** What he did while he waited went unheard: whether he crouches is taken from his keys, and he is shown the things he still has. */
+    private static void catchUp(ServerPlayer p) {
         p.setShiftKeyDown(p.getLastClientInput().shift());
         p.containerMenu.sendAllDataToRemote();
+    }
+
+    /** Puts the player, or what he steers, back to where the server has him; how he looks and moves stays his own. */
+    private static void goOn(ServerPlayer p) {
+        catchUp(p);
         Entity ridden = p.getRootVehicle();
         if (ridden != p) {
             if (ridden.getControllingPassenger() == p) p.connection.send(ClientboundMoveVehiclePacket.fromEntity(ridden));
