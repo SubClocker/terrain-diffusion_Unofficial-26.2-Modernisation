@@ -12,7 +12,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 
 /**
- * Self-checking test (run its main with a game folder that holds the terrain models; only their settings are read): the
+ * Self-checking test (run its main with a folder for a game, which is made if need be; {@code gradle behindCheck}): the
  * queue of the terrain models. Work done ahead of time waits behind the game's tiles, goes first once somebody waits for
  * it, and ends when the world is closed.
  */
@@ -91,6 +91,7 @@ public class BehindCheck {
     }
 
     public static void main(String[] a) throws Exception {
+        StandInModels.files(java.nio.file.Path.of(a[0]));
         game(java.nio.file.Path.of(a[0]));
         var f = LocalTerrainProvider.class.getDeclaredField("INFERENCE_EXECUTOR");
         f.setAccessible(true);
