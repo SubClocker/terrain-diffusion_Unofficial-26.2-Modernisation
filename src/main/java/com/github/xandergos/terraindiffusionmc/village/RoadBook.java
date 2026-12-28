@@ -793,7 +793,7 @@ public final class RoadBook {
         byte[] c = g.cells();
         TownMap.Ground[] all = TownMap.Ground.values();
         for (int i = 0; i < c.length; i++) p.kind[i] = switch (all[c[i]]) {
-            case NONE -> Layout.NONE;
+            case NONE, DITCH -> Layout.NONE;   // (ditches are on the maps of castles, never of a settlement)
             case STREET -> Layout.STREET;
             case SQUARE -> Layout.SQUARE;
             case YARD -> Layout.YARD;

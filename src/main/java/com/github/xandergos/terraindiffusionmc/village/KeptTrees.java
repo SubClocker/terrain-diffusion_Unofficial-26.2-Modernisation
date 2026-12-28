@@ -85,6 +85,7 @@ final class KeptTrees {
             case CHERRY -> "cherry_street";
             case PEAR -> "pear_street";
             case MULBERRY -> "mulberry_street";
+            case ACACIA -> "acacia_street";
             default -> null;
         };
     }

@@ -167,7 +167,8 @@ public final class Landforms {
 
     private static ColumnForms column(int x, int z, float res) {
         long stamp = LocalTerrainProvider.cacheStamp();
-        ColumnForms c = COLUMNS.get()[((x & 31) << 5) | (z & 31)];
+        int t = CliffRelief.twin(x, z, 16);
+        ColumnForms c = COLUMNS.get()[((x + t & 31) << 5) | (z + t & 31)];
         if (c.x == x && c.z == z && c.stamp == stamp) return c;
         c.x = x;
         c.z = z;

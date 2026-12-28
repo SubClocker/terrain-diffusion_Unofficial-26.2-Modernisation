@@ -171,7 +171,8 @@ The shapes of rivers, coasts, hills, deserts and cold ground.
 | Setting | Values | Default | Takes effect | What it does | Key in the file |
 |---|---|---|---|---|---|
 | Winding Rivers | On, Off | On | after opening the world again | Wide, gentle rivers wind over their valley floors, with cut-off loops as lakes. Off: a simpler course. **Edge.** | `worldgen.river_meanders` |
-| River Deltas | On, Off | On | after opening the world again | Large rivers build deltas of many arms, bars and lobes into the sea. Off: a simpler delta of two or three arms. **Edge.** | `worldgen.river_deltas_rcm` |
+| River Deltas | On, Off | On | after opening the world again | Rivers of some size build land of their own into the sea, with arms, marshes and beaches, by their sand, the waves and the tide. Off: the older deltas. **Edge.** | `worldgen.river_deltas` |
+| Older River Deltas | On, Off | On | after opening the world again | Counts only with River Deltas off. On: large rivers build deltas of many arms, bars and lobes. Off: a simpler delta of two or three arms. **Edge.** | `worldgen.river_deltas_rcm` |
 | Valleys Cut by Rivers | On, Off | Off | after opening the world again | Rivers cut their valleys deeper and their sides slip back, before the rivers are drawn. Ridges and peaks stay. **Edge.** | `worldgen.landscape_evolution` |
 | Depth of the Cutting | 0x to 4x | 1x | after opening the world again | How deep these rivers cut. Only with Valleys Cut by Rivers. **Edge.** | `worldgen.landscape_evolution.strength` |
 | Softness of the Sides | 0x to 1x | 1x | after opening the world again | How much creeping soil rounds the sides of these valleys. Only with Valleys Cut by Rivers. **Edge.** | `worldgen.landscape_evolution.hillslopes` |

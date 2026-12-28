@@ -123,8 +123,10 @@ public final class WorldScaleManager {
             WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, currentScale);
         }
         preparedContinents = ContinentSize.current();
-        com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanet.open(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
-                .normalize().resolve("terrain-diffusion"), settings.options().seed());
+        Path kept = server.getWorldPath(LevelResource.ROOT).normalize().resolve("terrain-diffusion");
+        if (WorldDeltas.all()) KeptMouths.close();
+        else KeptMouths.open(kept, overworldRegions(server), settings.options().seed());
+        com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanet.open(kept, settings.options().seed());
         com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.startWorld(settings.options().seed());
     }
 
@@ -134,8 +136,7 @@ public final class WorldScaleManager {
      */
     private static boolean hasOverworldChunks(MinecraftServer server) {
         try {
-            Path root = server.getWorldPath(LevelResource.ROOT).normalize();
-            Path region = DimensionType.getStorageFolder(Level.OVERWORLD, root).resolve("region");
+            Path region = overworldRegions(server);
             if (!Files.isDirectory(region)) return false;
             try (var files = Files.list(region)) {
                 return files.findAny().isPresent();
@@ -143,6 +144,10 @@ public final class WorldScaleManager {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private static Path overworldRegions(MinecraftServer server) {
+        return DimensionType.getStorageFolder(Level.OVERWORLD, server.getWorldPath(LevelResource.ROOT).normalize()).resolve("region");
     }
 
     /**
@@ -169,6 +174,8 @@ public final class WorldScaleManager {
         HeightConverter.clearWorldLimits();
         ExactPlaces.set(false);
         RiverWater.setActive(false);
+        WorldDeltas.set(WorldDeltas.ALL);
+        KeptMouths.close();
         // the explorer, used with no world open, shows the original continents
         ContinentSize.set(ContinentSize.DEFAULT);
         WorldCalendar.apply(0L);

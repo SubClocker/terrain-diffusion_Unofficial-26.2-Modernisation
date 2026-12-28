@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.weather.core.AirOut;
 import com.github.xandergos.terraindiffusionmc.weather.core.SnowIce;
 import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
 import com.github.xandergos.terraindiffusionmc.weather.core.WaterKind;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import com.github.xandergos.terraindiffusionmc.world.RiverIce;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiomeMembership;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
@@ -214,7 +215,7 @@ public final class WorldHooks {
             if (next == null) return;
             QUEUED.remove(next);
             int cx = ChunkPos.getX(next), cz = ChunkPos.getZ(next);
-            if (!level.hasChunk(cx, cz)) return;
+            if (!Loaded.at(level, cx << 4, cz << 4)) return;
             BlockPos centre = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, new BlockPos((cx << 4) + 8, 0, (cz << 4) + 8));
             AirOut o = WeatherService.surface(level, centre.getX() + 0.5, centre.getY() + 0.5, centre.getZ() + 0.5);
             int max = level.getGameRules().get(GameRules.MAX_SNOW_ACCUMULATION_HEIGHT);
@@ -227,7 +228,7 @@ public final class WorldHooks {
             jobStamp = stamp;
         }
         int cx = ChunkPos.getX(jobChunk), cz = ChunkPos.getZ(jobChunk);
-        if (!level.hasChunk(cx, cz)) {
+        if (!Loaded.at(level, cx << 4, cz << 4)) {
             jobChunk = Long.MIN_VALUE;
             return;
         }

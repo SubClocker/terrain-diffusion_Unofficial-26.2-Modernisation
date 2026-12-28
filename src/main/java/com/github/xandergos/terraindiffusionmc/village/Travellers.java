@@ -374,7 +374,12 @@ public final class Travellers {
     }
 
     private static boolean unseen(ServerLevel level, Entity e) {
-        for (var p : level.players()) if (!p.isSpectator() && (p.distanceToSqr(e) < 24 * 24 || p.hasLineOfSight(e))) return false;
+        for (var p : level.players()) {
+            if (p.isSpectator() || p.distanceToSqr(e) > 128 * 128) continue;   // (nobody sees farther)
+            // where the land between them is not finished it cannot be asked without waiting for it: he may see it
+            if (p.distanceToSqr(e) < 24 * 24 || !Loaded.land(level, Math.min(p.getBlockX(), e.getBlockX()), Math.min(p.getBlockZ(), e.getBlockZ()),
+                    Math.max(p.getBlockX(), e.getBlockX()), Math.max(p.getBlockZ(), e.getBlockZ())) || p.hasLineOfSight(e)) return false;
+        }
         return true;
     }
 

@@ -401,12 +401,14 @@ public final class Monasteries {
                     SettlementIndex.miss();
                     return NOTHING;
                 }
+                boolean before = SettlementIndex.missed();
                 int misses = RoadNetwork.misses();
                 boolean road = MonasteryRoads.reaches(m);
                 if (RoadNetwork.misses() != misses) {
                     SettlementIndex.miss();
                     return NOTHING;
                 }
+                if (before) SettlementIndex.miss();   // (what was left out of another cell stays said)
                 if (!road) m = NOTHING;
             }
         }
@@ -512,11 +514,6 @@ public final class Monasteries {
     public static Site onGround(Monastery m) {
         SettlementIndex.checkStamp();
         return at(m, true);
-    }
-
-    /** Buildings of a monastery of size 0..5. */
-    public static int buildings(int size) {
-        return BUILDINGS[size];
     }
 
     /** The monastery with this id, in its own frame, as far as it is listed already; else null. For maps: works out nothing. */
