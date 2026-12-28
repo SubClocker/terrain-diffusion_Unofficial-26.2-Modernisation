@@ -12,7 +12,8 @@ import java.util.Arrays;
  * rivers, the stone of houses. In worlds whose rock has a history it is the rock that lies there; in all others the province of
  * {@link BiomeClassifier#province}. (The biomes keep to the provinces in every world.)
  *
- * <p>Volcanic ground stays where the volcanoes put it, in new worlds too.
+ * <p>It says volcanic only where volcanic rock lies, not wherever a volcano is near: else granite would be shaped, farmed and built with as if it
+ * were lava. Ash that falls on other rock is a matter of the soils, which ask for it themselves.
  */
 public final class RockCountry {
     private RockCountry() {
@@ -56,7 +57,6 @@ public final class RockCountry {
     public static Province at(double x, double y, double z) {
         if (!WorldRock.history()) return BiomeClassifier.province(x, z);
         Desk d = DESK.get();
-        if (BiomeClassifier.province(x, z) == Province.VOLCANIC) return Province.VOLCANIC;
         Rocks.history().at(x, y - 3, z, RockField.KIND, d.rock);
         return of(d.rock.kind);
     }
@@ -68,7 +68,6 @@ public final class RockCountry {
     }
 
     private static Province most(Desk d, double x, double y, double z, double half) {
-        if (BiomeClassifier.province(x, z) == Province.VOLCANIC) return Province.VOLCANIC;
         Arrays.fill(d.sum, 0);
         RockHistory rock = Rocks.history();
         Province best = null;
