@@ -291,6 +291,19 @@ def rockHistoryCheck = tasks.register('rockHistoryCheck', JavaExec) {
 }
 check.dependsOn rockHistoryCheck
 
+// The seed moves the volcanoes of endless worlds with such a rock; those of all other worlds stay (half a minute).
+def volcanismSeedCheck = tasks.register('volcanismSeedCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the volcanoes of endless worlds lie the same for every seed, or those of worlds made before have moved.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.VolcanismSeedCheck'
+    maxHeapSize = '300m'
+    def own = temporaryDir
+    doFirst { delete own.listFiles() }
+    args own.path
+}
+check.dependsOn volcanismSeedCheck
+
 // Cliffs in the hard beds of a rock with a history, on made-up beds and without any model (half a minute).
 def wallColumnCheck = tasks.register('wallColumnCheck', JavaExec) {
     group = 'verification'

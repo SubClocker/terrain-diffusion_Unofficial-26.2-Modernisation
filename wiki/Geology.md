@@ -53,10 +53,10 @@ backwards, from today to the day the rock was made.
   away from the middle. It lies thick on the cone and gets thin further out: there only the heights still carry lava, and the
   valleys show the old rock that goes on underneath. How thick and how steep it lies and how many volcanoes are pale we chose
   ourselves, it is not taken from a source.
-- Above sinking plates the volcanoes stand in wide volcanic country. A little under half of it (46 % in six endless worlds) has lava
+- Above sinking plates the volcanoes stand in wide volcanic country. About half of it (50 % in six endless worlds) has lava
   or ash at the ground; between and beside the volcanoes the older rock comes up.
 - **Old volcanic ground and floods of basalt** keep the biomes and soils of [[Volcanism]], but the rock under them is not theirs:
-  mostly it is sandstone, limestone or whatever else the history left there, and lava on about one part in fifteen.
+  mostly it is sandstone, limestone or whatever else the history left there, and lava on about one part in sixteen.
 - Beds of one stage keep to one family of colours. Thin seams of another colour are rare on purpose. About one step in eight
   from bed to bed is a strong one, light on dark: the game has no block between pale sandstone and grey mudstone.
 - Not in it yet: faults that slide sideways, small folds within a bed, and loose sediment.

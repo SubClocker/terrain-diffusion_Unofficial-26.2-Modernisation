@@ -102,7 +102,7 @@ public interface RockSource {
     record Seeded(long seed, double period, Height of, Volcanism.Field volcanoes) implements RockSource {
         /** One that never comes round again, with the volcanoes of such a world. */
         public Seeded(long seed, Height of) {
-            this(seed, 0, of, Volcanism.endless());
+            this(seed, 0, of, Volcanism.endless(seed));
         }
 
         @Override
