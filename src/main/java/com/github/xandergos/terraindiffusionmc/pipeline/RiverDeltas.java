@@ -808,10 +808,20 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             }
     }
 
-    /** Takes the beach off a delta's muddy shores ({@code zones} of {@link CoastStep}, per block): mud and marsh reach the water there. */
-    static void muddy(short[] zones, int H, int W, int i0, int j0, int scale) {
-        float[][] d = WaterContext.delta(H, W, i0, j0, scale);
-        if (d == null) return;
-        for (int p = 0; p < H * W; p++) if (d[0][p] > 0.5f && d[3][p] < 0.5f && CoastStep.isBeach(CoastStep.zone(zones[p]))) zones[p] = 0;
+    /**
+     * Takes the beach off a delta's muddy shores: mud and marsh reach the water there, and no dune stands on them. Where the waves have piled up the
+     * river's sand both stay, the dune coming in over the end of the beach.
+     *
+     * @param zones shore zones of {@link CoastStep}, per block; changed in place
+     * @param elev  the ground (m) after that step, per block; changed in place
+     * @param plain the same before it
+     * @param d     the delta's marks per block ({@link WaterContext#delta})
+     */
+    static void muddy(short[] zones, float[] elev, float[] plain, float[][] d) {
+        for (int p = 0; p < zones.length; p++) {
+            if (d[0][p] > 0.5f && d[3][p] < 0.5f && CoastStep.isBeach(CoastStep.zone(zones[p]))) zones[p] = 0;
+            if (d[0][p] > 0f && plain[p] >= 0f && elev[p] > plain[p])
+                elev[p] = plain[p] + (elev[p] - plain[p]) * (1f - sm(2f * d[0][p]) * (1f - sm(2f * d[3][p] - 1f)));
+        }
     }
 }
