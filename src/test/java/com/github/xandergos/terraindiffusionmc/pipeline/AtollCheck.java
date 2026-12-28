@@ -127,7 +127,7 @@ public final class AtollCheck {
                 flat++;
                 was++;
                 much += v;
-                boolean line = Atoll.groove(p.along()) > 0.75;
+                boolean line = one.groove(p.along()) > 0.75;
                 if (first && v >= 0.35) {
                     width++;
                     if (!line) shares += v;
@@ -141,7 +141,7 @@ public final class AtollCheck {
                     most = Math.max(most, width);
                     last = width;
                 }
-                if (first && Atoll.groove(p.along()) > 0.9 && last > 0) {
+                if (first && one.groove(p.along()) > 0.9 && last > 0) {
                     between++;
                     if (width > last + 20) lines++;   // (the belt next to it, 20 m along the ring)
                 }
@@ -244,13 +244,21 @@ public final class AtollCheck {
         }
         is(Math.abs(area / (Math.PI * 3407 * 3407) - 1) < 0.01, "the ring holds the area the rule gives: %.3f of it", area / (Math.PI * 3407 * 3407));
         is(gap < 25, "the ring is closed: at most %.0f m from one of its points to the next", gap);
-        double step = 0, sx = 0, sz = 0;
+        double step = 0, sx = 0, sz = 0, cliff = 0;
         Atoll[] three = {a, new Atoll(volcano(0, 0), 1669759442707265981L * 31 + 126 * 1000003L + 203, wave, 0.75, 2.2), other};
         for (int l = 0; l < 120; l++) {
             Atoll one = three[l % 3];
             double t = Math.PI * 2 * r.nextDouble(), x0 = 4000 * (r.nextDouble() - 0.5), z0 = 9000 * (r.nextDouble() - 0.5), last = one.height(x0, z0);
             for (int i = 1; i < 14_000; i++) {
                 double x = x0 + i * Math.cos(t), z = z0 + i * Math.sin(t), h = one.height(x, z);
+                if (Math.abs(h - last) > 2.2) {   // slides have left cliffs just below the edge, and nowhere else
+                    double in = one.place(x, z).in();
+                    if (in < 0 && in > -200) {
+                        cliff = Math.max(cliff, Math.abs(h - last));
+                        last = h;
+                        continue;
+                    }
+                }
                 if (Math.abs(h - last) > step) {
                     step = Math.abs(h - last);
                     sx = x;
@@ -259,7 +267,33 @@ public final class AtollCheck {
                 last = h;
             }
         }
+        for (Atoll one : three)   // and along the outer side over the place where the ring begins and ends
+            for (double off = 2; off < 400; off += 4) {
+                double[][] o = one.ring();
+                double tx = o[0][1] - o[0][o[0].length - 1], tz = o[1][1] - o[1][o[0].length - 1], l = Math.hypot(tx, tz), x = o[0][0] + tz / l * off, z = o[1][0] - tx / l * off, last = one.height(x - 40 * tx / l, z - 40 * tz / l);
+                for (int i = -39; i <= 40; i++) {
+                    double h = one.height(x + i * tx / l, z + i * tz / l);
+                    if (Math.abs(h - last) > step) {
+                        step = Math.abs(h - last);
+                        sx = x;
+                        sz = z;
+                    }
+                    last = h;
+                }
+            }
         is(step < 2.2, "no wall: at most %.1f m from one metre to the next (at %.0f, %.0f)", step, sx, sz);
+        for (Atoll one : three)   // straight down through the middle of every scar
+            for (double[] scar : one.scars()) {
+                double[][] o = one.ring();
+                int i = (int) (scar[0] / one.length() * o[0].length) % o[0].length, j = (i + 1) % o[0].length;
+                double l = Math.hypot(o[0][j] - o[0][i], o[1][j] - o[1][i]), last = one.height(o[0][i], o[1][i]);
+                for (int k = 1; k < 200; k++) {
+                    double h = one.height(o[0][i] + k * (o[1][j] - o[1][i]) / l, o[1][i] - k * (o[0][j] - o[0][i]) / l);
+                    cliff = Math.max(cliff, last - h);
+                    last = h;
+                }
+            }
+        is(cliff > 1.7 && cliff < 4, "slides have left cliffs below the edge: at most %.1f m from one metre to the next", cliff);
         int cut = 0, land = 0;
         for (Atoll one : three) {
             double[][] o = one.ring();

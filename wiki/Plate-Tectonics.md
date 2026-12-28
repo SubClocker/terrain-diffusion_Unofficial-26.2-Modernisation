@@ -238,7 +238,8 @@ How many deep passes stay open follows the tide.
 windward and steepest off the points of the ring. Where the ring bends inwards on the windward side, a terrace some 15 m deep lies in front of the reef, up to 365 m wide at
 Bikini and at most 8 % of the ring's radius here. In the lee parts of the edge have slid off and left cliffs. Sand runs down in gullies 170 to 600 m wide and 3 to 30 m deep, as
 measured on another atoll, Xuande. Two parts are ours. How much the steepness changes from place to place is worked out from the mean and the steepest of the 24 profiles, since the paper does not say.
-How many gullies and slides there are, the ledges, and everything deeper than 366 m are chosen by hand. Bikini is one atoll, and others will differ.
+How many gullies and slides there are, the ledges, and the slope of 30 degrees deeper than 366 m, until it meets the drowned volcano, are chosen by hand.
+The numbers are from Bikini, one atoll, and were tried on Rongelap (table below): on average ours are too steep for Rongelap, by a little more than they differ among themselves.
 
 **Coral on the flat** lies in zones, as on the traverses walked over the reefs of Bikini. Behind the strip where the waves break comes a dense belt, 6 to 64 m wide and 40 to 75 % coral.
 Behind each groove of the front it goes on inwards as a line. Then follow small round colonies of mostly blue coral, 10 %, and the wide main flat, almost bare, with a last thin strip
@@ -273,9 +274,12 @@ than 1 m to the surface.
 | Raroia | 46 m | 68 m | **misses**, 32 % too shallow |
 | Takaroa | 32 m | 48 m | **misses**, 33 % too shallow |
 | Rangiroa | 56 m | 38 or 63 m | two sources disagree |
-| Outer slope down to 366 m, on average | 37.1 degrees; 37.4 on 20 others | Bikini 37.5, Rongelap 35.7 | set by Bikini, Rongelap not used |
-| Steepest 91 m of each profile, on average | 45.5 degrees | Bikini 49.2, Rongelap 46.3 | a little too even |
-| Lee steeper than windward by | 6.5 degrees; 4.6 on 20 others | Bikini 5.4, Rongelap 3.7 | set by Bikini |
+| Outer slope down to 366 m, on average | 37.3 degrees; 36.1-38.3 on 20 others | Bikini 37.5; Rongelap 35.7 | set by Bikini; **misses** Rongelap by 0.4 |
+| The same, windward side | 33.5-37.8 degrees | Bikini 34.8; Rongelap 33.4 | set by Bikini; misses Rongelap by 0.1 |
+| The same, lee side | 37.1-40.9 degrees | Bikini 40.2; Rongelap 37.1 | set by Bikini; Rongelap at the edge |
+| Steepest 91 m of each profile, on average | 45.4-47.3 degrees | Bikini 49.2; Rongelap 46.3 | too even for Bikini; fits Rongelap |
+| Slope at 0-457, 457-914, 914-1,372, 1,372-1,829 and 1,829-2,286 m | 30, 25, 17, 14 and 14 degrees | 32, 25, 20, 15 and 14 on six atolls | fits; none of these numbers was used |
+| The same, 2,286-2,743 and 2,743-3,200 m | 15 and 15 degrees | 10 and 5 | **misses**: our volcanoes stand in deeper water and have no wide foot |
 | Deep passes of Tetiaroa, Puka Puka, Tikehau and Hao | 0, 0, 1, 2 | 0, 0, 1, 1 | fits |
 | Ten measures of the outline and the islets, against 8 atolls that were not used for drawing | 9 of 10 inside their range | | |
 

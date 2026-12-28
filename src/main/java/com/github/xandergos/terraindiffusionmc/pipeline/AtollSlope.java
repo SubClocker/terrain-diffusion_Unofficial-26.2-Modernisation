@@ -10,7 +10,9 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
  * wide and 3 to 30 m deep, below the parts of a rim that let sand through: Xuande Atoll, another paper (Frontiers in Marine Science 2025, 1563511).
  *
  * <p>Ours: how much the steepness spreads (worked out from the mean and the steepest of the 24), over what length it changes, how many gullies and scars there are and where, the ledges and
- * everything deeper than 366 m. Bikini is one atoll; Rongelap's 22 profiles in the same paper have 35.7 degrees on average.
+ * everything deeper than 366 m. Bikini is one atoll; Rongelap's 22 profiles in the same paper have 35.7 degrees on average, a little less than any of 20 atolls made here (36.1 to 38.3).
+ * Deeper down, where the slope meets the drowned volcano, the two together were held against the paper's table 26 afterwards: 25, 17, 14 and 14 degrees for each 457 m down to 2,286 m,
+ * six real atolls 25, 20, 15 and 14.
  *
  * <p>All in metres; {@code out} is the distance outside the reef's edge. Nothing here changes the edge itself or anything inside it.
  */
@@ -30,7 +32,8 @@ final class AtollSlope {
     /** How far outwards a place on the ring stays the nearest one: what follows the ring's line has to end before that. */
     private final double[] clear;
     /** Along the ring: middle, half the width, depth. And: middle, half the width, how far back. */
-    private final double[][] gullies, scars;
+    private final double[][] gullies;
+    final double[][] scars;
 
     /** @param exposed 0 in the lee to 1 to windward, one for each point of the ring, @param clear see there */
     AtollSlope(double[] px, double[] pz, double[] exposed, double[] clear, double length, double radius, double ring, double[] passes, long seed) {
@@ -70,6 +73,9 @@ final class AtollSlope {
             least = Math.min(least, t[i]);
             most = Math.max(most, wide[i]);
         }
+        // a terrace runs out along the reef no faster than this: its side would be a wall
+        for (int i = 0; i < 2 * n; i++) wide[(i + 1) % n] = Math.min(wide[(i + 1) % n], wide[i % n] + 0.5 * length / n);
+        for (int i = 2 * n; i > 0; i--) wide[(i - 1) % n] = Math.min(wide[(i - 1) % n], wide[i % n] + 0.5 * length / n);
         this.gentlest = least;
         this.widest = most;
         // ---- the same as a function of the place: far out two parts of the ring can be equally near
@@ -130,7 +136,10 @@ final class AtollSlope {
                 double u = apart(s, i[0]) / i[1];
                 if (u < 1) h -= free * i[2] * (1 - u * u) * (1 - u * u) * Math.min(1, (under - 10) / 60);
             }
-        return h + deep * (5 * noise(x / 220, under / 45, z / 220, 1) + 12 * Math.min(1, under / 150) * noise(x / 700, under / 130, z / 700, 2) + 2 * noise(x / 14, 0.5, z / 14, 3));
+        // ledges some 200 m and some 500 m long, neither so high that the ground would rise outwards for long; and coarse blocks here and there
+        double coarse = noise(x / 130, 0.5, z / 130, 5);
+        h += deep * (6 * noise(x / 200, under / 100, z / 200, 1) + 18 * Math.min(1, under / 200) * noise(x / 500, under / 300, z / 500, 2));
+        return coarse > 0 ? h + deep * 2.5 * coarse * noise(x / 20, 0.5, z / 20, 3) : h;
     }
 
     /** Across an even slope: the front, the terrace where there is one, the slope as measured, and below it. */
@@ -148,7 +157,7 @@ final class AtollSlope {
 
     /** No place {@code out} m or more outside the edge is higher than this. */
     double most(double out) {
-        return profile(out, gentlest, widest, 0) + 19;
+        return profile(out, gentlest, widest, 0) + 36;
     }
 
     /** Whether the front stands above a terrace, 0 to 1: grooves end on it. */

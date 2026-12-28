@@ -145,6 +145,11 @@ public final class Atoll {
                 if (nearest(px[i] + tz / l * mid, pz[i] - tx / l * mid)[0] < -mid + 1) off = mid;
                 else no = mid;
             }
+            // in a bend inwards the lines outwards draw together: not farther than where they have lost two fifths of their distance
+            for (int w = 1; w <= 8; w *= 2) {
+                double bent = inwards(px, pz, (i + n - w) % n, (i + w) % n);
+                if (bent > 0) off = Math.min(off, 0.4 * 2 * w * STEP / bent);
+            }
             clear[i] = off;
         }
         for (double[] far : new double[][]{reach, seaward, clear})
@@ -178,6 +183,13 @@ public final class Atoll {
             islets.add(new double[]{at, at + land, WIDE * Math.exp(WIDE_SPREAD * bell(5002 + 4 * i)), 100 + 160 * draw(5003 + 4 * i)});
             at += land + gap;
         }
+    }
+
+    /** By how much (radians) the ring turns inwards, against the way a circle turns, from one of its points to another. */
+    private static double inwards(double[] px, double[] pz, int from, int to) {
+        int n = px.length, a = (from + n - 1) % n, b = (from + 1) % n, c = (to + n - 1) % n, d = (to + 1) % n;
+        double ax = px[b] - px[a], az = pz[b] - pz[a], cx = px[d] - px[c], cz = pz[d] - pz[c];
+        return Math.atan2(cx * az - cz * ax, ax * cx + az * cz);
     }
 
     /** Height (m) of the waves on a coast that looks {@code off} radians away from where the wind's waves come from: the energy of all directions before it. */
@@ -267,8 +279,14 @@ public final class Atoll {
     }
 
     /** From 1 in the middle of a groove to -1 in the middle of a spur, by the metres along the ring. */
-    static double groove(double s) {
-        return Math.cos(2 * Math.PI * (s + 6 * Math.sin(s / 90)) / 40);
+    double groove(double s) {
+        return Math.cos(round(s, 40 / (2 * Math.PI)) + 0.94 * Math.sin(round(s, 90)));
+    }
+
+    /** {@code s / metres}, a little more or less, so that a wave of it closes where the ring does. */
+    private double round(double s, double metres) {
+        double whole = 2 * Math.PI * Math.max(1, Math.rint(length / (2 * Math.PI * metres)));
+        return s / length * whole;
     }
 
     /** Sand and rubble the waves have thrown up on the flat, a ridge to the sea and lower ground behind it: {height, metres from its shore, metres out from its shore to the lagoon}; null where there is none and more than {@link #QUIET} m behind it. */
@@ -314,10 +332,10 @@ public final class Atoll {
      */
     double coral(Place at, double block) {
         double s = at.along, in = at.in - CREST * (1 + at.open), from = 6.2831853 * draw(61), and = 6.2831853 * draw(62);
-        double belt = Math.max(1.5 * block, 6 * Math.exp(Math.log(64 / 6.0) * (0.5 + 0.3 * Math.sin(s / 140 + from) + 0.2 * Math.sin(s / 53 + and))));
-        if (in < belt) return BELT + BELT_MORE * Math.sin(s / 87 + and);
+        double belt = Math.max(1.5 * block, 6 * Math.exp(Math.log(64 / 6.0) * (0.5 + 0.3 * Math.sin(round(s, 140) + from) + 0.2 * Math.sin(round(s, 53) + and))));
+        if (in < belt) return BELT + BELT_MORE * Math.sin(round(s, 87) + and);
         double line = Math.max(8, 1.5 * block);
-        if (line <= 12 && in < belt + 70 + 30 * Math.sin(s / 61 + from) && groove(s) > Math.cos(Math.PI * line / 40)) return 0.5;
+        if (line <= 12 && in < belt + 70 + 30 * Math.sin(round(s, 61) + from) && groove(s) > Math.cos(Math.PI * line / 40)) return 0.5;
         double rim = lee.rim() + at.open * (open.rim() - lee.rim()), far = rim, back = 1e9;
         for (double[] i : islets) {
             if (s < i[0] || s > i[1]) continue;
@@ -446,6 +464,11 @@ public final class Atoll {
                 if (p != null && p.part == Part.HEAD) all.add(new double[]{x, z, p.height});
             }
         return all;
+    }
+
+    /** Scars of slides on the outer slope: metres along the ring, half the width, how far back. */
+    double[][] scars() {
+        return slope.scars;
     }
 
     double length() {

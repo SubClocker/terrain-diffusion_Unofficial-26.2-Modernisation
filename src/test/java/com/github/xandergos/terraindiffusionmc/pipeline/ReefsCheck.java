@@ -144,6 +144,20 @@ public final class ReefsCheck {
         }
         // (the ground of the terrain models differs by up to a millimetre from window to window, in worlds without reefs too)
         is(off == 0, "the 30 m ground is the same from every window: %d pixels differ by more than 5 mm", off);
+        // ---- the slope is laid wherever it stands higher than the bed, however little and however far out
+        int left = 0, tried = 0;
+        double far0 = 0;
+        for (int k = 0; k < 40_000 && tried < 3000; k++) {
+            double way = 2 * Math.PI * r.nextDouble(), d = atoll.radius() + 4000 * r.nextDouble();
+            int i = (int) Math.floor(s.row() + d * Math.sin(way) / 30), j = (int) Math.floor(s.col() + d * Math.cos(way) / 30);
+            Atoll.Place at = atoll.place((j + 0.5 - s.col()) * 30, (i + 0.5 - s.row()) * 30);
+            if (at == null || at.in() > -500 || at.height() < -2500) continue;
+            tried++;
+            float[] bed = {(float) at.height() - 100};
+            if (Math.abs(Reefs.apply(p, i, j, i + 1, j + 1, bed)[0] - at.height()) > 0.01) left++;
+            else far0 = Math.max(far0, -at.in());
+        }
+        is(tried > 1000 && left == 0, "the outer slope is laid wherever it stands over the bed, tried out to %.0f m: left out at %d of %d pixels", far0, left, tried);
         double high = -1e9;
         int land = 0;
         for (float v : big) {
