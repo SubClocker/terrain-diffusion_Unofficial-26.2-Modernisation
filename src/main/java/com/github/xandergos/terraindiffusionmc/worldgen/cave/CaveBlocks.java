@@ -74,7 +74,7 @@ public final class CaveBlocks {
     /** Thickest loose ground in blocks, with the stones under it. */
     private final int thickest;
 
-    /** For checks: a rule left out. 0 none, 1 water sealed, 2 roof, 3 what is built, 4 thin floors, 5 water in dips, 6 shafts and mouths led on, 7 nothing loose over a cave. 8: no short cuts, 9: one that cuts too much, 10: a heap under a shaft leaves the passage open. */
+    /** For checks: a rule left out. 0 none, 1 water sealed, 2 roof, 3 what is built, 4 thin floors, 5 water in dips, 6 shafts and mouths led on, 7 nothing loose over a cave. 8: no short cuts, 9: one that cuts too much, 10: a heap under a shaft leaves the passage open, 11: heaps, 12: water that runs into an opening. */
     int without;
 
     public CaveBlocks(CavePlan plan, IntFunction<CaveNet> nets, Land land) {
@@ -211,8 +211,12 @@ public final class CaveBlocks {
             return Math.sqrt(far) + 1;
         }
 
-        /** The ground round an opening: what is loose slides. False where no roof of rock is near enough, or it would reach another region. */
+        /** Whether {@link #frame} said no because of water. */
+        private boolean atWater;
+
+        /** The ground round an opening: what is loose slides. False where no roof of rock is near enough, it would reach another region, or water would run in. */
         private boolean frame(List<Piece> pieces, double x, double z, List<double[]> way) {
+            atWater = false;
             if (without == 7) return true;
             boolean mouth = way != null;
             double[] b = {x, z, x, z};
@@ -305,6 +309,8 @@ public final class CaveBlocks {
                 }
                 if (now[c] < top[c] && !within(xa + c % w, za + c / w)) return false;
             }
+            // (also water that the plan knows nothing of: brooks from the cell beside)
+            for (int c = 0; c < w * n && without != 12; c++) if (now[c] < top[c] && (atWater = runsIn(xa + c % w, za + c / w, now[c]))) return false;
             for (int c = 0; c < w * n; c++) if (now[c] < top[c]) set(left, xa + c % w, za + c / w, 1, now[c], 0);
             if (!mouth) return true;
             // what came down: a small heap under the edge of the roof, over which one still gets
@@ -320,6 +326,12 @@ public final class CaveBlocks {
                 set(heap, px, pz, 2, floor, Math.min(floor + up, hi[c] - 2));
             }
             return true;
+        }
+
+        /** Whether a river, lake or brook within two blocks stands higher than y. */
+        private boolean runsIn(int x, int z, int y) {
+            for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) if (land.water(x + dx, z + dz) > y) return true;
+            return false;
         }
 
         private static boolean open(List<Piece> pieces, int x, int y, int z) {
@@ -359,7 +371,7 @@ public final class CaveBlocks {
             if (shut < 0) {
                 List<Piece> open = new ArrayList<>(List.of(up));
                 for (int i = net.next[first], k = 1; k < n; i = net.next[i], k++) open.add(net.pieces.get(i));
-                if (!frame(open, p.ax(), p.az(), null)) shut = 3;
+                if (!frame(open, p.ax(), p.az(), null)) shut = atWater ? 1 : 3;
             }
             if (shut >= 0) {
                 this.shut[shut]++;
@@ -433,7 +445,7 @@ public final class CaveBlocks {
             List<Piece> open = new ArrayList<>(List.of(q));
             open.addAll(on);
             double r = p.half() + 4 + Math.min(SLIDE, land.soil((int) Math.floor(ox), (int) Math.floor(oz)));
-            int why = shut ? wet ? 1 : 0 : without != 3 && land.built(box[0] - r, box[1] - r, box[2] + r, box[3] + r) ? 2 : frame(open, ex, ez, way) ? -1 : 3;
+            int why = shut ? wet ? 1 : 0 : without != 3 && land.built(box[0] - r, box[1] - r, box[2] + r, box[3] + r) ? 2 : frame(open, ex, ez, way) ? -1 : atWater ? 1 : 3;
             if (why < 0) return new Way(q, reach(way), ex, ez);
             this.shut[why]++;
             return new Way(p);
@@ -476,16 +488,6 @@ public final class CaveBlocks {
     /** The column of 16 x 16 blocks at (x0, z0): what all its sections have in common is looked up once. For one thread. */
     public Column column(int x0, int z0) {
         return new Column(x0, z0);
-    }
-
-    /** The rows of sections in which a column of 16 x 16 blocks may hold something of a cave: {@link Column#rows}. */
-    public int[] rows(int x0, int z0) {
-        return column(x0, z0).rows();
-    }
-
-    /** What becomes of the blocks of one section: {@link Column#section}. */
-    public boolean section(int x0, int y0, int z0, byte[] out) {
-        return column(x0, z0).section(y0, out);
     }
 
     // ------------------------------------------------------------------

@@ -24,6 +24,10 @@ public final class CaveBlocksCheck {
     /** With the name of a land only that one, with a second word only the first look at it. */
     public static void main(String[] args) {
         where = args.length > 1;
+        if (args.length > 1 && args[1].equals("brooks")) {
+            brooks(PlantedLand.Look.valueOf(args[0]));
+            return;
+        }
         shapes();
         PlantedLand.Look[] looks = {PlantedLand.Look.KARST, PlantedLand.Look.BEDS, PlantedLand.Look.TILTED, PlantedLand.Look.PLAIN, PlantedLand.Look.HARD};
         for (PlantedLand.Look look : args.length == 0 ? looks : new PlantedLand.Look[]{PlantedLand.Look.valueOf(args[0])}) {
@@ -89,6 +93,8 @@ public final class CaveBlocksCheck {
                 say(bad[4] > found[4], look + ": planted fault, a passage filled in: " + bad[4] + " pieces found closed, " + found[4] + " before");
             }
         }
+        if (args.length == 0 || args[0].equals("KARST")) brooks(PlantedLand.Look.KARST);
+        if (args.length == 0 || args[0].equals("BEDS")) brooks(PlantedLand.Look.BEDS);
         System.out.println(failed == 0 ? "cave blocks: all checks passed" : "cave blocks: " + failed + " checks FAILED");
         if (failed > 0) System.exit(1);
     }
@@ -119,6 +125,23 @@ public final class CaveBlocksCheck {
         say(bad[10] > 0, look + ": planted fault, a gate between regions filled in: " + bad[10] + " gates found closed, " + found[10] + " before");
     }
 
+    /** Brooks that the plan knows nothing of, as those that come from the cell beside, close to the ways in: none of their water may run into one. */
+    private static void brooks(PlantedLand.Look look) {
+        PlantedLand land = new PlantedLand(1024, 3.75, 0, look);
+        CavePlan plan = new CavePlan(land, land, CaveNetCheck.SEED, CavePlan.MANY);
+        CaveNet[] nets = solve(plan);
+        for (int without : new int[]{0, 12}) {
+            Finished ground = new Finished(land, nets);
+            int n = ground.brooks(nets);
+            CaveBlocks blocks = new CaveBlocks(plan, r -> nets[r], ground);
+            blocks.without = without;
+            Dug d = new Dug(plan, blocks, ground, null, 0);
+            int[] f = d.faults(nets);
+            if (without == 0) say(f[0] == 0, look + ": " + n + " brooks end or pass within 14 blocks of a way in: " + f[0] + " blocks of it open beside or under their water; " + d.shut() + " stay shut");
+            else say(f[0] > 0, look + ": planted fault, nobody looks where the finished water is: " + f[0] + " blocks open beside or under it");
+        }
+    }
+
     /** What saves work must not change a block: columns dug with every piece of their region, against the way the game digs them. */
     private static void shortcuts(PlantedLand.Look look) {
         PlantedLand land = new PlantedLand(1024, 3.75, 0, look);
@@ -135,7 +158,7 @@ public final class CaveBlocksCheck {
         int columns = 0;
         for (int k = 0; k < 150; k++) {
             int x = random.nextInt(land.size() / 16) * 16, z = random.nextInt(land.size() / 16) * 16;
-            if (b[0].rows(x, z).length == 0) continue;
+            if (b[0].column(x, z).rows().length == 0) continue;
             columns++;
             CaveBlocks.Column[] c = {b[0].column(x, z), b[1].column(x, z), b[2].column(x, z)};
             for (int row : c[1].rows()) {
@@ -242,6 +265,28 @@ public final class CaveBlocksCheck {
                 for (Mark m : net.marks)
                     if ((m.end() == End.SINK || m.end() == End.OLD_SPRING || m.end() == End.CONTACT || m.end() == End.MOUTH || m.end() == End.CLEFT) && k++ % 3 == 0)
                         houses.add(new double[]{m.x() - 4, m.z() - 3, m.x() + 3, m.z() + 5});
+        }
+
+        /** Three blocks wide, on the ground as it is: every other one ends beside a way in, the others run past. */
+        int brooks(CaveNet[] nets) {
+            Map<Long, Integer> more = new HashMap<>();
+            int n = 0;
+            for (CaveNet net : nets)
+                for (Mark m : net.marks) {
+                    if (m.end() != End.SINK && m.end() != End.OLD_SPRING && m.end() != End.CONTACT && m.end() != End.MOUTH || built(m.x() - 1, m.z() - 1, m.x() + 1, m.z() + 1)) continue;
+                    long h = CavePlan.mix(0x51ED2701L + n);
+                    double u = 2 * Math.PI * CavePlan.unit(h), dx = Math.cos(u), dz = Math.sin(u), far = 14 * CavePlan.unit(h + 1);
+                    boolean ends = n++ % 2 == 0;
+                    for (double t = ends ? far : -40; t <= 40; t += 0.5) {
+                        double x = m.x() + (ends ? t * dx : far * dx - t * dz), z = m.z() + (ends ? t * dz : far * dz + t * dx);
+                        for (int k = -1; k <= 1; k++) {
+                            int px = (int) Math.floor(x - k * (ends ? dz : -dx)), pz = (int) Math.floor(z + k * (ends ? dx : dz));
+                            if (water(px, pz) == CaveBlocks.NO_WATER) more.putIfAbsent((long) px << 32 | (long) pz, top((int) Math.floor(x), (int) Math.floor(z)));
+                        }
+                    }
+                }
+            water.putAll(more);
+            return n;
         }
 
         @Override
@@ -701,7 +746,7 @@ public final class CaveBlocksCheck {
         int wrong = 0, n = Math.min(3000, keys.size());
         for (long k : keys.subList(0, n)) {
             byte[] s = new byte[4096];
-            other.section((int) (k & 0xfffff) * 16, ((int) (k >> 40) - 4096) * 16, (int) (k >> 20 & 0xfffff) * 16, s);
+            other.column((int) (k & 0xfffff) * 16, (int) (k >> 20 & 0xfffff) * 16).section(((int) (k >> 40) - 4096) * 16, s);
             if (!Arrays.equals(s, all.sections.get(k))) wrong++;
         }
         say(wrong == 0, land.look + ": " + n + " sections worked out one by one in another order, " + wrong + " differ");

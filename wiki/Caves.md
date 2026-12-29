@@ -103,7 +103,8 @@ and stones that one can step over. Where the first roof of rock would come only 
 shaft is more than 8 blocks deep, the way out stays shut. Where two mouths would open into each other, only the larger is made.
 
 Where a house, a castle, a road, a field, a bridge or a quay stands over the last, shallow stretch of a mouth or a shaft, that
-whole stretch is left out. So is a shaft within 8 blocks of water.
+whole stretch is left out. So is a shaft within 8 blocks of water, and every way in that a river, a lake or a brook within two
+blocks of it would run into.
 
 ## How many, and how many there are in nature
 
