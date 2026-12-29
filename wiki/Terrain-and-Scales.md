@@ -189,6 +189,10 @@ What is missing or different in this first version:
 - Land appears behind fast flying: the terrain model has to make it first.
 - Monsters and animals come only within the uppermost 128 blocks of the ground, not deep down in mines.
 - In the polar summer it does not get dark, so no monsters come there then.
+- The ice at the sea's edge lies level with the water beside it. On a few cliffs (4 of 40,317 blocks in a test) a block hangs loose.
+- Coming in for the first time takes longer than in other worlds, because the land, the rivers and the weather far around are worked out first; the loading screen
+  says what is being made. The shader pack loads once more on entering and on leaving a 1:1 world.
+- Biome switches of things that are missing here (lava tubes, karst caves) do nothing.
 - Other scales cannot be turned into 1:1 worlds, nor 1:1 worlds into another scale.
 
 ## World creation options
