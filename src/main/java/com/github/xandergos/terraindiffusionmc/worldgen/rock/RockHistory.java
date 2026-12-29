@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen.rock;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
@@ -41,7 +42,11 @@ public final class RockHistory implements RockField {
     private final AtomicReferenceArray<Country> countries = new AtomicReferenceArray<>(64);
     private final AtomicReferenceArray<RockMaps> blocks = new AtomicReferenceArray<>(128);
     private final AtomicReferenceArray<RockFolds> belts = new AtomicReferenceArray<>(64);
-    private final ThreadLocal<Desk> desks = ThreadLocal.withInitial(() -> new Desk(this));
+    /**
+     * What each thread needs while it asks. It is kept here and not with the thread (ThreadLocal): a desk knows its rock, and a thread that lives
+     * on would keep the rock of every world it ever asked, on planets with the map of the whole planet.
+     */
+    private final ConcurrentHashMap<Thread, Desk> desks = new ConcurrentHashMap<>();
 
     /** What a thread needs while it asks. */
     private static final class Desk {
@@ -58,6 +63,21 @@ public final class RockHistory implements RockField {
         Desk(RockHistory h) {
             walk = new RockWalk(h);
         }
+    }
+
+    private Desk desk() {
+        Thread t = Thread.currentThread();
+        Desk d = desks.get(t);
+        if (d == null) {
+            if (desks.size() >= 64) desks.keySet().removeIf(old -> !old.isAlive());
+            desks.put(t, d = new Desk(this));
+        }
+        return d;
+    }
+
+    /** Whether plates made this rock, as on a planet; else it follows from heights and the seed. */
+    public boolean plates() {
+        return seas;
     }
 
     public RockHistory(RockSource source) {
@@ -102,7 +122,7 @@ public final class RockHistory implements RockField {
         for (int i = 0; i < 64; i++) countries.set(i, null);
         for (int i = 0; i < 128; i++) blocks.set(i, null);
         for (int i = 0; i < 64; i++) belts.set(i, null);
-        desks.get().walk.forget();
+        desk().walk.forget();
     }
 
     // ---- the events of a country
@@ -297,7 +317,7 @@ public final class RockHistory implements RockField {
 
     @Override
     public void at(double x, double y, double z, int parts, Rock out) {
-        Desk d = desks.get();
+        Desk d = desk();
         RockEvent[] e = events(x, z, y, y, d);
         point(e, e.length, x, y, z, parts, d, out);
         if ((parts & JOINTS) != 0) d.joints.at(this, e, x, y, z, d, out);
@@ -530,7 +550,7 @@ public final class RockHistory implements RockField {
         int last = RockSection.N - 1;
         double xa = x0 + 0.5 * step, za = z0 + 0.5 * step, ya = y0 + 0.5 * step, xb = x0 + (last + 0.5) * step, zb = z0 + (last + 0.5) * step, yb = y0 + (last + 0.5) * step;
         if (Math.floor(xa / COUNTRY) != Math.floor(xb / COUNTRY) || Math.floor(za / COUNTRY) != Math.floor(zb / COUNTRY) || ya < DEEP || yb > HIGH) return false;
-        Desk d = desks.get();
+        Desk d = desk();
         int n = near(events(xa, za), d.box.set(xa - 1e-3, ya - 1e-3, za - 1e-3, xb + 1e-3, yb + 1e-3, zb + 1e-3), d);
         return whole(xa, ya, za, xb, yb, zb, n, d, out);
     }
@@ -701,7 +721,7 @@ public final class RockHistory implements RockField {
             RockField.super.section(x0, y0, z0, step, parts, out);
             return;
         }
-        Desk d = desks.get();
+        Desk d = desk();
         // (a millimetre more: rounding)
         int n = near(events(xa, za), d.box.set(xa - 1e-3, ya - 1e-3, za - 1e-3, xb + 1e-3, yb + 1e-3, zb + 1e-3), d);
         RockEvent[] near = d.near;

@@ -52,7 +52,10 @@ public final class RockHistoryCheck {
 
         say("nothing is overlooked: looking 100 km further finds no event that changes anything", () -> overlooked(h, 0));
 
+        say("the rock of a closed world goes out of memory while the threads that asked it live on", () -> gone(false));
+
         System.out.println("planted:");
+        say("a thread that keeps the rock is found", () -> !gone(true));
         say("a section a centimetre off is found", () -> sections(h, new Moved(h, 0.01), 90) > 0);
         say("a section said to be one rock that has a block of another is found", () -> whole(h, true) > 0);
         say("a place in a bed 3 m off is found", () -> !placed(h, 3));
@@ -79,6 +82,30 @@ public final class RockHistoryCheck {
         if (only.isEmpty()) cost(h);
         System.out.println(bad == 0 ? "RockHistoryCheck: all right" : "RockHistoryCheck: " + bad + " FAILED");
         System.exit(bad == 0 ? 0 : 1);
+    }
+
+    /** What a thread would keep if its desk stayed with it. */
+    private static final ThreadLocal<RockHistory> KEEPS = new ThreadLocal<>();
+
+    /** Whether the rock of worlds nobody has open any more is let go, although a thread that asked it goes on. */
+    private static boolean gone(boolean kept) throws Exception {
+        var one = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var last = one.submit(() -> {
+                RockHistory h = world(77);
+                h.at(1000, 10, 1000, RockField.KIND, new Rock());
+                h.section(0, 0, 0, 3.75, RockField.BLOCKS, new RockSection());
+                if (kept) KEEPS.set(h);
+                return new java.lang.ref.WeakReference<>(h);
+            }).get();
+            for (int i = 0; i < 20 && last.get() != null; i++) {
+                System.gc();
+                Thread.sleep(50);
+            }
+            return last.get() == null;
+        } finally {
+            one.shutdown();
+        }
     }
 
     /** A source without its volcanoes. */
