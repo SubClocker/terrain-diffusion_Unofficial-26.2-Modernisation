@@ -1015,7 +1015,18 @@ public final class WeatherSim {
         boolean reground = steps % 24 == 0;
         for (Tile tile : tiles.values()) {
             if (reground && tile.unknown > 0) {
-                for (int k = 0; k < TS * TS; k++) if (!tile.known[k]) readGround(tile, k);
+                boolean exact = com.github.xandergos.terraindiffusionmc.world.ExactPlaces.on();
+                for (int k = 0; k < TS * TS; k++) {
+                    if (tile.known[k]) continue;
+                    float was = tile.tclim[k];
+                    readGround(tile, k);
+                    // a 1:1 world: the air made over the stand-in ground becomes the air of this height, else a mountain starts in lowland air
+                    if (exact && tile.known[k] && tile.state != null) {
+                        float at = tile.state[AT][k], now = at + tile.tclim[k] - was;
+                        tile.state[Q][k] *= qs(now) / qs(at);
+                        tile.state[AT][k] = now;
+                    }
+                }
                 int n = 0;
                 for (boolean b : tile.known) if (!b) n++;
                 tile.unknown = n;
@@ -1254,7 +1265,10 @@ public final class WeatherSim {
                 }
                 continue;
             }
-            gather(tile, pad, physical);
+            // (in a 1:1 world somebody stands on the mountains: without this the air on a summit 5,800 m high was as warm as the lowland it came from)
+            boolean level = !physical && com.github.xandergos.terraindiffusionmc.world.ExactPlaces.on();
+            gather(tile, pad, physical || level);
+            if (level) moisture(pad);
             float[][] out = new float[NS][TS * TS];
             float[][] f = tile.force;
             double lim = HALO - 1.6;
@@ -1282,6 +1296,11 @@ public final class WeatherSim {
                         double px = HALO + i - dx, pz = HALO + j - dz;
                         at(px, pz);
                         for (int v = AT; v <= S; v++) st[v] = cubic(pad[v]);
+                        if (level) {
+                            float sea = st[AT];
+                            st[AT] -= (float) (MoistAdiabat.GAMMA_STD * tile.elev[k]);
+                            st[Q] *= qs(st[AT]) / qs(sea);
+                        }
                         double mx, mz, hx, hz;
                         if (STAGE3) {
                             // the middle and high cloud with their own winds: the low cloud's displacement turned and
@@ -1359,6 +1378,14 @@ public final class WeatherSim {
         return out;
     }
 
+    /** The legacy air's vapour is carried as the relative humidity it has: reduced to sea level with the air's temperature, and restored with it at its new ground. */
+    private void moisture(float[][] pad) {
+        for (int o = 0; o < pad[Q].length; o++) pad[Q][o] *= qs(pad[AT][o]) / qs(pad[AT][o] - (float) (MoistAdiabat.GAMMA_STD * padHeight[o]));
+    }
+
+    /** The height of the ground (m) that each cell of the padded fields was reduced from ({@link #gather}). */
+    private final float[] padHeight = new float[P * P];
+
     /** The carried fields of a tile and a ring of its neighbours' cells around it. */
     private void gather(Tile tile, float[][] pad, boolean reduce) {
         Tile[] around = new Tile[9];
@@ -1387,7 +1414,7 @@ public final class WeatherSim {
                 for (int v = 0; v < NP; v++) pad[v][o] = src[v][k];
                 // physical sim: the air's temperature is carried reduced to sea level (air flowing up a slope cools,
                 // down one warms, by the standard lapse rate: closure, the climate's own), restored at its new ground
-                if (reduce) pad[AT][o] += (float) (MoistAdiabat.GAMMA_STD * (src == own ? tile.elev[k] : n.elev[k]));
+                if (reduce) pad[AT][o] += (float) (MoistAdiabat.GAMMA_STD * (padHeight[o] = src == own ? tile.elev[k] : n.elev[k]));
             }
         }
     }
