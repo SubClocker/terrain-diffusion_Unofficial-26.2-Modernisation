@@ -25,95 +25,134 @@ public final class CaveBlocksCheck {
     public static void main(String[] args) {
         where = args.length > 1;
         if (args.length > 1 && args[1].equals("brooks")) {
-            brooks(PlantedLand.Look.valueOf(args[0]));
+            brooks(PlantedLand.Look.valueOf(args[0]), 1024);
             return;
         }
         shapes();
         PlantedLand.Look[] looks = {PlantedLand.Look.KARST, PlantedLand.Look.BEDS, PlantedLand.Look.TILTED, PlantedLand.Look.PLAIN, PlantedLand.Look.HARD};
-        for (PlantedLand.Look look : args.length == 0 ? looks : new PlantedLand.Look[]{PlantedLand.Look.valueOf(args[0])}) {
-            // (few clefts in a region: four of them)
-            PlantedLand land = new PlantedLand(look == PlantedLand.Look.HARD ? 2048 : 1024, 3.75, 0, look);
-            CavePlan plan = new CavePlan(land, land, CaveNetCheck.SEED, CavePlan.MANY);
-            CaveNet[] nets = solve(plan);
-            Finished ground = new Finished(land, nets);
-            CaveBlocks blocks = new CaveBlocks(plan, r -> nets[r], ground);
-            Dug all = new Dug(plan, blocks, ground, null, 0);
-            int[] found = all.faults(nets);
-            say(found[0] + found[1] + found[2] + found[3] + found[11] == 0, look + ": " + all.say(found));
-            say(found[4] <= 0.01 * found[7] && found[5] <= 0.1 * found[8], look + ": of " + found[7] + " pieces " + found[4] + " are not open from end to end, of " + found[8] + " mouths and shafts that may be open " + found[5] + " are not; "
-                    + all.shut() + " stay shut");
-            if (look == PlantedLand.Look.HARD) say(found[7] >= 40 && found[8] >= 8, look + ": " + found[7] + " pieces of clefts and " + found[8] + " mouths looked at");
-            // (KARST has no streams on beds, PLAIN only flooded caves)
-            if (look == PlantedLand.Look.BEDS || look == PlantedLand.Look.TILTED) say(found[6] == 0 && found[9] > 5, look + ": " + found[9] + " dips along beds, " + found[6] + " of them dry");
-            System.out.printf("    %.2f ms of processor time a chunk with caves, %.1f at most, %.1f blocks of air and %.1f of water a chunk%n", all.ms / all.chunks, all.worst, all.air * 256.0 / land.size / land.size, all.water * 256.0 / land.size / land.size);
-            int[] heaps = all.heaps(nets);
-            if (heaps[0] >= 4) say(heaps[1] > 0.6 * heaps[0] && heaps[2] == 0, look + ": of " + heaps[0] + " dry feet of shafts " + heaps[1] + " have a heap; " + heaps[2] + " of its blocks lie in the middle of a passage");
-            if (where) {
-                edges(look);
-                continue;
-            }
-            int[] ways = all.ways(nets);
-            say(ways[1] >= 0.975 * ways[0], look + ": a body two blocks high comes along " + ways[1] + " of " + ways[0] + " ways from passage to passage, both ways, one block up or down at a time or swimming");
-            if (look == PlantedLand.Look.KARST) {
-                // every tenth passage three blocks too high
-                CaveNet[] steps = new CaveNet[nets.length];
-                for (int n = 0; n < nets.length; n++) {
-                    List<Piece> pieces = new ArrayList<>(nets[n].pieces);
-                    for (int i = 0; i < pieces.size(); i += 10) {
-                        Piece p = pieces.get(i);
-                        if (p.kind() == Kind.TUBE) pieces.set(i, new Piece(p.kind(), p.level(), p.ax(), p.ay() + 3, p.az(), p.bx(), p.by() + 3, p.bz(), p.half(), p.high(), p.slot(), p.lift(), p.pool()));
-                    }
-                    steps[n] = new CaveNet(nets[n].water, nets[n].levels, pieces, nets[n].next, nets[n].marks);
-                }
-                int[] bad = new Dug(plan, new CaveBlocks(plan, r -> steps[r], ground), ground, null, 0).ways(steps);
-                say(bad[1] < 0.975 * bad[0], look + ": planted fault, steps of three blocks: a body comes along " + bad[1] + " of " + bad[0] + " ways");
-            }
-            if (heaps[0] >= 4) {
-                CaveBlocks wrong = new CaveBlocks(plan, r -> nets[r], ground);
-                wrong.without = 10;
-                int[] bad = new Dug(plan, wrong, ground, null, 0).heaps(nets);
-                say(bad[2] > heaps[2], look + ": planted fault, heaps that shut the passage: " + bad[2] + " blocks found in the middle of one, " + heaps[2] + " before");
-            }
-            if (look == PlantedLand.Look.KARST) {
-                int[] climbs = all.climbs(nets, -1);
-                say(climbs[0] >= 1 && climbs[3] >= 2 && climbs[2] == climbs[1] && climbs[4] == climbs[3], look + ": into " + climbs[2] + " of " + climbs[1] + " canyons of " + climbs[0] + " caves that fall one gets on foot from the open air, and past " + climbs[4] + " of " + climbs[3] + " shafts deeper than 8 blocks");
-                // no way round any shaft
-                CaveNet[] steep = new CaveNet[nets.length];
-                for (int n = 0; n < nets.length; n++) {
-                    List<Piece> pieces = new ArrayList<>(nets[n].pieces);
-                    boolean[] rounds = rounds(nets[n]);
-                    for (int i = 0; i < pieces.size(); i++) {
-                        Piece p = pieces.get(i);
-                        if (rounds[i]) pieces.set(i, new Piece(p.kind(), p.level(), p.ax(), p.ay() + 3, p.az(), p.bx(), p.by() + 3, p.bz(), p.half(), p.high(), p.slot(), p.lift(), p.pool()));
-                    }
-                    steep[n] = new CaveNet(nets[n].water, nets[n].levels, pieces, nets[n].next, nets[n].marks);
-                }
-                int[] bad = new Dug(plan, new CaveBlocks(plan, r -> steep[r], ground), ground, null, 0).climbs(steep, -1);
-                say(bad[4] < climbs[4], look + ": planted fault, ways round shafts three blocks too high: past " + bad[4] + " of " + bad[3]);
-                order(plan, nets, ground, all);
-            }
-            String[] rules = {"", "water is sealed", "a roof is kept", "what is built is spared", "floors are two blocks thick", "dips hold water", "mouths are led on to the finished ground", "nothing loose lies over a cave"};
-            for (int k = 1; k < rules.length; k++) {
-                if (k == 5 && look != PlantedLand.Look.BEDS || k != 5 && look != PlantedLand.Look.KARST) continue;
-                CaveBlocks wrong = new CaveBlocks(plan, r -> nets[r], ground);
-                wrong.without = k;
-                int[] bad = new Dug(plan, wrong, ground, null, 0).faults(nets);
-                int[] sees = {0, 0, 1, 2, 3, 6, 5, 11};
-                say(bad[sees[k]] > Math.max(3, 2 * found[sees[k]]), look + ": planted fault, not kept that " + rules[k] + ": " + bad[sees[k]] + " places found, " + found[sees[k]] + " before");
-            }
-            edges(look);
-            if (look == PlantedLand.Look.KARST || look == PlantedLand.Look.BEDS) shortcuts(look);
-            if (look == PlantedLand.Look.KARST) {
-                // a passage filled in
-                Piece p = nets[0].pieces.stream().filter(q -> q.kind() == Kind.TUBE && q.level() > 0 && q.length() > 14 && plan.ground.top(q.ax(), q.az()) - q.ay() > 30 && plan.ground.top(q.bx(), q.bz()) - q.by() > 30).skip(3).findFirst().orElseThrow();
-                int[] bad = new Dug(plan, new CaveBlocks(plan, r -> nets[r], ground), ground, p, 0).faults(nets);
-                say(bad[4] > found[4], look + ": planted fault, a passage filled in: " + bad[4] + " pieces found closed, " + found[4] + " before");
-            }
-        }
-        if (args.length == 0 || args[0].equals("KARST")) brooks(PlantedLand.Look.KARST);
-        if (args.length == 0 || args[0].equals("BEDS")) brooks(PlantedLand.Look.BEDS);
+        for (PlantedLand.Look look : args.length == 0 ? looks : new PlantedLand.Look[]{PlantedLand.Look.valueOf(args[0])})
+            land(look, look == PlantedLand.Look.HARD ? 2048 : 1024, CaveNetCheck.SEED);   // (few clefts in a region: four of them)
+        if (args.length == 0 || args[0].equals("KARST")) brooks(PlantedLand.Look.KARST, 1024);
+        if (args.length == 0 || args[0].equals("BEDS")) brooks(PlantedLand.Look.BEDS, 1024);
         System.out.println(failed == 0 ? "cave blocks: all checks passed" : "cave blocks: " + failed + " checks FAILED");
         if (failed > 0) System.exit(1);
+    }
+
+    /** What fits into the build ({@link CavesCheck}): a small land that still holds every kind of passage, with all planted faults. */
+    static int small() {
+        shapes();
+        land(PlantedLand.Look.KARST, SMALL, 2);
+        wider();
+        brooks(PlantedLand.Look.KARST, SMALL);
+        return failed;
+    }
+
+    /** The smallest land with caves that fall, shafts with a way past them, halls, mouths and houses over passages. */
+    private static final int SMALL = 640;
+
+    private static void land(PlantedLand.Look look, int size, long seed) {
+        boolean whole = size > SMALL;
+        PlantedLand land = new PlantedLand(size, 3.75, 0, look);
+        CavePlan plan = new CavePlan(land, land, seed, CavePlan.MANY);
+        CaveNet[] nets = solve(plan);
+        Finished ground = new Finished(land, nets);
+        CaveBlocks blocks = new CaveBlocks(plan, r -> nets[r], ground);
+        Dug all = new Dug(plan, blocks, ground, null, 0);
+        int[] found = all.faults(nets);
+        say(found[0] + found[1] + found[2] + found[3] + found[11] == 0, look + ": " + all.say(found));
+        say(found[4] <= 0.01 * found[7] && found[5] <= 0.1 * found[8], look + ": of " + found[7] + " pieces " + found[4] + " are not open from end to end, of " + found[8] + " mouths and shafts that may be open " + found[5] + " are not; "
+                + all.shut() + " stay shut");
+        if (look == PlantedLand.Look.HARD) say(found[7] >= 40 && found[8] >= 8, look + ": " + found[7] + " pieces of clefts and " + found[8] + " mouths looked at");
+        // (KARST has no streams on beds, PLAIN only flooded caves)
+        if (look == PlantedLand.Look.BEDS || look == PlantedLand.Look.TILTED) say(found[6] == 0 && found[9] > 5, look + ": " + found[9] + " dips along beds, " + found[6] + " of them dry");
+        System.out.printf("    %.2f ms of processor time a chunk with caves, %.1f at most, %.1f blocks of air and %.1f of water a chunk%n", all.ms / all.chunks, all.worst, all.air * 256.0 / land.size / land.size, all.water * 256.0 / land.size / land.size);
+        int[] heaps = all.heaps(nets);
+        if (heaps[0] >= 4) say(heaps[1] > 0.6 * heaps[0] && heaps[2] == 0, look + ": of " + heaps[0] + " dry feet of shafts " + heaps[1] + " have a heap; " + heaps[2] + " of its blocks lie in the middle of a passage");
+        if (where) {
+            edges(look, 2048);
+            return;
+        }
+        int[] ways = all.ways(nets);
+        say(ways[1] >= 0.975 * ways[0], look + ": a body two blocks high comes along " + ways[1] + " of " + ways[0] + " ways from passage to passage, both ways, one block up or down at a time or swimming");
+        // what must be found: each by itself, and in the build a few at a time
+        List<Planted> faults = new ArrayList<>();
+        if (look == PlantedLand.Look.KARST) {
+            // every tenth passage three blocks too high
+            CaveNet[] steps = raised(nets, (net, i) -> i % 10 == 0 && net.pieces.get(i).kind() == Kind.TUBE);
+            faults.add(new Planted("steps of three blocks: a body comes along %d of %d ways", new CaveBlocks(plan, r -> steps[r], ground), null, d -> d.ways(steps),
+                    bad -> bad[1] < 0.975 * bad[0], bad -> new Object[]{bad[1], bad[0]}));
+        }
+        if (heaps[0] >= 4) faults.add(new Planted("heaps that shut the passage: %d blocks found in the middle of one, %d before", without(plan, nets, ground, 10), null, d -> d.heaps(nets),
+                bad -> bad[2] > heaps[2], bad -> new Object[]{bad[2], heaps[2]}));
+        if (look == PlantedLand.Look.KARST) {
+            int[] climbs = all.climbs(nets, -1);
+            say(climbs[0] >= 1 && climbs[3] >= 2 && climbs[2] == climbs[1] && climbs[4] == climbs[3], look + ": into " + climbs[2] + " of " + climbs[1] + " canyons of " + climbs[0] + " caves that fall one gets on foot from the open air, and past " + climbs[4] + " of " + climbs[3] + " shafts deeper than 8 blocks");
+            // no way round any shaft
+            boolean[][] rounds = Arrays.stream(nets).map(CaveBlocksCheck::rounds).toArray(boolean[][]::new);
+            CaveNet[] steep = raised(nets, (net, i) -> rounds[Arrays.asList(nets).indexOf(net)][i]);
+            faults.add(new Planted("ways round shafts three blocks too high: past %d of %d", new CaveBlocks(plan, r -> steep[r], ground), null, d -> d.climbs(steep, -1),
+                    bad -> bad[4] < climbs[4], bad -> new Object[]{bad[4], bad[3]}));
+            int[] off = all.keepsOff(nets, blocks), over = all.keepsOff(nets, without(plan, nets, ground, 13));
+            say(off[0] >= 1 && off[1] >= 2 && off[3] == 0 && off[4] == 0 && over[3] > off[2] / 2 && over[4] > off[2] / 2, look + ": on " + off[2] + " places on the ways in at " + off[0] + " swallow holes and " + off[1]
+                    + " mouths " + off[3] + " trunks may stand too near and " + off[4] + " leaves hang too low; planted fault, trees as they come: " + over[3] + " and " + over[4]);
+            int bare = all.keepsOff(nets, without(plan, nets, ground, 14))[3];
+            if (!whole) say(bare > 0, look + ": planted fault, heights over the rock where rubble lies on the way: " + bare + " places with a trunk too near");
+            order(plan, nets, ground, all, seed);
+            // a passage filled in
+            Piece p = nets[0].pieces.stream().filter(q -> q.kind() == Kind.TUBE && q.level() > 0 && q.length() > 14 && plan.ground.top(q.ax(), q.az()) - q.ay() > 30 && plan.ground.top(q.bx(), q.bz()) - q.by() > 30).skip(3).findFirst().orElseThrow();
+            faults.add(new Planted("a passage filled in: %d pieces found closed, %d before", blocks, p, d -> d.faults(nets), bad -> bad[4] > found[4], bad -> new Object[]{bad[4], found[4]}));
+        }
+        String[] rules = {"", "water is sealed", "a roof is kept", "what is built is spared", "floors are two blocks thick", "dips hold water", "mouths are led on to the finished ground", "nothing loose lies over a cave"};
+        int[] sees = {0, 0, 1, 2, 3, 6, 5, 11};
+        for (int k = 1; k < rules.length; k++) {
+            if (k == 5 && look != PlantedLand.Look.BEDS || k != 5 && look != PlantedLand.Look.KARST || (k == 1 || k == 6) && !whole) continue;
+            int at = sees[k];
+            faults.add(new Planted("not kept that " + rules[k] + ": %d places found, %d before", without(plan, nets, ground, k), null, d -> d.faults(nets),
+                    bad -> bad[at] > Math.max(3, 2 * found[at]), bad -> new Object[]{bad[at], found[at]}));
+        }
+        List<int[]> seen = (whole ? faults.stream() : faults.parallelStream()).map(q -> q.look.apply(new Dug(plan, q.blocks, ground, q.filled, 0))).toList();
+        for (int q = 0; q < faults.size(); q++) say(faults.get(q).found.test(seen.get(q)), look + ": planted fault, " + String.format(faults.get(q).name, faults.get(q).tell.apply(seen.get(q))));
+        edges(look, whole ? 2048 : 1056);
+        if (look == PlantedLand.Look.KARST || look == PlantedLand.Look.BEDS) shortcuts(look, size);
+    }
+
+    /** A fault put in on purpose: how it is dug, what then is counted, and whether that shows it. */
+    private record Planted(String name, CaveBlocks blocks, Piece filled, java.util.function.Function<Dug, int[]> look, java.util.function.Predicate<int[]> found, java.util.function.Function<int[], Object[]> tell) {
+    }
+
+    private static CaveBlocks without(CavePlan plan, CaveNet[] nets, Finished ground, int rule) {
+        CaveBlocks out = new CaveBlocks(plan, r -> nets[r], ground);
+        out.without = rule;
+        return out;
+    }
+
+    private interface Which {
+        boolean one(CaveNet net, int piece);
+    }
+
+    /** Some pieces three blocks too high. */
+    private static CaveNet[] raised(CaveNet[] nets, Which which) {
+        CaveNet[] out = new CaveNet[nets.length];
+        for (int n = 0; n < nets.length; n++) {
+            List<Piece> pieces = new ArrayList<>(nets[n].pieces);
+            for (int i = 0; i < pieces.size(); i++) {
+                Piece p = pieces.get(i);
+                if (which.one(nets[n], i)) pieces.set(i, new Piece(p.kind(), p.level(), p.ax(), p.ay() + 3, p.az(), p.bx(), p.by() + 3, p.bz(), p.half(), p.high(), p.slot(), p.lift(), p.pool()));
+            }
+            out[n] = new CaveNet(nets[n].water, nets[n].levels, pieces, nets[n].next, nets[n].marks);
+        }
+        return out;
+    }
+
+    /** What a smaller land has too little of: water that meets a dry passage, and mouths. */
+    private static void wider() {
+        PlantedLand land = new PlantedLand(832, 3.75, 0, PlantedLand.Look.KARST);
+        CavePlan plan = new CavePlan(land, land, CaveNetCheck.SEED, CavePlan.MANY);
+        CaveNet[] nets = solve(plan);
+        Finished ground = new Finished(land, nets);
+        int[][] n = java.util.stream.IntStream.of(0, 1, 6).parallel().mapToObj(k -> new Dug(plan, without(plan, nets, ground, k), ground, null, 0).faults(nets)).toArray(int[][]::new);
+        say(n[0][0] == 0 && n[1][0] > 3, "KARST, 832 blocks: " + n[0][0] + " places where water would run; planted fault, not kept that water is sealed: " + n[1][0]);
+        say(n[0][5] <= 0.1 * n[0][8] && n[2][5] > Math.max(3, 2 * n[0][5]), "KARST, 832 blocks: " + n[0][5] + " of " + n[0][8] + " openings shut; planted fault, not kept that mouths are led on to the finished ground: " + n[2][5] + " of " + n[2][8]);
     }
 
     /** The canyons that lead round a shaft: from where no water comes in to where it comes back to the shaft's. */
@@ -135,8 +174,8 @@ public final class CaveBlocksCheck {
     }
 
     /** Four regions, only what lies along the edges between them. */
-    private static void edges(PlantedLand.Look look) {
-        PlantedLand land = new PlantedLand(2048, 3.75, 0, look);
+    private static void edges(PlantedLand.Look look, int size) {
+        PlantedLand land = new PlantedLand(size, 3.75, 0, look);
         CavePlan plan = new CavePlan(land, land, CaveNetCheck.SEED, CavePlan.MANY);
         CaveNet[] nets = solve(plan);
         Finished ground = new Finished(land, nets);
@@ -154,8 +193,8 @@ public final class CaveBlocksCheck {
     }
 
     /** Brooks that the plan knows nothing of, as those that come from the cell beside, close to the ways in: none of their water may run into one. */
-    private static void brooks(PlantedLand.Look look) {
-        PlantedLand land = new PlantedLand(1024, 3.75, 0, look);
+    private static void brooks(PlantedLand.Look look, int size) {
+        PlantedLand land = new PlantedLand(size, 3.75, 0, look);
         CavePlan plan = new CavePlan(land, land, CaveNetCheck.SEED, CavePlan.MANY);
         CaveNet[] nets = solve(plan);
         for (int without : new int[]{0, 12}) {
@@ -171,8 +210,8 @@ public final class CaveBlocksCheck {
     }
 
     /** What saves work must not change a block: columns dug with every piece of their region, against the way the game digs them. */
-    private static void shortcuts(PlantedLand.Look look) {
-        PlantedLand land = new PlantedLand(1024, 3.75, 0, look);
+    private static void shortcuts(PlantedLand.Look look, int size) {
+        PlantedLand land = new PlantedLand(size, 3.75, 0, look);
         CavePlan plan = new CavePlan(land, land, CaveNetCheck.SEED, CavePlan.MANY);
         CaveNet[] nets = solve(plan);
         Finished ground = new Finished(land, nets);
@@ -638,13 +677,21 @@ public final class CaveBlocksCheck {
                     if (built) continue;
                     out[0]++;
                     // (a way in follows the ground it is dug in, which may stand higher or lower than the plan's)
-                    java.util.Set<Integer> first = new java.util.HashSet<>();
-                    for (Mark m : net.marks) if (m.end() == End.SINK && cave.contains(m.next())) for (int k = 0, i = m.next(); k < 3 && i >= 0; k++, i = net.next[i]) first.add(i);
+                    java.util.Set<Integer> first = new java.util.HashSet<>(), under = new java.util.HashSet<>();   // (under: shut for good, below a house or thick soil)
+                    for (Mark m : net.marks)
+                        if (m.end() == End.SINK && cave.contains(m.next())) {
+                            boolean no = ground.built(m.x() - 30, m.z() - 30, m.x() + 30, m.z() + 30) || ground.soil((int) m.x(), (int) m.z()) > 8;
+                            for (int k = 0, i = m.next(); k < 3 && i >= 0; k++, i = net.next[i]) (no ? under : first).add(i);
+                        }
+                    under.removeAll(first);
                     for (int i : cave) {
                         Piece p = net.pieces.get(i);
+                        if (under.contains(i)) continue;
                         if (first.contains(i)) {
                             out[1]++;
-                            boolean over = false;
+                            // (where the ground turned out lower than the plan's one still walks over it there, and comes in with the next)
+                            int px = (int) Math.floor((p.ax() + p.bx()) / 2), pz = (int) Math.floor((p.az() + p.bz()) / 2), top = ground.top(px, pz);
+                            boolean over = net.next[i] >= 0 && top <= (p.ay() + p.by()) / 2 + p.high() && rock(at(px, top - 1, pz)) && comes(been, net.pieces.get(net.next[i]));
                             for (int y = -8; y <= 8 && !over; y++) over = comes(been, new Piece(p.kind(), p.level(), p.ax(), p.ay() + y, p.az(), p.bx(), p.by() + y, p.bz(), p.half(), p.high(), p.slot(), p.lift(), p.pool()));
                             if (over) out[2]++;
                             else if (where) System.out.println("    nobody gets into the way in " + p);
@@ -664,6 +711,85 @@ public final class CaveBlocksCheck {
                 }
             }
             return out;
+        }
+
+        /**
+         * Trees over the ways in, from the blocks as dug: along the middle of each, a block at a time, from {@link CaveWays#OUT} blocks in front of
+         * its opening to {@link CaveWays#IN} inside. {swallow holes that open into a canyon, mouths, places, those with room for a trunk within
+         * four blocks of the side, those where a leaf may hang lower than three blocks over the way}
+         */
+        int[] keepsOff(CaveNet[] nets, CaveBlocks blocks) {
+            int[] out = new int[5];
+            for (int r = 0; r < nets.length; r++) {
+                CaveNet net = nets[r];
+                CaveWays ways = blocks.ways(r);
+                for (Mark m : net.marks) {
+                    if (m.end() != End.SINK || m.next() < 0 || net.pieces.get(m.next()).kind() != Kind.CANYON) continue;
+                    Piece p = net.pieces.get(m.next());
+                    int top = ground.top((int) Math.floor(p.ax()), (int) Math.floor(p.az()));
+                    if (rock(at((int) Math.floor(p.ax()), top - 1, (int) Math.floor(p.az())))) continue;   // (left shut)
+                    out[0]++;
+                    double gone = 0;
+                    for (int i = m.next(); i >= 0 && gone < CaveWays.IN; i = net.next[i]) {
+                        Piece q = net.pieces.get(i);
+                        double l = Math.hypot(q.bx() - q.ax(), q.bz() - q.az());
+                        for (double t = 0; t < l && gone + t < CaveWays.IN; t++)
+                            place(out, ways, q, q.ax() + t / l * (q.bx() - q.ax()), q.az() + t / l * (q.bz() - q.az()), (q.bx() - q.ax()) / l, (q.bz() - q.az()) / l, true);
+                        gone += l;
+                    }
+                    double l = Math.hypot(p.bx() - p.ax(), p.bz() - p.az());
+                    for (int t = 1; t < CaveWays.OUT; t++) place(out, ways, p, p.ax() - t / l * (p.bx() - p.ax()), p.az() - t / l * (p.bz() - p.az()), (p.bx() - p.ax()) / l, (p.bz() - p.az()) / l, false);
+                }
+                for (int i = 0; i < net.pieces.size(); i++) {
+                    Piece p = net.pieces.get(i);
+                    if (p.kind() != Kind.MOUTH || twin(net, i)) continue;
+                    boolean o = net.next[i] < 0;
+                    double ox = o ? p.bx() : p.ax(), oz = o ? p.bz() : p.az(), y = o ? p.by() : p.ay(), dx = ox - (o ? p.ax() : p.bx()), dz = oz - (o ? p.az() : p.bz()), l = Math.hypot(dx, dz);
+                    dx /= l;
+                    dz /= l;
+                    // how far out it was led: up to there it is dug
+                    int s = 0;
+                    while (s <= 26 && !rock(middle(ox + s * dx, y, oz + s * dz)) && middle(ox + s * dx, y, oz + s * dz) != OUTSIDE) s++;
+                    int back = s;   // (it may stick out of a slope: the first of it that lies in the ground must be dug)
+                    while (back > s - l && middle(ox + back * dx, y, oz + back * dz) == OUTSIDE) back--;
+                    if (middle(ox + s * dx, y, oz + s * dz) != OUTSIDE || rock(middle(ox + back * dx, y, oz + back * dz))) continue;   // (left shut)
+                    out[1]++;
+                    for (int t = 2 - CaveWays.IN; t <= CaveWays.OUT - 2; t++) if (-t < s + l - 1) place(out, ways, p, ox + (s + t) * dx, oz + (s + t) * dz, dx, dz, t < 0);
+                }
+            }
+            return out;
+        }
+
+        private byte middle(double x, double y, double z) {
+            return at((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+        }
+
+        private void place(int[] out, CaveWays ways, Piece p, double x, double z, double dx, double dz, boolean in) {
+            int px = (int) Math.floor(x), pz = (int) Math.floor(z), top = ground.top(px, pz), floor = top;
+            out[2]++;
+            if (in) {
+                // (where one stands: the lowest open block nearest to the middle line)
+                double mid = CaveShape.height(p, x, z), best = 99;
+                for (int y = (int) mid + 12; y > mid - 12; y--)
+                    if (!rock(at(px, y, pz)) && rock(at(px, y - 1, pz)) && Math.abs(y - mid) < best) {
+                        best = Math.abs(y - mid);
+                        floor = y;
+                    }
+            }
+            if (ways.lowest(px, pz) < floor + CaveWays.HEAD - 1) {   // (its floor is not quite level)
+                out[4]++;
+                if (where && ways.columns() > 0) System.out.println("    a leaf may hang at " + ways.lowest(px, pz) + " over " + px + ", " + pz + ", where one stands at " + floor + " on " + p);
+            }
+            boolean near = false;
+            for (int side = -1; side <= 1; side += 2)
+                for (double d = 0; d < p.half() + CaveWays.TRUNK - 0.8; d++) {
+                    int tx = (int) Math.floor(x - side * d * dz), tz = (int) Math.floor(z + side * d * dx);
+                    near |= ground.top(tx, tz) <= floor + CaveWays.HEAD + CaveWays.TRUNK - 1 && !ways.noTrunk(tx, tz);
+                }
+            if (near) {
+                out[3]++;
+                if (where && ways.columns() > 0) System.out.println("    a trunk may stand beside " + px + ", " + pz + ", where one stands at " + floor + " under " + top + " on " + p);
+            }
         }
 
         boolean comes(java.util.Set<Long> been, Piece p) {
@@ -716,7 +842,7 @@ public final class CaveBlocksCheck {
             return out;
         }
 
-        private static long cell(int x, int y, int z) {
+        static long cell(int x, int y, int z) {
             return (long) (y + 65536) << 40 | (long) (z + 65536) << 20 | x + 65536;
         }
 
@@ -886,9 +1012,9 @@ public final class CaveBlocksCheck {
     }
 
     /** The sections one by one, each from passages worked out anew and in another order, against all of them together. */
-    private static void order(CavePlan plan, CaveNet[] nets, Finished ground, Dug all) {
+    private static void order(CavePlan plan, CaveNet[] nets, Finished ground, Dug all, long seed) {
         PlantedLand land = ground.land;
-        CavePlan again = new CavePlan(land, land, CaveNetCheck.SEED, CavePlan.MANY);
+        CavePlan again = new CavePlan(land, land, seed, CavePlan.MANY);
         CaveBlocks other = new CaveBlocks(again, again::solve, ground);
         List<Long> keys = new ArrayList<>(all.sections.keySet());
         java.util.Collections.shuffle(keys, new java.util.Random(5));
@@ -899,5 +1025,13 @@ public final class CaveBlocksCheck {
             if (!Arrays.equals(s, all.sections.get(k))) wrong++;
         }
         say(wrong == 0, land.look + ": " + n + " sections worked out one by one in another order, " + wrong + " differ");
+        other.without = 9;
+        int found = 0;
+        for (long k : keys.subList(0, n / 4)) {
+            byte[] s = new byte[4096];
+            other.column((int) (k & 0xfffff) * 16, (int) (k >> 20 & 0xfffff) * 16).section(((int) (k >> 40) - 4096) * 16, s);
+            if (!Arrays.equals(s, all.sections.get(k))) found++;
+        }
+        say(found > 0, land.look + ": planted fault, sections with something left out: " + found + " of " + n / 4 + " differ");
     }
 }

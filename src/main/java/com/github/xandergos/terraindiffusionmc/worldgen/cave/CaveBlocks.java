@@ -74,7 +74,7 @@ public final class CaveBlocks {
     /** Thickest loose ground in blocks, with the stones under it. */
     private final int thickest;
 
-    /** For checks: a rule left out. 0 none, 1 water sealed, 2 roof, 3 what is built, 4 thin floors, 5 water in dips, 6 shafts and mouths led on, 7 nothing loose over a cave. 8: no short cuts, 9: one that cuts too much, 10: a heap under a shaft leaves the passage open, 11: heaps, 12: water that runs into an opening. */
+    /** For checks: a rule left out. 0 none, 1 water sealed, 2 roof, 3 what is built, 4 thin floors, 5 water in dips, 6 shafts and mouths led on, 7 nothing loose over a cave. 8: no short cuts, 9: one that cuts too much, 10: a heap under a shaft leaves the passage open, 11: heaps, 12: water that runs into an opening, 13: trees kept off the ways in, 14: also where rubble lies on them. */
     int without;
 
     public CaveBlocks(CavePlan plan, IntFunction<CaveNet> nets, Land land) {
@@ -105,7 +105,7 @@ public final class CaveBlocks {
     }
 
     /** The pieces of a region, by the column of 16 x 16 blocks. */
-    private final class Record {
+    private final class Record implements CaveWays.Ground {
         final double water;
         final long seed;
         final double[] joints;
@@ -117,6 +117,9 @@ public final class CaveBlocks {
         final int[][] left, heap;
         /** Mouths and shafts that stay shut: 0 not to be led out, 1 water, 2 something built, 3 no rock in reach, 4 beside a larger one. */
         final int[] shut = new int[5];
+        /** The ways in that one walks. */
+        final List<CaveWays.In> in = new ArrayList<>();
+        CaveWays over;
 
         Record(int region) {
             CaveNet net = nets.apply(region);
@@ -178,8 +181,17 @@ public final class CaveBlocks {
             return false;
         }
 
+        @Override
+        public int stands(int x, int z, int floor) {
+            int[] h = within(x, z) ? heap[(z - z0 >> 4) * side + (x - x0 >> 4)] : null;
+            int i = ((z & 15) << 4 | x & 15) * 2;
+            if (h == null || h[i] == Integer.MIN_VALUE || Math.abs(h[i] - floor) > 2) return floor;
+            return Math.max(floor, h[i + 1] > STONES / 2 ? h[i + 1] - STONES : h[i + 1]);
+        }
+
         /** The first block over the ground after soil has slid off. */
-        int top(int x, int z) {
+        @Override
+        public int top(int x, int z) {
             int t = land.top(x, z), cx = x - x0 >> 4, cz = z - z0 >> 4;
             if (cx < 0 || cz < 0 || cx >= side || cz >= side || left[cz * side + cx] == null) return t;
             return Math.min(t, left[cz * side + cx][(z & 15) << 4 | x & 15]);
@@ -392,6 +404,8 @@ public final class CaveBlocks {
                 return;
             }
             for (int i = first, k = 0; k < n; i = net.next[i], k++) all[i] = new Way(near[k], open, p.ax(), p.az());
+            double l = Math.sqrt((p.ax() - p.bx()) * (p.ax() - p.bx()) + (p.az() - p.bz()) * (p.az() - p.bz()));
+            if (walked && l > 0) in.add(new CaveWays.In(List.of(near), (p.ax() - p.bx()) / l, (p.az() - p.bz()) / l));
         }
 
         /**
@@ -459,7 +473,15 @@ public final class CaveBlocks {
             open.addAll(on);
             double r = p.half() + 4 + Math.min(SLIDE, land.soil((int) Math.floor(ox), (int) Math.floor(oz)));
             int why = shut ? wet ? 1 : 0 : without != 3 && land.built(box[0] - r, box[1] - r, box[2] + r, box[3] + r) ? 2 : frame(open, ex, ez, way, reach(way)) ? -1 : atWater ? 1 : 3;
-            if (why < 0) return new Way(q, reach(way), ex, ez);
+            if (why < 0) {
+                // (it was led two blocks further out than where it opens)
+                List<Piece> inwards = new ArrayList<>();
+                double tx = ex - 2 * dx, tz = ez - 2 * dz;
+                inwards.add(new Piece(q.kind(), q.level(), tx, y, tz, out ? p.ax() : p.bx(), out ? p.ay() : p.by(), out ? p.az() : p.bz(), q.half(), q.high(), q.slot(), q.lift(), q.pool()));
+                for (Piece c : on) inwards.add(new Piece(c.kind(), c.level(), c.bx(), c.by(), c.bz(), c.ax(), c.ay(), c.az(), c.half(), c.high(), c.slot(), c.lift(), c.pool()));
+                in.add(new CaveWays.In(inwards, dx, dz));
+                return new Way(q, reach(way), ex, ez);
+            }
             this.shut[why]++;
             return new Way(p);
         }
@@ -485,7 +507,15 @@ public final class CaveBlocks {
 
     /** Asks the ground for all that a region needs, so that whoever carves later finds it. */
     void ready(int region) {
-        record(region);
+        ways(region);
+    }
+
+    /** What keeps off the ways into the caves of a region. */
+    CaveWays ways(int region) {
+        Record r = record(region);
+        CaveWays w = r.over;
+        if (w == null) r.over = w = new CaveWays(without == 13 ? List.of() : r.in, without == 14 ? r::top : r);   // (the same whoever makes it)
+        return w;
     }
 
     /** How many mouths and shafts of a region stay shut, by the reason. */

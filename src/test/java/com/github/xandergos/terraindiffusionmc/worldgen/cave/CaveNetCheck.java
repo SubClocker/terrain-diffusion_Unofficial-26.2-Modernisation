@@ -23,10 +23,40 @@ public final class CaveNetCheck {
     public static void main(String[] args) {
         if (args.length == 0) march();
         depths();
+        if (args.length == 0) lands(PlantedLand.Look.values(), new double[]{3.75, 1}, new double[]{CavePlan.MANY, CavePlan.NATURE});
+        whole(7680, 1);   // a cell of the river network in a metre world, and at one block a pixel
+        whole(256, 30);
+        System.out.println(failed == 0 ? "caves: all checks passed" : "caves: " + failed + " checks FAILED");
+        if (failed > 0) System.exit(1);
+    }
+
+    /**
+     * What fits into the build ({@link CavesCheck}): thick limestone between hills, which is the hardest, with the planted faults, and hard rock,
+     * where water makes no passage.
+     */
+    static int small() {
+        march();
+        depths();
+        lands(new PlantedLand.Look[]{PlantedLand.Look.KARST}, new double[]{3.75}, new double[]{CavePlan.MANY});
+        PlantedLand hard = new PlantedLand(1024, 3.75, 0, PlantedLand.Look.HARD);
+        for (PlantedLand rock : new PlantedLand[]{hard, new PlantedLand(1024, 3.75, 0, PlantedLand.Look.KARST)}) {
+            int wet = 0, all = 0;
+            for (CaveNet net : solve(new CavePlan(hard, rock, SEED, CavePlan.MANY)))
+                for (Piece p : net.pieces) {
+                    all++;
+                    if (p.level() != CaveNet.CLEFTS) wet++;
+                }
+            if (rock == hard) say(wet == 0, "HARD: " + wet + " passages of water in rock that does not dissolve, " + all + " pieces of clefts");
+            else say(wet > 0, "planted: the same walls of limestone are found, " + wet + " passages of water");
+        }
+        return failed;
+    }
+
+    private static void lands(PlantedLand.Look[] looks, double[] scales, double[] amounts) {
         int[] few = {0, 0};
-        for (PlantedLand.Look look : args.length == 0 ? PlantedLand.Look.values() : new PlantedLand.Look[0])
-            for (double mpb : new double[]{3.75, 1})
-                for (double amount : new double[]{CavePlan.MANY, CavePlan.NATURE}) {
+        for (PlantedLand.Look look : looks)
+            for (double mpb : scales)
+                for (double amount : amounts) {
                     PlantedLand land = new PlantedLand(2048, mpb, 0, look);
                     CavePlan plan = new CavePlan(land, land, SEED, amount);
                     double t = cpu();
@@ -71,10 +101,6 @@ public final class CaveNetCheck {
                     if ((look == PlantedLand.Look.BEDS || look == PlantedLand.Look.PLAIN) && mpb == 3.75 && amount == CavePlan.MANY) spoilt(plan, nets, look == PlantedLand.Look.PLAIN);
                 }
         if (few[1] > 0) say(few[0] <= EVEN * few[1], String.format("as in nature, all lands: %.1f %% of %d side passages go in even steps like battlements", 100.0 * few[0] / few[1], few[1]));
-        whole(7680, 1);   // a cell of the river network in a metre world, and at one block a pixel
-        whole(256, 30);
-        System.out.println(failed == 0 ? "caves: all checks passed" : "caves: " + failed + " checks FAILED");
-        if (failed > 0) System.exit(1);
     }
 
     static final long SEED = 4711;

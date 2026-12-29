@@ -500,10 +500,11 @@ public final class DisturbanceFeature {
 
         /**
          * Top ground block of a column (soil, rock, sand), skipping plants, logs and leaves; MIN_VALUE under water, and where people
-         * live: they clear up what burnt or came down between their houses, in their fields and on their roads.
+         * live: they clear up what burnt or came down between their houses, in their fields and on their roads. Nor beside the ways into caves.
          */
         int groundY(int x, int z) {
-            if (com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(x, z, true)) return Integer.MIN_VALUE;
+            if (com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(x, z, true)
+                    || !(level instanceof net.minecraft.server.level.ServerLevel) && com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveWays.trunk(x, z)) return Integer.MIN_VALUE;
             int hint = s.tileTop(x, z);
             if (hint == Integer.MIN_VALUE) hint = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z) - 1;
             int lo = Math.max(level.getMinY(), hint - 12);

@@ -97,7 +97,9 @@ public final class WorldCachesCheck {
         not("stands for: there is nothing here; empty, and stays so",
                 "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.LoneBridges.NONE", "village.Monasteries.NO_SITE",
                 "village.Overlay$Baked.NONE", "village.RoadTile.EMPTY", "village.Trades$Marks.NONE", "body.HeatSources$Result.NONE",
-                "explorer.ExplorerSettlements$Eyes.ALL");
+                "explorer.ExplorerSettlements$Eyes.ALL", "worldgen.cave.CaveWays.NOTHING");
+        not("set by a check alone, never in the game",
+                "worldgen.cave.CaveWays.left", "worldgen.cave.CaveWays.planted");
         not("holds nothing: weak on both sides, an entry goes with the last chunk section that is of it",
                 "world.SharedContents.BY_VALUE");
         not("says itself which world it is of; another one at every change of world",

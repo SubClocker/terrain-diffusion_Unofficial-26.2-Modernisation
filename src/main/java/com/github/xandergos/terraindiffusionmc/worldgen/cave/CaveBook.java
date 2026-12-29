@@ -52,6 +52,21 @@ public final class CaveBook {
         return WORK.get(place(x, z), () -> WorldCaches.open(world) && !LocalTerrainProvider.worldDropped());
     }
 
+    /** What keeps off the ways into a region's caves, and the corner of the cell that it counts from. */
+    record Ways(CaveWays ways, int x0, int z0) {
+    }
+
+    /** As {@link #at}: that of the region with block column (x, z); none where its caves could not be worked out, which is in the log. */
+    static Ways ways(int x, int z) {
+        CaveBlocks b;
+        try {
+            b = at(x, z);
+        } catch (IllegalStateException e) {
+            return new Ways(CaveWays.NOTHING, 0, 0);
+        }
+        return b == null ? null : new Ways(b.ways(place(x, z).region), corner(x), corner(z));
+    }
+
     /** The caves of the region with block column (x, z) if they are made, else null. Never waits. */
     public static CaveBlocks known(int x, int z) {
         return WORK.known(place(x, z));

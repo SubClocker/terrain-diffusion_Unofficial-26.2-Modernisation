@@ -147,6 +147,13 @@ thick; towards the rim what is left of it thins out, and under the edge of a mou
 and stones that one can step over. Where the first roof of rock would come only after 12 blocks of loose ground, or the soil round a
 shaft is more than 8 blocks deep, the way out stays shut. Where two mouths would open into each other, only the larger is made.
 
+Trees do not shut a way in. This goes for canyons that lead down into a cave and for mouths: on the last 12 blocks of the way and on
+the first 6 in front of it no plant stands and no leaf hangs lower than three blocks, and no trunk stands within four blocks of its sides.
+Where a tree would have stood there is a gap. Bushes and ground plants may stand beside the way. This is settled by the place of a tree
+before it grows, so it does not matter which part of the land is made first. Trees that you plant and trees that grow later may
+close a way. In a dense wood this leaves a clearing at every mouth, about 390 columns large: in the one region counted (1,024 by 1,024
+blocks, 20 ways in) 178 trees and bushes together did not grow, about nine at each way.
+
 Where a house, a castle, a road, a field, a bridge or a quay stands over the last, shallow stretch of a mouth or a shaft, that
 whole stretch is left out. So is a shaft within 8 blocks of water, and every way in that a river, a lake or a brook within two
 blocks of it would run into.

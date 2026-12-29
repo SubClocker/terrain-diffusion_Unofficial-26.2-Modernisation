@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveWays;
 import com.github.xandergos.terraindiffusionmc.worldgen.wetland.PeatBog;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
@@ -242,7 +243,7 @@ public class ColdGroundFeature extends Feature<NoneFeatureConfiguration> {
                 PeatBog.column(t, x, z, c);
                 float chance = s == PeatBog.RAND ? 0.03f : s == PeatBog.HUMMOCK ? (c.type == PeatBog.RAISED ? 0.004f : 0.01f) : 0f;
                 if (chance > 0f && dx >= 1 && dx <= 14 && dz >= 1 && dz <= 14
-                        && PatternedGround.hash2(seed, x, z, 0x7EE5) < chance && (people == null || !SettlementVeto.vetoed(x, z, true))) {
+                        && PatternedGround.hash2(seed, x, z, 0x7EE5) < chance && (people == null || !SettlementVeto.vetoed(x, z, true)) && (level instanceof net.minecraft.server.level.ServerLevel || !CaveWays.trunk(x, z))) {
                     stuntedSpruce(level, p, x, y + 1, z, PatternedGround.hash2(seed, x, z, 0x7EE6));
                 }
             }

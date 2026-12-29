@@ -118,19 +118,23 @@ public final class NearChunksCheck {
         });
     }
 
-    /** The blocks of the trees, which else the game's start registers. */
-    private static void register() throws ReflectiveOperationException {
+    /** The blocks of the trees, which else the game's start registers; they have none of the game's tags. */
+    public static void register() throws ReflectiveOperationException {
         Field frozen = MappedRegistry.class.getDeclaredField("frozen"), loose = MappedRegistry.class.getDeclaredField("unregisteredIntrusiveHolders");
         frozen.setAccessible(true);
         loose.setAccessible(true);
         frozen.setBoolean(BuiltInRegistries.BLOCK, false);
         loose.set(BuiltInRegistries.BLOCK, new IdentityHashMap<>());
         LivingBlocks.make();
-        for (Block b : BuiltInRegistries.BLOCK) if (BuiltInRegistries.BLOCK.getKey(b).getNamespace().equals("terrain-diffusion-mc"))
+        java.lang.reflect.Method tags = net.minecraft.core.Holder.Reference.class.getDeclaredMethod("bindTags", java.util.Collection.class);
+        tags.setAccessible(true);
+        for (Block b : BuiltInRegistries.BLOCK) if (BuiltInRegistries.BLOCK.getKey(b).getNamespace().equals("terrain-diffusion-mc")) {
+            tags.invoke(b.builtInRegistryHolder(), java.util.Set.of());
             for (BlockState s : b.getStateDefinition().getPossibleStates()) {
                 Block.BLOCK_STATE_REGISTRY.add(s);
                 s.initCache();
             }
+        }
         frozen.setBoolean(BuiltInRegistries.BLOCK, true);
     }
 }

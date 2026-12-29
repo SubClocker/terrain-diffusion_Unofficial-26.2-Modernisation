@@ -12,6 +12,7 @@ import com.github.xandergos.terraindiffusionmc.world.WorldDeadwood;
 import com.github.xandergos.terraindiffusionmc.world.WorldFlora;
 import com.github.xandergos.terraindiffusionmc.worldgen.CoastVeto;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveWays;
 import com.github.xandergos.terraindiffusionmc.worldgen.wetland.PeatBog;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceField;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceHooks;
@@ -1228,6 +1229,9 @@ public final class FloraFeature {
             if (lives) gather();
             else decideWoody();
             if (town && !lives) trees.removeIf(t -> SettlementVeto.vetoed(t.x, t.z, true));
+            // (few chunks have a way into a cave in reach of their trees)
+            caves = !(level instanceof net.minecraft.server.level.ServerLevel) && CaveWays.any(cx - 16, cz - 16, cx + 31, cz + 31);
+            if (caves) trees.removeIf(this::beforeCave);
             lightMap();
             long t1 = DBG ? System.nanoTime() : 0L;
             boolean any = false;
@@ -1253,6 +1257,7 @@ public final class FloraFeature {
             long t2 = DBG ? System.nanoTime() : 0L;
             any |= deadwood();
             if (!lives) overWays();
+            if (!lives && caves) CaveWays.clear(level, cx - 8, cz - 8, cx + 23, cz + 23);
             long t3 = DBG ? System.nanoTime() : 0L;
             boolean g = ground();
             any |= g;
@@ -1272,6 +1277,14 @@ public final class FloraFeature {
             if (DBG && Boolean.getBoolean("td.flora.debug.chunks")) LOG.info("FLORADBG chunk {} {} sp E{} C{} US{} F{} G{} trees {} in {} placed {} ground {} why {} forms {} conf {}",
                     cx, cz, spE.size(), spC.size(), spUS.size(), spF.size(), spG.size(), trees.size(), dbgIn, dbgOk, g, why, res.forms.size(), res.configured.size());
             return any;
+        }
+
+        /** Whether a tree would stand beside a way into a cave, or a bush on it. Those round it have already made room for it: a gap stays. */
+        private boolean beforeCave(Tree t) {
+            if (!CaveWays.bars(t.x, t.z, t.layer == L_S && t.radius < 2f && t.height <= 4f)) return false;
+            var l = CaveWays.left;
+            if (l != null && t.x >= cx && t.x < cx + 16 && t.z >= cz && t.z < cz + 16) l.accept(BlockPos.asLong(t.x, 0, t.z));
+            return true;
         }
 
         /** Trees made of blocks are written whole: their leaves low over a street or road go again, whichever was made first. */
@@ -1514,7 +1527,7 @@ public final class FloraFeature {
                 if (ox == x && oz == z) continue;
                 int oy = groundY(ox, oz);
                 BlockPos p = new BlockPos(ox, oy, oz);
-                if (oy == NO_GROUND || !level.getBlockState(mp.set(ox, oy - 1, oz)).is(BlockTags.SUBSTRATE_OVERWORLD)) continue;
+                if (oy == NO_GROUND || caves && CaveWays.trunk(ox, oz) || !level.getBlockState(mp.set(ox, oy - 1, oz)).is(BlockTags.SUBSTRATE_OVERWORLD)) continue;
                 float years = 4f + 10f * u(seed, ox, oz, 636), full = t.full * (0.7f + 0.3f * u(seed, ox, oz, 637)), h = TreeLife.heightAt(t.living, years, full);
                 float close = plan.stand;
                 plan.reset();
@@ -1879,6 +1892,8 @@ public final class FloraFeature {
 
         /** Settlements, their fields or roads lie in or close round the chunk. */
         private boolean town;
+        /** A way into a cave runs near. */
+        private boolean caves;
 
         private boolean placeWoody(Tree t) {
             int x = t.x, z = t.z;
@@ -2089,7 +2104,7 @@ public final class FloraFeature {
                     int ox = x + r.nextInt(5) - 2, oz = z + r.nextInt(5) - 2;
                     if (ox < cx || ox >= cx + 16 || oz < cz || oz >= cz + 16 || (ox == x && oz == z)) continue;
                     int oy = groundY(ox, oz);
-                    if (oy == NO_GROUND || waterDepth(ox, oy, oz) > t.sp.maxWater) continue;
+                    if (oy == NO_GROUND || caves && CaveWays.trunk(ox, oz) || waterDepth(ox, oy, oz) > t.sp.maxWater) continue;
                     String g = groundClass(level.getBlockState(mp.set(ox, oy - 1, oz)));
                     if (g.equals("rock") || g.equals("gravel")) continue;
                     if (p.place(level, gen, r, new BlockPos(ox, oy, oz))) {
@@ -2122,7 +2137,7 @@ public final class FloraFeature {
                 int kk = f.k(x, z);
                 Species s = pick(spC, x, z, kk, u(seed, x, z, L_D * 16 + 12), 2.5f);
                 if (s == null) continue;
-                if (town && SettlementVeto.vetoed(x, z, true)) continue;
+                if (town && SettlementVeto.vetoed(x, z, true) || caves && CaveWays.trunk(x, z)) continue;
                 int y = groundY(x, z);
                 if (y == NO_GROUND || waterDepth(x, y, z) > 0) continue;
                 BlockState below = level.getBlockState(mp.set(x, y - 1, z));
@@ -2201,7 +2216,7 @@ public final class FloraFeature {
             int x = cx + lx, z = cz + lz, k = f.k(x, z);
             if (town && SettlementVeto.vetoed(x, z, false)) return false;
             int y = groundY(x, z);
-            if (y == NO_GROUND) return false;
+            if (y == NO_GROUND || caves && CaveWays.on(x, y, z)) return false;
             if (town) {
                 BlockState soil = level.getBlockState(mp.set(x, y - 1, z));
                 if (soil.is(Blocks.FARMLAND) || soil.is(Blocks.DIRT_PATH) || SettlementVeto.laid(x, y - 1, z)) return false;
@@ -2256,7 +2271,7 @@ public final class FloraFeature {
         private boolean sapling(int x, int z, int k, float l, float site, BlockPos pos) {
             float c = coverC(k);
             float gapLight = smooth(0.2f, 0.5f, l) * (1f - smooth(0.75f, 0.95f, l));
-            if (c > 0.2f && u(seed, x, z, L_F * 16 + 6) < 0.035f * c * gapLight * site && !(town && SettlementVeto.vetoed(x, z, true))) {
+            if (c > 0.2f && u(seed, x, z, L_F * 16 + 6) < 0.035f * c * gapLight * site && !(town && SettlementVeto.vetoed(x, z, true)) && !(caves && CaveWays.trunk(x, z))) {
                 // the light at the spot decides which saplings get on: pioneers in the open, shade-tolerant ones under crowns
                 succession(l, StandMosaic.HORIZON, false);
                 Species sp = pick(spC, x, z, k, u(seed, x, z, L_F * 16 + 7), 2.5f);

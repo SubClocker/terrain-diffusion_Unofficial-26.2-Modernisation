@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.CoastStep;
 import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldCoast;
+import com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveWays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.WorldGenLevel;
@@ -91,6 +92,13 @@ public final class CoastVeto {
         if (kind == 0) return false;
         int room = kind == 2 ? TREE : room(feature, 0);
         return SettlementVeto.vetoed(x, z, room == TREE) || room == REED && SettlementVeto.built(x, z, 2) || room == STONE && SettlementVeto.used(x, z, 0);
+    }
+
+    /** Whether a feature that is made with the land would stand on, or a tree beside, a way into a cave. Waits for the caves. */
+    public static boolean onWayIntoCave(ConfiguredFeature<?, ?> feature, BlockPos at) {
+        int kind = kind(feature);
+        if (kind == 0 || !CaveWays.any(at.getX(), at.getZ(), at.getX(), at.getZ())) return false;
+        return kind == 2 || room(feature, 0) == TREE ? CaveWays.trunk(at.getX(), at.getZ()) : CaveWays.on(at.getX(), at.getY(), at.getZ());
     }
 
     private static int room(ConfiguredFeature<?, ?> cf, int depth) {

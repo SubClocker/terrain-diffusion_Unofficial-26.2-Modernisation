@@ -634,6 +634,28 @@ def nearChunksCheck = tasks.register('nearChunksCheck', JavaExec) {
 }
 check.dependsOn nearChunksCheck
 
+// The caves, each part small and with planted faults: networks of passages, their blocks, open joints of hard rock, the thread that works ahead,
+// trees at the ways in (up to three minutes on the clock; see the class).
+def cavesCheck = tasks.register('cavesCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a passage has a gap, lets a river in, breaks through the ground or cannot be walked, or a tree shuts the way in.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.worldgen.cave.CavesCheck'
+    args layout.buildDirectory.dir('caves-check').get().asFile.path   // (a game folder with empty files for the terrain models)
+    maxHeapSize = '420m'
+}
+check.dependsOn cavesCheck
+
+// Not part of the build, for it takes a quarter of an hour and more: by hand when passages are found or dug another way, and before a release.
+def cavesAllCheck = tasks.register('cavesAllCheck', JavaExec) {
+    group = 'verification'
+    description = 'As cavesCheck, large: thin beds, tilted beds, a plain and hard rock too, at two scales.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.worldgen.cave.CavesCheck'
+    args layout.buildDirectory.dir('caves-check').get().asFile.path, 'whole'
+    maxHeapSize = '420m'
+}
+
 // What is remembered of a living tree fits together: the years of a tree in the shade, the time of its next look (a second or two; see the class).
 def treeYearsCheck = tasks.register('treeYearsCheck', JavaExec) {
     group = 'verification'
