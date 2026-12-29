@@ -98,6 +98,8 @@ public final class WorldCachesCheck {
                 "explorer.ExplorerSettlements$Eyes.ALL");
         not("holds nothing: weak on both sides, an entry goes with the last chunk section that is of it",
                 "world.SharedContents.BY_VALUE");
+        not("a rule and nothing else; only a check sets another, to plant a fault",
+                "trees.LivingTreePlacer.feet");
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
         not("compared with the world that is open, and emptied, before anything of them is used",

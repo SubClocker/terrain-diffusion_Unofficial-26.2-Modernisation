@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.mojang.serialization.Codec;
@@ -64,6 +65,10 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
     }
 
     private static volatile Pools pools;
+
+    static {
+        WorldCaches.also(SurfacePoolsFeature.class, "pools", () -> pools = null);
+    }
 
     public SurfacePoolsFeature() {
         super(Config.CODEC);
