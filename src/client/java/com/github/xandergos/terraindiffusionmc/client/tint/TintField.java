@@ -185,14 +185,24 @@ public final class TintField {
     }
 
     private static void sampleChunk(ClientLevel level, LevelChunk chunk) {
-        if (origGrass == null) return;
         int cx = chunk.getPos().x(), cz = chunk.getPos().z();
         int qy = QuartPos.fromBlock(Math.max(level.getMinY(), Math.min(level.getMaxY(), level.getSeaLevel())));
+        sampleChunk(cx, cz, (qx, qz) -> chunk.getNoiseBiome((cx << 2) + qx, qy, (cz << 2) + qz));
+    }
+
+    /** The biome of a chunk's quart. */
+    interface Quarts {
+        Holder<Biome> biome(int qx, int qz);
+    }
+
+    /** Takes the samples of a chunk whose biomes are these. */
+    static void sampleChunk(int cx, int cz, Quarts quarts) {
+        if (origGrass == null) return;
         int[] raw = new int[16 * RAW_PER_QUART];
         boolean any = false;
         for (int qz = 0; qz < 4; qz++) {
             for (int qx = 0; qx < 4; qx++) {
-                Holder<Biome> h = chunk.getNoiseBiome((cx << 2) + qx, qy, (cz << 2) + qz);
+                Holder<Biome> h = quarts.biome(qx, qz);
                 Biome b = h.value();
                 if (!TD.contains(b) && h.unwrapKey().map(k -> "terrain-diffusion-mc".equals(k.identifier().getNamespace()))
                         .orElse(false)) {
@@ -335,7 +345,7 @@ public final class TintField {
     private static final ThreadLocal<Memo> MEMO = ThreadLocal.withInitial(Memo::new);
     /** Bumped whenever a published field changes or is dropped, which voids the memos. */
     private static final AtomicInteger VERSION = new AtomicInteger();
-    /** Vanilla's mottled swamp grass at a block. */
+    /** Vanilla's mottled swamp grass at a block (as the game gives it: 0xFFRRGGBB). */
     private static final TintBlur.SwampColour SWAMP = (x, z) -> {
         Biome sb = swampBiome;
         ColorResolver g = origGrass;

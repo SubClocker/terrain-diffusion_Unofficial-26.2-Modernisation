@@ -24,6 +24,11 @@ public final class TreeRecord {
     public static final int KEPT = 16;
     /** An old tree that was cut back all its life: a stout trunk under a crown of the size there is room for. */
     public static final int STOUT = 32;
+    /**
+     * Its years are those of its height. Without it, it may be a tree of an earlier version that came up in the shade: those had
+     * the years of a tall tree, and made up for them all at once ({@link TreeLife#own}).
+     */
+    public static final int OWN_YEARS = 64;
 
     /** Place in the chunk (0..15) and height of the foot. */
     public int x, y, z;
@@ -41,7 +46,7 @@ public final class TreeRecord {
     public float fit = 1f;
     /** Lean from wind or slope (blocks per block of height). */
     public float leanX, leanZ;
-    /** Game time before which it need not be looked at; not kept. */
+    /** Game time before which it need not be looked at; kept as the time from {@link #seen} on, to four parts in a hundred. */
     long next;
     /** It is due and waits for its turn; not kept. */
     boolean waits;
@@ -76,6 +81,15 @@ public final class TreeRecord {
 
         private static final int VERSION = 1, LONGS = 5;
 
+        /** A time in one byte, rounded up: 1 for 200 ticks and less, twice as long every twenty steps, at the most 55 days. */
+        static int span(long ticks) {
+            return ticks <= 200 ? 1 : (int) Math.min(255, 1 + Math.ceil(20 * Math.log(ticks / 200.0) / Math.log(2) - 1e-6));
+        }
+
+        static long ticks(int span) {
+            return (long) Math.ceil(200 * Math.pow(2, (span - 1) / 20.0));
+        }
+
         /** Names once per chunk, five longs a tree. */
         private record Packed(int version, List<String> names, int home, LongStream data) {
         }
@@ -99,7 +113,8 @@ public final class TreeRecord {
                 d[k + 1] = t.seed;
                 d[k + 2] = (long) Float.floatToIntBits(t.years) << 32 | Float.floatToIntBits(t.full) & 0xFFFFFFFFL;
                 d[k + 3] = Float.floatToIntBits(t.height) & 0xFFFFFFFFL | (long) Math.round(t.fit * 255) << 32
-                        | (Math.round(t.leanX * 250) & 0xFFL) << 40 | (Math.round(t.leanZ * 250) & 0xFFL) << 48;
+                        | (Math.round(t.leanX * 250) & 0xFFL) << 40 | (Math.round(t.leanZ * 250) & 0xFFL) << 48
+                        | (long) (t.seen == 0 ? 0 : span(t.next - t.seen)) << 56;
                 d[k + 4] = t.seen;
             }
             return new Packed(VERSION, names, home, LongStream.of(d));
@@ -136,6 +151,8 @@ public final class TreeRecord {
                 t.leanX = (byte) (d[k + 3] >> 40) / 250f;
                 t.leanZ = (byte) (d[k + 3] >> 48) / 250f;
                 t.seen = d[k + 4];
+                int span = (int) (d[k + 3] >>> 56);
+                if (span > 0) t.next = t.seen + ticks(span);
                 out.list.add(t);
             }
             return out;

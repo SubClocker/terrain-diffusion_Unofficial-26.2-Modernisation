@@ -273,35 +273,16 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         if (segments == 0) return null;
         // Of the many pieces of river within reach of a node one is nearest. For squares of nodes: how far their nodes can be
         // from the nearest piece at most, and how near a piece can be to any of them; what is farther than that is passed over.
+        // (a piece is looked at in the squares within its reach only, and nothing is kept for each pair of the two: over a tile of 15 km
+        // of country with many brooks that was a list of more than a thousand million numbers)
         int BH = (LH + SQUARE - 1) / SQUARE, BW = (LW + SQUARE - 1) / SQUARE;
-        float[] most = new float[BH * BW], least = new float[segments * BH * BW];
+        float[] most = new float[BH * BW];
         java.util.Arrays.fill(most, NEAR_MAX);
         // (places are floats; far from where they are counted from they are a little off)
         float off = 1f + 16f * RES * Math.ulp((float) Math.max(Math.max(Math.abs(ni0), Math.abs(ni1)), Math.max(Math.abs(nj0), Math.abs(nj1))));
-        int g = 0;
-        for (RiverRouter.Reach r : by) {
-            for (int k = 0; k + 1 < r.n; k++, g++) {
-                double ai = r.i[k], aj = r.j[k], di = r.i[k + 1] - ai, dj = r.j[k + 1] - aj, l2 = di * di + dj * dj;
-                float wide = Math.max(r.halfWidth[k], r.halfWidth[k + 1]), thin = Math.min(r.halfWidth[k], r.halfWidth[k + 1]);
-                for (int bi = 0, q = 0; bi < BH; bi++) {
-                    int y0 = bi * SQUARE, y1 = Math.min(LH, y0 + SQUARE) - 1;
-                    double pi = ni0 + 0.5 * (y0 + y1) + 0.5 - ai, hi = 0.5 * (y1 - y0);
-                    for (int bj = 0; bj < BW; bj++, q++) {
-                        int x0 = bj * SQUARE, x1 = Math.min(LW, x0 + SQUARE) - 1;
-                        double pj = nj0 + 0.5 * (x0 + x1) + 0.5 - aj, hj = 0.5 * (x1 - x0);
-                        double t = l2 > 0 ? Math.max(0, Math.min(1, (pi * di + pj * dj) / l2)) : 0, qi = t * di - pi, qj = t * dj - pj;
-                        double away = Math.sqrt(qi * qi + qj * qj), half = Math.sqrt(hi * hi + hj * hj);
-                        least[g * BH * BW + q] = (float) ((away - half) * RES) - wide - off;
-                        float far = Math.max(0f, (float) ((away + half) * RES) - thin);
-                        if (far < most[q]) most[q] = far;
-                    }
-                }
-            }
-        }
         float[] d = null, lv = null;
-        g = 0;
-        for (RiverRouter.Reach r : by) {
-            for (int k = 0; k + 1 < r.n; k++, g++) {
+        for (int pass = 0; pass < 2; pass++) for (RiverRouter.Reach r : by) {
+            for (int k = 0; k + 1 < r.n; k++) {
                 float ai = r.i[k], aj = r.j[k], bi = r.i[k + 1], bj = r.j[k + 1];
                 float lim = Math.max(r.halfWidth[k], r.halfWidth[k + 1]) / RES + reach;
                 int y0 = Math.max(0, (int) Math.floor(Math.min(ai, bi) - lim) - ni0);
@@ -311,9 +292,19 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
                 if (y0 >= y1 || x0 >= x1) continue;
                 float di = bi - ai, dj = bj - aj;
                 float l2 = di * di + dj * dj;
-                for (int q = 0; q < BH * BW; q++) {
-                    if (least[g * BH * BW + q] > most[q]) continue;
-                    int by0 = q / BW * SQUARE, bx0 = q % BW * SQUARE;
+                double Ai = ai, Aj = aj, Di = bi - Ai, Dj = bj - Aj, L2 = Di * Di + Dj * Dj;
+                float wide = Math.max(r.halfWidth[k], r.halfWidth[k + 1]), thin = Math.min(r.halfWidth[k], r.halfWidth[k + 1]);
+                for (int sy = y0 / SQUARE; sy <= (y1 - 1) / SQUARE; sy++) for (int sx = x0 / SQUARE; sx <= (x1 - 1) / SQUARE; sx++) {
+                    int q = sy * BW + sx, by0 = sy * SQUARE, bx0 = sx * SQUARE, by1 = Math.min(LH, by0 + SQUARE) - 1, bx1 = Math.min(LW, bx0 + SQUARE) - 1;
+                    double mi = ni0 + 0.5 * (by0 + by1) + 0.5 - Ai, hi = 0.5 * (by1 - by0), mj = nj0 + 0.5 * (bx0 + bx1) + 0.5 - Aj, hj = 0.5 * (bx1 - bx0);
+                    double s = L2 > 0 ? Math.max(0, Math.min(1, (mi * Di + mj * Dj) / L2)) : 0, ei = s * Di - mi, ej = s * Dj - mj;
+                    double away = Math.sqrt(ei * ei + ej * ej), half = Math.sqrt(hi * hi + hj * hj);
+                    if (pass == 0) {
+                        float far = Math.max(0f, (float) ((away + half) * RES) - thin);
+                        if (far < most[q]) most[q] = far;
+                        continue;
+                    }
+                    if ((float) ((away - half) * RES) - wide - off > most[q]) continue;
                     for (int y = Math.max(y0, by0), ye = Math.min(y1, by0 + SQUARE); y < ye; y++) {
                         float pi = ni0 + y + 0.5f;
                         for (int x = Math.max(x0, bx0), xe = Math.min(x1, bx0 + SQUARE); x < xe; x++) {

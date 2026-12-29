@@ -59,6 +59,7 @@ public final class ServerOptions {
         add(ConfigOption.flag("worldgen.peat_bogs", true, LAND, NEW_CHUNKS).in("cold").mark(SEAMS));
         add(ConfigOption.flag("worldgen.glacial_landforms", true, LAND, WORLD).in("planet").mark(SEAMS));
         add(ConfigOption.flag("worldgen.planet_tectonics", true, LAND, NEW_WORLD).in("planet"));
+        add(ConfigOption.flag("worldgen.tall_worlds", true, LAND, RESTART).in("planet").mark(EXPERIMENTAL));
 
         // (beside the player's own setting: that one counts in single player)
         add(ConfigOption.choice("terrain.smooth", "off", FOLIAGE, RESTART, "off", "solid").alias("off", "drawn").in("smooth_terrain").mark(EXPERIMENTAL));

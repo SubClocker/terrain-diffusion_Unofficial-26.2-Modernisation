@@ -417,6 +417,16 @@ def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
 }
 check.dependsOn finishedRiversCheck
 
+// Which volcanoes the explorer calls mountains: only where the land has one (a second; see the class).
+def explorerVolcanoesCheck = tasks.register('explorerVolcanoesCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the explorer would call a volcano a mountain where the land has none, or miss one that is there.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.explorer.ExplorerVolcanoesCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn explorerVolcanoesCheck
+
 // The surf's sheet along 28 shapes of shore, each under one sea; without the argument under thirty, which takes ten minutes (half a minute; see the class).
 def surfShoreCheck = tasks.register('surfShoreCheck', JavaExec) {
     group = 'verification'
@@ -528,6 +538,16 @@ def pondWaysCheck = tasks.register('pondWaysCheck', JavaExec) {
     maxHeapSize = '256m'
 }
 check.dependsOn pondWaysCheck
+
+// The land about the mouths of rivers: no wall along the edge of a router's cell, no line across the valley's sides (some seconds; see the class).
+def mouthEdgesCheck = tasks.register('mouthEdgesCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a river near its mouth is cut off at the edge of its cell, or its valley has a step across it.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.MouthEdgesCheck'
+    maxHeapSize = '300m'
+}
+check.dependsOn mouthEdgesCheck
 
 // Narrow brooks in blocks run on without a break, on land and through ponds, near the middle and far out (half a minute; see the class).
 def brooksRunOnCheck = tasks.register('brooksRunOnCheck', JavaExec) {
@@ -649,6 +669,38 @@ def villageCheck = tasks.register('villageCheck', JavaExec) {
 }
 check.dependsOn villageCheck
 
+// A tree that is made with its chunk looks at the chunks round it and no further, however wide its crown is (a few seconds; see the class).
+def nearChunksCheck = tasks.register('nearChunksCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a tree or a fallen stem looks further than the chunks round its own while land is made.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.trees.NearChunksCheck'
+    args layout.buildDirectory.dir('near-chunks-check').get().asFile.path   // (a game folder with empty files for the terrain models)
+    maxHeapSize = '300m'
+}
+check.dependsOn nearChunksCheck
+
+// What is remembered of a living tree fits together: the years of a tree in the shade, the time of its next look (a second or two; see the class).
+def treeYearsCheck = tasks.register('treeYearsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a tree owes growth to its years as soon as it is made, or a wood opened again is looked at all at once.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.trees.TreeYearsCheck'
+    args layout.buildDirectory.dir('tree-years-check').get().asFile.path   // (a game folder with empty files for the terrain models)
+    maxHeapSize = '300m'
+}
+check.dependsOn treeYearsCheck
+
+// The colours of grass, leaves and water in every biome, alone and beside others, through the colour blend (some seconds; see the class).
+def biomeTintCheck = tasks.register('biomeTintCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a blended biome colour lies outside its biomes\' own, such as black grass in a swamp.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.tint.BiomeTintCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn biomeTintCheck
+
 // What the server's thread asks of the terrain may not wait for a tile that is not at hand (half a minute; see the class).
 def serverWaitsCheck = tasks.register('serverWaitsCheck', JavaExec) {
     group = 'verification'
@@ -703,6 +755,32 @@ def behindCheck = tasks.register('behindCheck', JavaExec) {
 }
 check.dependsOn behindCheck
 
+// A 1:1 world: the climate 500 km around, which only the weather asks for, waits behind the land in front of the player.
+def climateBehindCheck = tasks.register('climateBehindCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the weather\'s far climate holds up the land in a 1:1 world, or never comes.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ClimateBehindCheck'
+    def folder = layout.buildDirectory.dir('climate-behind-check').get().asFile
+    args folder.path
+    maxHeapSize = '400m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (as above)
+}
+check.dependsOn climateBehindCheck
+
+// A 1:1 world: the wind carries the air up a mountain as cold as its height makes it.
+def mountainAirCheck = tasks.register('mountainAirCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the air on a high mountain of a 1:1 world is as warm as the land around it.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.weather.MountainAirCheck'
+    def folder = layout.buildDirectory.dir('mountain-air-check').get().asFile
+    args folder.path
+    maxHeapSize = '400m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (as above)
+}
+check.dependsOn mountainAirCheck
+
 // The explorer keeps its tiles on disk by a key made of the seed and the settings: two worlds with other ground may not share one (half a minute; see the class).
 // Without the worlds on a planet, whose map alone takes as long again: "keys all" in place of "keys endless" has one of them.
 def worldKeysCheck = tasks.register('worldKeysCheck', JavaExec) {
@@ -726,6 +804,27 @@ def closingBrakeCheck = tasks.register('closingBrakeCheck', JavaExec) {
     maxHeapSize = '500m'
 }
 check.dependsOn closingBrakeCheck
+
+// "Re-create" in the list of worlds takes every choice of the old world over; an option of a world that is not looked at there fails (see the class).
+def recreatedWorldCheck = tasks.register('recreatedWorldCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a choice of a world does not come over with "Re-create", or when a new option is not looked at.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.RecreatedWorldCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn recreatedWorldCheck
+
+// A 1:1 world where it cannot be played: refused by the game alone and by this mod, before one byte of its folder is different; and level.dat and level.dat_old have
+// the mark by which that is done, every time they are written. Starts the loader, so that the mod's changes to the game are in place (no window, no world; see the class).
+def trueSizeCheck = tasks.register('trueSizeCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a 1:1 world would open where it cannot be played, or loses the mark in level.dat.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.cubic.TrueSizeCheck'
+    maxHeapSize = '64m'
+}
+check.dependsOn trueSizeCheck
 
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)

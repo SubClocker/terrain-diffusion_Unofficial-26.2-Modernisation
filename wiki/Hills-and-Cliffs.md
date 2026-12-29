@@ -447,6 +447,9 @@ time of the terrain models, which is far longer, is in none of these numbers.
   beds stand steep: short level ledges then cut across slanting bands of colour. Beds of 35 degrees and more lie at the surface
   on 2.0 % of the land (three endless worlds, 20,000 places each), on about 1 % where the ledges of the region show, and on 0.3 %
   in sandstone country, whose ledges are the strongest. Beds of 15 to 35 degrees were not counted.
+- In 1:1 worlds (1 block = 1 metre) the cliffs of the first test version depended, very rarely, on which part of them
+  was asked for first. On a saved test coast that left five blocks of calcite that did not belong there, out of 29,795 looked at. Four of
+  them are explained by that fault, which has been repaired; one is not explained.
 - Slides are drawn as the ground they leave, not run as events: nothing is dammed or buried by them.
 
 ## References

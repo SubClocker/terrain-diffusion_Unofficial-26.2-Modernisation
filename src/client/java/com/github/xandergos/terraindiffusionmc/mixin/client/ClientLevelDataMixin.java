@@ -1,6 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.mixin.client;
 
+import com.github.xandergos.terraindiffusionmc.cubic.TallWorlds;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.LevelHeightAccessor;
 import org.spongepowered.asm.mixin.Mixin;
@@ -11,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /**
  * The sky below the horizon turns dark when the camera is under Y 63, which assumes a sea
  * level of 63. In Terrain Diffusion worlds at scale 7 or 8 the sea is lower, so the horizon
- * follows it; otherwise standing on a lowland would show a black lower sky.
+ * follows it; otherwise standing on a lowland would show a black lower sky. So it does in a metre world, whose sea is at 0.
  */
 @Mixin(ClientLevel.ClientLevelData.class)
 public class ClientLevelDataMixin {
@@ -30,6 +32,8 @@ public class ClientLevelDataMixin {
                 } catch (NumberFormatException ignored) {
                     // not a numbered scale type
                 }
+            } else if (TallWorlds.tall(clientLevel)) {
+                cir.setReturnValue((double) HeightConverter.defaultSeaLevelForScale(WorldScaleManager.METRE));
             }
         });
     }

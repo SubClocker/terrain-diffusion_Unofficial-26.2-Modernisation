@@ -1,5 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.client.far;
 
+import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
+import com.github.xandergos.terraindiffusionmc.cubic.TallSwitch;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.far.ScaleWorld;
 import com.github.xandergos.terraindiffusionmc.explorer.FarGround;
 import com.github.xandergos.terraindiffusionmc.far.FarSnow;
@@ -13,6 +16,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.Level;
@@ -25,14 +29,15 @@ import org.slf4j.LoggerFactory;
  * whether it is on, what there is to draw and how far; {@link FarLand} fills the land in, {@link FarIris} draws it with a
  * patched Photon.
  * <p>
- * Being built: on only with {@code -Dterrain-diffusion-mc.far=on}, or {@code =hill} for a chequered hill to try the drawing
- * out with; without that option nothing here does anything.
+ * On in worlds of 1 block = 1 metre, where no other mod can draw far land, as long as the option {@code far_land} is.
+ * {@code -Dterrain-diffusion-mc.far=on} tries it in any world, {@code =hill} shows a chequered hill to try the drawing out
+ * with. Everywhere else the packs hear nothing of it and nothing here does anything.
  */
 public final class FarView {
     static final Logger LOG = LoggerFactory.getLogger("terrain-diffusion-mc/far");
     private static final String TEST = System.getProperty("terrain-diffusion-mc.far", "");
     /** Mods that draw far land of their own: the mod's stands back. */
-    private static final boolean OTHER = FabricLoader.getInstance().isModLoaded("distanthorizons") || FabricLoader.getInstance().isModLoaded("voxy");
+    private static final boolean VOXY = FabricLoader.getInstance().isModLoaded("voxy"), DH = FabricLoader.getInstance().isModLoaded("distanthorizons");
     private static final boolean IRIS = FabricLoader.getInstance().isModLoaded("iris");
     private static final int REPORT_EVERY = 1200;
 
@@ -48,12 +53,16 @@ public final class FarView {
     /** Ticks from the start of the land to its first painting in the colours around the player, and between two later ones. */
     private static final int FIRST_PAINT = 100, PAINT_EVERY = 1200;
 
+    /** Whether the overworld seen last is one of 1 block = 1 metre, and whether the packs were told of the distant view when they were loaded. */
+    private static volatile boolean metres, told;
+
     private FarView() {
     }
 
     /** Called once from the client entrypoint. */
     public static void init() {
-        if (!wanted() || !IRIS) return;
+        if (DH && TallSwitch.ON) guarded(DhRest::init);
+        if (VOXY || !IRIS || TEST.isEmpty() && !TallSwitch.ON) return;
         ClientTickEvents.END_CLIENT_TICK.register(FarView::tick);
         // (the picture stands still while a world is saved: its last tick would come too late to let the terrain models go)
         ServerLifecycleEvents.SERVER_STARTING.register(server -> closing = false);
@@ -108,19 +117,27 @@ public final class FarView {
         }
         level = now;
         ticks++;
-        if (now == null || broken || now.dimension() != Level.OVERWORLD) return;
+        if (now == null || now.dimension() != Level.OVERWORLD) return;
+        metres = client.hasSingleplayerServer() && ExactPlaces.metres(now.dimensionType());
+        // (a pack is loaded with it or without it: once on the way into a world that has it, and once into the next that has not; behind the loading screen, if it is still there)
+        if (wanted() != told) guarded(FarIris::reload);
+        if (broken) return;
+        if (!wanted()) {
+            if (land != null) land.stop();
+            land = null;
+            return;
+        }
         if (ticks % 20 == 0) water = BiomeColors.getAverageWaterColor(now, client.gameRenderer.mainCamera().blockPosition()) & 0xffffff;
         if (TEST.equals("hill")) {
             if (hill == null) hill = FarHill.rings();
             return;
         }
         if (closing || !client.hasSingleplayerServer() || !RiverWater.isActive()) return;
+        // (until the player stands in the world the camera is at 0, 0: far land and its climate would be worked out there for nobody)
+        if (land == null && client.gui.screen() instanceof LevelLoadingScreen) return;
         Camera c = client.gameRenderer.mainCamera();
         Vec3 p = c.position();
-        double yaw = Math.toRadians(c.yRot()), aspect = (double) client.getWindow().getWidth() / Math.max(1, client.getWindow().getHeight());
-        // (looking down or up the picture takes in more of the round: then all of it counts as seen)
-        double half = Math.abs(c.xRot()) > 45 ? Math.PI : Math.atan(Math.tan(Math.toRadians(Math.min(150, client.options.fov().get() * 1.2)) / 2) * aspect) + 0.15;
-        FarLand.Eye eye = new FarLand.Eye(p.x, p.y, p.z, -Math.sin(yaw), Math.cos(yaw), half, chunks() - 32);
+        FarLand.Eye eye = new FarLand.Eye(p.x, p.y, p.z);
         if (land == null) {
             land = new FarLand(ScaleWorld.current(), FarLand.GROUND);
             colours = new FarColours(FarGround::satellite);
@@ -153,7 +170,32 @@ public final class FarView {
 
     /** Whether shader packs are told of a distant view (TD_FAR_VIEW): asked when a pack is loaded. */
     public static boolean wanted() {
-        return !OTHER && (TEST.equals("hill") || TEST.equals("on"));
+        return !VOXY && (!DH || DhRest.free()) && (TEST.equals("hill") || TEST.equals("on") || metres && ClientSettings.farLand());
+    }
+
+    /** The mod that draws far land and would show none, or wrong land, in a world of 1 block = 1 metre, by name; null if there is none. */
+    public static String inTheWay() {
+        return VOXY ? "Voxy" : DH && DhRest.failed() ? "Distant Horizons" : null;
+    }
+
+    /** A world of 1 block = 1 metre is being opened on this computer: known before its first picture. */
+    static void metres() {
+        metres = true;
+    }
+
+    /** It has been closed. */
+    static void left() {
+        metres = false;
+    }
+
+    /** The packs are being loaded: whether they are to have the distant view. */
+    public static boolean tell() {
+        return told = wanted();
+    }
+
+    /** @return whether that is news for them */
+    static boolean told() {
+        return told != (told = wanted());
     }
 
     /** How far from the eye the outermost ring reaches at most (blocks). */

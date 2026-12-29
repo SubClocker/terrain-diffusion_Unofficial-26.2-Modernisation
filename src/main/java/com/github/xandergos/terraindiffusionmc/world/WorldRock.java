@@ -36,6 +36,11 @@ public final class WorldRock {
         return TerrainDiffusionConfig.rockHistory() ? HISTORY : PROVINCES;
     }
 
+    /** A world created again after another one keeps the rock that one has. One from before there was a choice leaves it to the setting of the day. */
+    static void setFromOld(WorldScaleSettingsState old) {
+        if (old.getFeatureVersions().containsKey(KEY)) set(old.getFeatureVersion(KEY, PROVINCES));
+    }
+
     /** @return true if it changed (terrain caches must then be dropped) */
     public static boolean set(int v) {
         int next = Math.max(PROVINCES, Math.min(HISTORY, v));
