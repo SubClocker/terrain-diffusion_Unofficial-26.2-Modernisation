@@ -230,11 +230,10 @@ public final class GoldenCheck {
             open(new World("none", 1L, ContinentSize.DEFAULT, false), scale);
             open(was, scale);
         }
-        for (String c : new String[]{"GlacialSculpt", "LandscapeEvolutionPass", "CoastEvolution", "BarrierIslands", "TopoIndices"}) {
-            Method m = Class.forName("com.github.xandergos.terraindiffusionmc.pipeline." + c).getDeclaredMethod("clear");
-            m.setAccessible(true);
-            m.invoke(null);
-        }
+        // and all that the steps of the terrain keep
+        Method m = com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches.class.getDeclaredMethod("empty");
+        m.setAccessible(true);
+        m.invoke(null);
     }
 
     /** CPU time (ns) and bytes allocated so far by the inference thread and this one, without what stands in for the models. */
