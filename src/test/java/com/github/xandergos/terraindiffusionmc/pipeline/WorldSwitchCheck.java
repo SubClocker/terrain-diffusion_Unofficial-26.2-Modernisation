@@ -71,6 +71,8 @@ public final class WorldSwitchCheck {
         setting("older_mouths", () -> WorldDeltas.set(WorldDeltas.BY_MOUTH));
         setting("brooks_of_39", () -> WorldBrooks.set(WorldBrooks.BENDS));
         setting("mouths_of_39", () -> WorldDeltas.set(WorldDeltas.ALL));
+        setting("brooks_of_39b", () -> WorldBrooks.set(WorldBrooks.THROUGH_PONDS));
+        setting("mouths_of_39b", () -> WorldDeltas.set(WorldDeltas.BENDS));
         setting("biomes_off", () -> AzonalBiomeToggles.setDisabled(AzonalBiomeToggles.TOGGLEABLE));
         option("coastline_evolution", "true");
         option("river_meanders", TerrainDiffusionConfig.riverMeanders() ? "false" : "true");

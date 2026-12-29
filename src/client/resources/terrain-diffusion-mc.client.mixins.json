@@ -37,6 +37,7 @@
     "SoundManagerAccessor",
     "SpriteImageAccessor",
     "SpriteSourcesAccessor",
+    "WorldOpenFlowsMixin",
     "WaterDropParticleWindMixin",
     "WeatherEffectRendererSlantMixin"
   ],

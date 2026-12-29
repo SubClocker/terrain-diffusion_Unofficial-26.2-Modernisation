@@ -7,6 +7,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.CoastStep;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.WorldBrooks;
+import com.github.xandergos.terraindiffusionmc.world.WorldDeltas;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.world.WorldTerrain;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
@@ -1023,6 +1024,16 @@ public final class RiverRouter {
         default boolean old(int ci, int cj) {
             return false;
         }
+
+        /** Which form the larger mouths of a cell have ({@code world.WorldDeltas}); 0: the older one. */
+        default int form(int ci, int cj) {
+            return 0;
+        }
+    }
+
+    /** Whether a river of {@code q} m^3/s that ends in a cell's sea has its mouth in the later form, which begins behind the cell's edge ({@link #openings}). */
+    private boolean laterMouth(int ci, int cj, float q) {
+        return WorldBrooks.mouths() || q >= DELTA_MIN_Q && deltas != null && deltas.form(ci, cj) >= WorldDeltas.MOUTHS;
     }
 
     /** The rivers of a cell's drainage network, without its streams, as they would run if no river had a delta, old or new: where they end. */
@@ -1399,8 +1410,40 @@ public final class RiverRouter {
 
     /** How many times as wide a river of discharge q runs {@code left} metres before its mouth in the sea: an estuary funnels out over its last kilometres. */
     static float opening(float q, float left) {
-        float u = Math.max(0f, 1f - left / Math.max(1000f, 8f * 2f * halfWidthM(q)));
+        float u = Math.max(0f, 1f - left / openingLength(q));
         return 1f + 2f * u * u;
+    }
+
+    /**
+     * How many times as wide a river that ends in the sea is at each vertex of its course for its {@link #opening}. A river is laid
+     * cell by cell, and the cell above its mouth's knows nothing of the mouth: where the river came over the edge on the stretch where
+     * it widens, it stood up to three times as wide there as on the other side, cut off straight, in high land with a wall. With
+     * {@code behind} it is as wide at the edge as it comes over it (its first {@code detail} is 0 there) and widens from there, no
+     * faster than an estuary does anywhere; the averaging of a river's width along it ({@code steadyWidth}) is in it then.
+     */
+    static float[] openings(float[] q, float[] along, float[] detail, int n, boolean behind) {
+        float[] open = new float[n];
+        for (int k = 0; k < n; k++) open[k] = opening(q[k], along[n - 1] - along[k]);
+        if (!behind) return open;
+        float[] o = new float[n];
+        for (int k = 0, lo = 0, hi = 0; k < n; k++) {
+            float sig = Math.max(60f, WIDTH_EASE * halfWidthM(q[k])), sum = 0f, of = 0f;
+            while (along[k] - along[lo] > 2f * sig) lo++;
+            while (hi + 1 < n && along[hi + 1] - along[k] <= 2f * sig) hi++;
+            for (int u = Math.min(lo, k); u <= Math.max(hi, k); u++) {
+                float x = (along[u] - along[k]) / sig, e = (float) Math.exp(-0.5f * x * x);
+                sum += e * (float) Math.log(open[u]);
+                of += e;
+            }
+            o[k] = (float) Math.exp(sum / of);
+            if (detail[0] <= 0f) o[k] = Math.min(o[k], 1f + 4f * (along[k] - along[0]) / openingLength(q[k]));
+        }
+        return o;
+    }
+
+    /** The stretch (m) before its mouth over which a river of discharge q widens. */
+    private static float openingLength(float q) {
+        return Math.max(1000f, 8f * 2f * halfWidthM(q));
     }
 
     static float bankM(float hw) {
@@ -2226,7 +2269,7 @@ public final class RiverRouter {
         // the valleys the rivers now lie in, once their levels are settled
         int backed = LongProfile.backwater(reaches, fg);
         if (backed > 0) res.notes.append(" [backed up ").append(backed).append("]");
-        ValleyShape.apply(reaches, fg, in(ci), in(cj));
+        ValleyShape.apply(reaches, fg, in(ci), in(cj), r -> laterMouth(ci, cj, r.discharge == null ? 0f : r.discharge[r.n - 1]));
         if (WorldBrooks.throughPonds()) {
             int ways = PondWays.lay(ci, cj, reaches, lakes, fg, this::hash01);
             if (ways > 0) res.notes.append(" [through ponds ").append(ways).append("]");
@@ -9269,6 +9312,8 @@ public final class RiverRouter {
                 // slope, as a share of what its discharge gives, eased along the river below
                 boolean steady = fineDrainage();
                 float[] baseH = steady ? new float[m] : null, baseD = steady ? new float[m] : null;
+                boolean behind = estuary && laterMouth(grid.ci, grid.cj, q[m - 1]);
+                float[] open = estuary ? openings(q, along, detail, m, behind) : null;
                 for (int k = 0; k < m; k++) {
                     float h = halfWidthM(q[k]);
                     float d = HydroNetwork.bedDepth(q[k]);
@@ -9276,7 +9321,7 @@ public final class RiverRouter {
                         baseH[k] = h;
                         baseD[k] = d;
                     }
-                    if (estuary) h *= opening(q[k], along[m - 1] - along[k]);
+                    if (estuary && !behind) h *= open[k];
                     // braided where the river is steep for its size (Leopold and Wolman), in stretches
                     int k0 = k, k1 = k;
                     while (k0 > 0 && along[k] - along[k0] < 250f) k0--;
@@ -9339,6 +9384,7 @@ public final class RiverRouter {
                     lim[k] = fix[k] ? (band(q[k]) - 0.5f) * SAMPLE_M - 20f : Math.max(0f, edge - 10f);
                 }
                 if (steady) steadyWidth(m, along, baseH, baseD, hw, dp, bk, braid);
+                if (behind) for (int k = 0; k < m; k++) bk[k] = bankM(hw[k] *= open[k]);
                 if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.valleys() && grid.fine != null) {
                     // relief version 6: where a river still runs well below the ground beside it (a
                     // water gap, a gorge through a spur), its banks reach out as far as the cut is

@@ -179,7 +179,7 @@ public final class WorldScaleManager {
         HeightConverter.clearWorldLimits();
         ExactPlaces.set(false);
         RiverWater.setActive(false);
-        WorldDeltas.set(WorldDeltas.BENDS);
+        WorldDeltas.set(WorldDeltas.CURRENT);
         KeptMouths.close();
         com.github.xandergos.terraindiffusionmc.hydro.KeptDeltas.close();
         // the explorer, used with no world open, shows the original continents
@@ -202,8 +202,8 @@ public final class WorldScaleManager {
     /**
      * Loads or creates per-world scale settings and sets the active runtime value.
      *
-     * <p>If the world has no explicit stored scale yet, this applies pending
-     * world-creation selection when present, otherwise falls back to {@value #DEFAULT_SCALE}.
+     * <p>If the world has no explicit stored scale yet, this applies that of its dimension
+     * type, otherwise the pending world-creation selection, otherwise {@value #DEFAULT_SCALE}.
      *
      * <p>26.1 migration: {@code ServerWorld} → {@link ServerLevel},
      * {@code getPersistentStateManager().getOrCreate(TYPE)} →
@@ -249,7 +249,8 @@ public final class WorldScaleManager {
         } else if (!worldScaleSettingsState.hasExplicitScale()) {
             Integer pendingScale = WorldScaleSelectionState.consumePendingScale();
             Integer typeScale = scaleFromDimensionType(serverWorld);
-            int resolvedScale = pendingScale != null ? pendingScale : typeScale != null ? typeScale : DEFAULT_SCALE;
+            // (as in prepareForServer: a world type chosen after the scale brings its own dimension, and that is what the land has to fit)
+            int resolvedScale = typeScale != null ? typeScale : pendingScale != null ? pendingScale : DEFAULT_SCALE;
             worldScaleSettingsState.setScale(resolvedScale);
             // a new world: take the biome switches chosen on the creation screen
             java.util.Set<com.github.xandergos.terraindiffusionmc.worldgen.TDBiome> pendingDisabled =
@@ -385,13 +386,13 @@ public final class WorldScaleManager {
         return serverWorld.dimensionTypeRegistration().unwrapKey().map(WorldScaleManager::scaleFromKey).orElse(null);
     }
 
-    /** N for {@code terrain-diffusion-mc:terrain_diffusion_scale_N}, else null. */
+    /** N for {@code terrain-diffusion-mc:terrain_diffusion_scale_N} and the default for the world type's own {@code terrain_diffusion}, else null. */
     private static Integer scaleFromKey(ResourceKey<DimensionType> key) {
         String path = key.identifier().getPath();
         if (path.equals("metre") && "terrain-diffusion-mc".equals(key.identifier().getNamespace()) && com.github.xandergos.terraindiffusionmc.cubic.TallWorlds.ON) return METRE;
         if (!"terrain-diffusion-mc".equals(key.identifier().getNamespace())
                 || !path.startsWith("terrain_diffusion_scale_")) {
-            return null;
+            return key.identifier().toString().equals("terrain-diffusion-mc:terrain_diffusion") ? DEFAULT_SCALE : null;
         }
         try {
             return clampScale(Integer.parseInt(path.substring("terrain_diffusion_scale_".length())));

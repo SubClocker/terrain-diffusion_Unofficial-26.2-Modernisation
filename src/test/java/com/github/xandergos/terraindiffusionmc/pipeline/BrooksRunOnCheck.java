@@ -25,7 +25,7 @@ public final class BrooksRunOnCheck {
         var scale = WorldScaleManager.class.getDeclaredField("currentScale");
         scale.setAccessible(true);
         scale.set(null, SCALE);
-        WorldBrooks.set(Boolean.getBoolean("fault") ? WorldBrooks.BENDS : WorldBrooks.THROUGH_PONDS);
+        WorldBrooks.set(Boolean.getBoolean("fault") ? WorldBrooks.BENDS : WorldBrooks.CURRENT);
         int wrong = 0;
         for (int[] at : new int[][]{{0, 0}, {-488, 2183}, {1500, 3400}}) {
             for (int pond = 0; pond < 2; pond++) {

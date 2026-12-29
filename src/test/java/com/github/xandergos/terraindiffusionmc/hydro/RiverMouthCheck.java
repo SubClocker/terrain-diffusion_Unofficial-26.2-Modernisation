@@ -128,7 +128,7 @@ public final class RiverMouthCheck {
         float[] g = new float[w * w];
         for (int y = 0; y < w; y++) for (int x = 0; x < w; x++) g[y * w + x] = ground(y - 40 + 0.5f, x - 40 + 0.5f);
         List<RiverRouter.Reach> reaches = new ArrayList<>(List.of(r));
-        ValleyShape.apply(reaches, new RiverRouter.FineGround(g, ci * c - 40, cj * c - 40, w), ci, cj);
+        ValleyShape.apply(reaches, new RiverRouter.FineGround(g, ci * c - 40, cj * c - 40, w), ci, cj, x -> true);
         // a router that knows this river alone
         RiverRouter router = new RiverRouter(null, null, null, 1L);
         Method made = RiverRouter.class.getDeclaredMethod("madeFor");
