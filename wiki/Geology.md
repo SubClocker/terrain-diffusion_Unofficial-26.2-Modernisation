@@ -59,6 +59,8 @@ backwards, from today to the day the rock was made.
   mostly it is sandstone, limestone or whatever else the history left there, and lava on about one part in 25.
 - Beds of one stage keep to one family of colours. Thin seams of another colour are rare on purpose. About one step in eight
   from bed to bed is a strong one, light on dark: the game has no block between pale sandstone and grey mudstone.
+- **Ledges on hillsides do not follow these beds.** They are still cut after the layers of the regions below; only where the rock has no
+  beds are there none (see [[Hills and Cliffs]]).
 - Not in it yet: faults that slide sideways, small folds within a bed, and loose sediment.
 
 **Measured against the Earth.** The limits were written down first and never moved. Earlier rounds missed some of them; each time the

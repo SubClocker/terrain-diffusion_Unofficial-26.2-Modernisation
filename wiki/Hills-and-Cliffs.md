@@ -2,8 +2,9 @@
 
 How the ground is shaped between one block and about a kilometre: rounded hilltops, spurs and hollows, valley sides,
 cliffs with ledges, buttresses and chutes, badlands, landslide ground, and bare rock knobs where ice went over. The terrain model draws
-the land on a 30 m grid; everything finer comes from the models on this page, run on that ground and on the same rock
-layers you dig through.
+the land on a 30 m grid; everything finer comes from the models on this page, run on that ground and on layers of rock. In
+worlds with rock by region those are the layers you dig through; in worlds whose rock has a history
+[they are not](#where-the-rock-has-a-history).
 
 Related pages: [[Terrain and Scales]] · [[Geology]] · [[Scree and Talus]] · [[Glacial Landforms]] · [[Hillslope Soils and Wetness]]
 
@@ -117,13 +118,23 @@ formation of the [[Geology]] a class, in the order Selby's (1980) rock-mass stre
 | Clayey | mudstone, marl, weathered flow tops | 25 kPa | 24° | 28-40° |
 
 A steep hillside cut through a pile of beds keeps its **mean** slope but spends it unevenly: hard beds stand as cliffs
-at their limit angle, soft ones lie back as slopes and benches. Because it reads the same rock as the blocks, every
+at their limit angle, soft ones lie back as slopes and benches. With rock by region it reads the same rock as the blocks, so every
 cliff is a hard bed you can see, and the bench below it a soft one. No two beds of a kind are alike: most are middling,
 some make the great cliffs, and a thin one is more easily lost than a thick one. Thin beds of the other kind (hard ones of
 4 to 10 m every 9 to 27 m of shale, soft ones of 2 to 5 m in the cliffs) make ledges and recesses, some of them strong; a
 ledge runs on for some hundred metres and is then lost, most of all under forest, and on gentle ground soil covers them all.
 Beds also swell and thin by up to 7 m along a hillside, and here and there soil and scree lie over them, thick beds and
 all, for one or a few hundred metres.
+
+### Where the rock has a history
+
+New worlds have rock with a history ([[Geology]]; preview 40 and later, *Rock with a History*). There **the ledges do not follow the layers
+you see**. Hillsides are still cut after the stack of layers their region would have had, so a cliff can stand in a soft bed, and in
+folded country a ledge can run across steep beds. One thing they do take from the rock that lies there: where it has no beds
+(granite, gneiss, lava) no ledges of beds are cut, and the wall stands by its joints. Cutting hillsides in the beds that really
+lie there was tried and counted at twelve places. Their walls stood in hard beds hardly more often than before, so it was left out.
+
+### What else shapes them
 
 - **Dip.** Beds dip with the geology, so plateaus become mesas with caprock, tilted ones cuestas with a scarp on one side.
 - **Granite and gneiss** have no beds: walls of 44 to 97 m, and between them, here and there, ledges along sheeting joints

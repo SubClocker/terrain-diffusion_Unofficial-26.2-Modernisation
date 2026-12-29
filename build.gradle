@@ -304,10 +304,10 @@ def volcanismSeedCheck = tasks.register('volcanismSeedCheck', JavaExec) {
 }
 check.dependsOn volcanismSeedCheck
 
-// Cliffs in the hard beds of a rock with a history, on made-up beds and without any model (half a minute).
+// Where rock with a history has no beds for hillsides, on made-up rock and without any model (seconds).
 def wallColumnCheck = tasks.register('wallColumnCheck', JavaExec) {
     group = 'verification'
-    description = 'Fails when the cliffs of a hillside do not stand in the hard beds of its rock.'
+    description = 'Fails when hillsides are told of beds where the rock has none, or of none where it has beds.'
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.github.xandergos.terraindiffusionmc.worldgen.WallColumnCheck'
     maxHeapSize = '300m'

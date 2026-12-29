@@ -196,7 +196,6 @@ worldgen/RockFaces.java | bends | 8 | waves of 190 m and more; distances across 
 worldgen/RockFaces.java | couloir | 2 | waves of 190 m and more; distances across the strike to a vein
 worldgen/RockFaces.java | evenDepth | 2 | waves of 190 m and more; distances across the strike to a vein
 worldgen/RockFaces.java | fracture | 2 | waves of 190 m and more; distances across the strike to a vein
-worldgen/RockFaces.java | joints | 3 | waves of 190 m and more; distances across the strike to a vein
 worldgen/RockFaces.java | ledges | 2 | waves of 190 m and more; distances across the strike to a vein
 worldgen/RockFaces.java | outcrop | 2 | waves of 190 m and more; distances across the strike to a vein
 worldgen/RockFaces.java | rampDatum | 2 | waves of 190 m and more; distances across the strike to a vein
@@ -205,7 +204,6 @@ worldgen/RockFaces.java | rock | 3 | waves of 190 m and more; distances across t
 worldgen/RockFaces.java | sheeting | 2 | waves of 190 m and more; distances across the strike to a vein
 worldgen/StrataStyle.java | metamorphic | 4 | waves of 190 m and more; distances across the strike to a vein
 worldgen/StrataStyle.java | setUp | 14 | waves of 190 m and more; distances across the strike to a vein
-worldgen/WallColumn.java | rise | 1 | no place: how much higher a bed lies one lattice point further on, the way there counted in double
 worldgen/disturbance/DisturbanceHooks.java | static | 1 | no place: a height read from the tile, or a place within it
 worldgen/flora/FloraFeature.java | decideOnly | 4 | a measuring hook without a world: whole blocks near the middle
 worldgen/flora/FloraFields.java | compute | 2 | no place: a height read from the tile, or a place within it
