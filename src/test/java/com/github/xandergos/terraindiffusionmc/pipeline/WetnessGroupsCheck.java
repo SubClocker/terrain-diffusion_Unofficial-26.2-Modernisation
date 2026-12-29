@@ -18,14 +18,16 @@ import java.util.Locale;
  * Self-checking test (run its main with a folder for a game, which is made if need be; {@code gradle wetnessGroupsCheck}), on made-up models: the wetness index
  * and the other numbers of {@link TopoIndices} belong to the ground alone, bit for bit. Which blocks are read together depends on where a player came from, so
  * the same blocks are worked out one by one, all at once, by rows, and every other one first; and the ground they are worked out from is compared with that of a
- * wider window. More places can be named after the folder, as row,column in 30 m pixels.
+ * wider window. With {@code all} after the folder at four places instead of two, and more can be named, as row,column in 30 m pixels.
  */
 public class WetnessGroupsCheck {
     private static final int B = TopoIndices.B, M = TopoIndices.M, CH = TopoIndices.CHANNELS;
     /** Blocks along a side of a place, and pixels at its edges that would need the blocks beside it. */
     private static final int SIDE = 3, BAND = 12;
-    /** Hills, a desert, a mountain valley, a coast. */
-    private static final int[][] PLACES = {{32913, 54417}, {43577, 8657}, {35313, 13220}, {24576, 576}};
+    /** A desert and a coast: the two of four where groups read without a rim ({@link TopoIndices#RIM}) are found out. */
+    private static final int[][] PLACES = {{43577, 8657}, {24576, 576}};
+    /** Hills and a mountain valley, with {@code all}. */
+    private static final int[][] MORE = {{32913, 54417}, {35313, 13220}};
     private static final String[] NAMES = {"wetness index", "ice", "ground freed last", "distance to the sea", "exposure", "spring high water"};
     private static int bad;
 
@@ -81,7 +83,8 @@ public class WetnessGroupsCheck {
         Method empty = WorldCaches.class.getDeclaredMethod("empty");
         empty.setAccessible(true);
         List<int[]> places = new ArrayList<>(Arrays.asList(PLACES));
-        for (int k = 1; k < a.length; k++) places.add(Arrays.stream(a[k].split(",")).mapToInt(Integer::parseInt).toArray());
+        for (int k = 1; k < a.length; k++) if (a[k].equals("all")) places.addAll(Arrays.asList(MORE));
+        else places.add(Arrays.stream(a[k].split(",")).mapToInt(Integer::parseInt).toArray());
         for (int[] at : places) {
             int bi = Math.floorDiv(at[0], B), bj = Math.floorDiv(at[1], B);
             String name = "place " + at[0] + "," + at[1];
