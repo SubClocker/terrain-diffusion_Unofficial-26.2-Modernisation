@@ -270,7 +270,7 @@ the sea (up to about 1 km long) gets no beach of its own: its ground and its bio
 
 ### The shore of a metre world
 
-In a metre world (1 block = 1 metre, not released yet) the ground just behind the water is not one level step any more, and the terrain
+In a metre world (1 block = 1 metre) the ground just behind the water is not one level step any more, and the terrain
 model has little to say there: on low coasts its land lies a few decimetres over the sea for the first 30 m.
 
 Where the beach pass keeps out, in front of cliffs and on coasts with a mean temperature below about -6 °C, the mod therefore

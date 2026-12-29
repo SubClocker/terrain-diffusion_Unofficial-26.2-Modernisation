@@ -172,7 +172,7 @@ public final class KeptPlanet {
         try {
             map = maker.get();
         } finally {
-            if (before != StartProgress.Stage.NONE) StartProgress.enter(StartProgress.Stage.LAND);
+            if (StartProgress.stage() == StartProgress.Stage.PLANET_MAP) StartProgress.enter(StartProgress.Stage.LAND);   // (not if the world was closed meanwhile)
         }
         LOG.info("Planet map: made in {} ms", (System.nanoTime() - t0) / 1_000_000);
         return map;

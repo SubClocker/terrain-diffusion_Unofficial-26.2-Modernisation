@@ -103,7 +103,8 @@ public final class WorldCachesCheck {
         not("of the world that is open: set when it is opened, and taken away when it is closed",
                 "explorer.ExplorerCourses.world", "explorer.ExplorerCourses.folder", "explorer.ExplorerCourses.EARLY",
                 "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED",
-                "pipeline.KeptPlanet.place", "hydro.KeptDeltas.place", "world.KeptMouths.open", "pipeline.LocalTerrainProvider.world");
+                "pipeline.KeptPlanet.place", "hydro.KeptDeltas.place", "world.KeptMouths.open", "pipeline.LocalTerrainProvider.world",
+                "pipeline.StartProgress.stage");
         not("a method, handed over when the mod starts",
                 "world.KeptMouths.things");
         not("compares the server, and does not keep it; the wish is there only during the search",
