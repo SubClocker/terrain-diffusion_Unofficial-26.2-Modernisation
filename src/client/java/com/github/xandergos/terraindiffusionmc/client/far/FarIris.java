@@ -377,7 +377,7 @@ public final class FarIris {
             at[4 * k + 3] = (2 * k + place[k]) * FarRing.CORNERS;
             for (int a = 0; a < FarRing.PATCHES; a++) {
                 for (int b = 0; b < FarRing.PATCHES; b++) {
-                    if (r.covered(k == 0 ? null : held[k - 1], a, b)) continue;
+                    if (!r.whole[a * FarRing.PATCHES + b] || r.covered(k == 0 ? null : held[k - 1], a, b)) continue;
                     double x = x0 + b * w, z = z0 + a * w;
                     double fx = Math.max(Math.abs(x), Math.abs(x + w)), fz = Math.max(Math.abs(z), Math.abs(z + w)), far2 = fx * fx + fz * fz;
                     if (far2 < near * near) continue;
@@ -422,7 +422,7 @@ public final class FarIris {
             FloatBuffer h = MemoryUtil.memAllocFloat(2 * n * n);
             IntBuffer c = MemoryUtil.memAllocInt(n * n);
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, heightTex);
-            for (int i = 0; i < n * n; i++) h.put(r.height[i]).put(r.water[i]);
+            for (int i = 0; i < n * n; i++) h.put(r.lit(i)).put(r.water[i]);
             GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, column, 0, n, n, GL30C.GL_RG, GL11C.GL_FLOAT, h.flip());
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, colourTex);
             GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, column, 0, n, n, GL12C.GL_BGRA, GL12C.GL_UNSIGNED_INT_8_8_8_8_REV, c.put(r.colour).flip());

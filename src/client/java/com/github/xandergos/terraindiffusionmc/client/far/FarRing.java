@@ -19,7 +19,7 @@ final class FarRing {
     /** The place of the first corner in cells (its place in the world is that times {@link #cell}), and a cell's width in blocks. */
     final int i0, j0;
     final double cell;
-    /** Blocks over the sea, row by row (rows go along z). */
+    /** Blocks over the sea, row by row (rows go along z). NaN: nothing is known of the ground there (yet), and nothing is drawn. */
     final float[] height = new float[CORNERS * CORNERS];
     /** sRGB colour in the lower three bytes (red highest), over it what lies there. */
     final int[] colour = new int[CORNERS * CORNERS];
@@ -32,6 +32,8 @@ final class FarRing {
     final float[] low = new float[PATCHES * PATCHES], high = new float[PATCHES * PATCHES];
     /** Whether any water of the patch can be seen. */
     final boolean[] wet = new boolean[PATCHES * PATCHES];
+    /** Whether there is ground at every corner of the patch: only then it is drawn. */
+    final boolean[] whole = new boolean[PATCHES * PATCHES];
 
     FarRing(int i0, int j0, double cell) {
         this.i0 = i0;
@@ -47,16 +49,21 @@ final class FarRing {
         return i0 * cell;
     }
 
-    /** Fills {@link #low}, {@link #high} and {@link #wet}. */
+    /** Fills {@link #low}, {@link #high}, {@link #wet} and {@link #whole}. */
     void bounds() {
         Arrays.fill(low, Float.MAX_VALUE);
         Arrays.fill(high, -Float.MAX_VALUE);
+        Arrays.fill(whole, true);
         for (int a = 0; a < PATCHES; a++) {
             for (int b = 0; b < PATCHES; b++) {
                 int k = a * PATCHES + b;
                 for (int r = a * PATCH; r <= (a + 1) * PATCH; r++) {
                     for (int c = b * PATCH; c <= (b + 1) * PATCH; c++) {
                         float h = height[r * CORNERS + c], w = water[r * CORNERS + c];
+                        if (Float.isNaN(h)) {
+                            whole[k] = false;
+                            continue;
+                        }
                         low[k] = Math.min(low[k], h);
                         high[k] = Math.max(high[k], Math.max(h, w));
                         wet[k] |= w > h;
@@ -64,6 +71,22 @@ final class FarRing {
                 }
             }
         }
+    }
+
+    /** The height as the drawing takes it: at the edge of what is there, where only the light on its neighbours asks for it, their mean. */
+    float lit(int k) {
+        if (!Float.isNaN(height[k])) return height[k];
+        int r = k / CORNERS, c = k % CORNERS, n = 0;
+        float sum = 0;
+        for (int i = Math.max(0, r - 1); i <= Math.min(CELLS, r + 1); i++) {
+            for (int j = Math.max(0, c - 1); j <= Math.min(CELLS, c + 1); j++) {
+                float h = height[i * CORNERS + j];
+                if (Float.isNaN(h)) continue;
+                sum += h;
+                n++;
+            }
+        }
+        return n == 0 ? 0 : sum / n;
     }
 
     /** Whether the ring inside this one covers the patch (row a, column b). */
@@ -75,7 +98,7 @@ final class FarRing {
 
     /**
      * Joins the land of this ring to the next one out: at the edge the ground is exactly the outer one's as it is drawn,
-     * {@link #JOIN} cells further in it is this one's own. The water is the outer one's at the edge alone: what is seen of it
+     * {@link #JOIN} cells further in it is this one's own; where the outer one has none there is none between. The water is the outer one's at the edge alone: what is seen of it
      * between is settled by the ground, and a lake has one height in every ring.
      */
     void join(float[] own, float[] ownWater, int[] ownColour, FarRing outer) {
