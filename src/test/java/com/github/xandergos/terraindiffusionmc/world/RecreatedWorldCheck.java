@@ -33,6 +33,7 @@ import java.util.stream.Stream;
  * "Re-create" in the list of worlds: does every choice of an old world come over into the new one? A world with nothing but unusual choices is written to files, read and
  * chosen again, and what a new world would then be made with is compared, option by option. Every option of a world ({@link WorldOptions}) has to be on the list here:
  * whoever adds one is told so, until {@link RecreatedWorld} takes it over too. And the choices for a world that was then not created must be gone.
+ * What only says how an old world's ground was made, as the version of its glacial valleys, stays with that world and does not come over.
  */
 public final class RecreatedWorldCheck {
     /** Options that need nothing: the game rules are taken over by the game itself. */
@@ -95,6 +96,7 @@ public final class RecreatedWorldCheck {
         s.setFeatureVersion(WorldSlopes.HILLS_KEY, WorldSlopes.hills() ? 0 : 1);
         s.setFeatureVersion(WorldSlopes.TALUS_KEY, WorldSlopes.talus() ? 0 : 1);
         s.setFeatureVersion(WorldDunes.KEY, WorldDunes.grown() ? 0 : 1);
+        s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.TROUGHS);
         CompoundTag sun = new CompoundTag(), villages = new CompoundTag();
         sun.putString("mode", "vanilla");
         villages.putBoolean("maps_show_all", false);
@@ -120,6 +122,14 @@ public final class RecreatedWorldCheck {
         for (String key : List.of(WorldDeadwood.KEY, WorldStructures.KEY, WorldSlopes.HILLS_KEY, WorldSlopes.TALUS_KEY, WorldDunes.KEY)) {
             check(made.getFeatureVersion(key, -1) == s.getFeatureVersion(key, -2), key + " is stored with the new world as it was with the old one: " + made.getFeatureVersion(key, -1));
         }
+
+        // its valleys are those of a new world, while the old world, opened again, keeps its own
+        check(WorldGlacial.version() == WorldGlacial.COASTS && made.getFeatureVersion(WorldGlacial.KEY, -1) == WorldGlacial.COASTS,
+                "a world made with troughs inland is created again without them: version " + WorldGlacial.version() + ", stored " + made.getFeatureVersion(WorldGlacial.KEY, -1));
+        FeatureVersions.applySaved(s);
+        check(WorldGlacial.version() == WorldGlacial.TROUGHS, "the old world itself keeps its troughs inland: version " + WorldGlacial.version());
+        FeatureVersions.applySaved(made);
+        check(WorldGlacial.version() == WorldGlacial.COASTS, "the new one, opened again, has none: version " + WorldGlacial.version());
 
         types();
 

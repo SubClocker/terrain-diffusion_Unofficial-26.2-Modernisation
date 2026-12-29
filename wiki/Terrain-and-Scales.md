@@ -86,7 +86,7 @@ At scale 2, in older worlds and with `worldgen.hill_relief=false`, steep ground 
 with wavelengths of roughly 24 and 6 blocks and amplitudes of 100 / scale and 70 / scale metres, weighted by how steep
 the ground is (flat ground gets none). Land is never pushed below the sea by it in version 2+ worlds.
 
-Ground that lay under ice in the last glacial maximum also gets glacial landforms: U-shaped troughs, moraines,
+Ground that lay under ice in the last glacial maximum also gets glacial landforms: fjords, moraines,
 drumlins, hummocky moraine, kettles and erratic boulders. See [[Glacial Landforms]].
 
 ### The top of the world
@@ -247,6 +247,10 @@ update the mod, new chunks still join the old ones:
 | 4 | River hierarchy: side streams, wide main rivers, water gaps, basins up to 4000 km, river beds dressed by current and climate, no trees in channels. **New worlds get this.** |
 
 Worlds from before terrain versions existed are treated as version 1 with rivers on.
+
+**Re-create** in the list of worlds makes a new world, not a copy: it takes over what you chose (scale, continents,
+biomes, hills and so on), but its rivers, coasts and [glacial valleys](Glacial-Landforms#valleys-far-from-the-sea) come
+in their newest form.
 
 A separate **decor version** does the same for ground decorations and hand-built tree shapes:
 

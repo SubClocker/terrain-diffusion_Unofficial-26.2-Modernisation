@@ -54,7 +54,7 @@ blocks) the model gives about 1.4 m on noses (Laplacian below -0.01 per m), 2.9 
 hollows (above +0.01 per m) and 8.7 m in the sharpest hollows and footslopes. Steep ground (a rise over 0.5)
 still keeps at most one block of soil.
 
-**Glaciers.** The ice of the last glacial maximum that the glacial landforms (U-shaped troughs and fjords) reconstruct is
+**Glaciers.** The ice of the last glacial maximum that the [[Glacial Landforms]] reconstruct is
 kept per tile. Ground it covered has till as its parent material and a younger soil. Ground within its glacier
 forefield (ice then, within about 1.5-3.5 km of today's ice) is **freshly deglaciated**: no podzol yet (a stony
 leptosol) and a thin mantle. Ground the ice left 10-15 kyr ago has had time for a podzol.
