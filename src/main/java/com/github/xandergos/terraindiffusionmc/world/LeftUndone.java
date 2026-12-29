@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.village.SettlementFeature;
 import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
+import com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveWays;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -36,7 +37,7 @@ public final class LeftUndone {
         if (LocalTerrainProvider.worldDropped()) return CompletableFuture.failedFuture(new LocalTerrainProvider.Unwanted());
         // (a chunk from the world's folder passes through all steps up to where it was saved, and they do nothing: that takes no land)
         if (!chunk.getPersistedStatus().isBefore(status)) return step.get();
-        if (status == ChunkStatus.FEATURES && !planned(chunk.getPos())) return CompletableFuture.failedFuture(new LocalTerrainProvider.Unwanted());
+        if (status == ChunkStatus.FEATURES && (!planned(chunk.getPos()) || !CaveWays.ready(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ()))) return CompletableFuture.failedFuture(new LocalTerrainProvider.Unwanted());
         return status == ChunkStatus.STRUCTURE_STARTS ? structures(chunk, step) : status == ChunkStatus.CARVERS ? caves(step) : step.get();
     }
 

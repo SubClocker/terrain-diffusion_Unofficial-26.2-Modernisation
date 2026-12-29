@@ -17,6 +17,12 @@ public final class CaveWorkCheck {
     private static int failed;
 
     public static void main(String[] args) throws Exception {
+        all();
+        System.out.println(failed == 0 ? "cave work: all checks passed" : "cave work: " + failed + " checks FAILED");
+        System.exit(failed == 0 ? 0 : 1);
+    }
+
+    static int all() throws Exception {
         PlantedLand land = new PlantedLand(2048, 3.75, 0, PlantedLand.Look.BEDS);
         same(land);
         alone();
@@ -27,8 +33,7 @@ public final class CaveWorkCheck {
         closed();
         stops();
         cells();
-        System.out.println(failed == 0 ? "cave work: all checks passed" : "cave work: " + failed + " checks FAILED");
-        System.exit(failed == 0 ? 0 : 1);
+        return failed;
     }
 
     private static void say(boolean ok, String what) {

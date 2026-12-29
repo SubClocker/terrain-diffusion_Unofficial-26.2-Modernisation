@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.mixin;
 
 import com.github.xandergos.terraindiffusionmc.worldgen.CoastVeto;
+import com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveWays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
@@ -31,6 +32,17 @@ public class ConfiguredFeatureCoastMixin {
         }
         // settlements: no trees or plants on streets, plots and gardens, no trees, bamboo or needles of rock in the yards and fields
         if (com.github.xandergos.terraindiffusionmc.world.SeaLevelShift.isOurs(generator)
-                && CoastVeto.settled((ConfiguredFeature<?, ?>) (Object) this, origin)) cir.setReturnValue(false);
+                && (CoastVeto.settled((ConfiguredFeature<?, ?>) (Object) this, origin)
+                || !(level instanceof ServerLevel) && CoastVeto.onWayIntoCave((ConfiguredFeature<?, ?>) (Object) this, origin))) cir.setReturnValue(false);
+    }
+
+    /** What a tree that is made with the land hangs low over a way into a cave. (Those of the plants-by-species layer: a chunk at a time, there.) */
+    @Inject(method = "place", at = @At("RETURN"))
+    private void terrainDiffusionMc$overWays(WorldGenLevel level, ChunkGenerator generator, RandomSource random, BlockPos origin,
+                                             CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValue() && !(level instanceof ServerLevel) && com.github.xandergos.terraindiffusionmc.world.WorldCaves.on()
+                && !com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraFeature.growingTree()
+                && com.github.xandergos.terraindiffusionmc.world.SeaLevelShift.isOurs(generator) && CoastVeto.waits((ConfiguredFeature<?, ?>) (Object) this))
+            CaveWays.clear(level, origin.getX() - 8, origin.getZ() - 8, origin.getX() + 8, origin.getZ() + 8);
     }
 }

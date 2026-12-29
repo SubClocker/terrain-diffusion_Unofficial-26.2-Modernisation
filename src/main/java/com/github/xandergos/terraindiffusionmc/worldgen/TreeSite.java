@@ -2,7 +2,9 @@ package com.github.xandergos.terraindiffusionmc.worldgen;
 
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveWays;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
@@ -12,7 +14,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
  * Where no tree may stand in a Terrain Diffusion world: in a river's channel or on its bars, on ground
- * steeper than {@link #MAX_SLOPE} (about 42 degrees), or where at least {@link #MAX_ROCK} of the 24
+ * steeper than {@link #MAX_SLOPE} (about 42 degrees), beside a way into a cave ({@link CaveWays}; not where one is planted), or where at least {@link #MAX_ROCK} of the 24
  * columns within two blocks are bare rock.
  *
  * <p>Steep slopes show their bare rock (the {@code slope} surface rule), but the small steps of soil left
@@ -33,6 +35,7 @@ public final class TreeSite {
         if (!SeaLevelShift.isOurs(generator)) return false;
         if (RiverWater.inChannel(origin.getX(), origin.getZ())) return true;
         if (com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(origin.getX(), origin.getZ(), true)) return true;
+        if (!(level instanceof ServerLevel) && CaveWays.trunk(origin.getX(), origin.getZ())) return true;
         if (TDSurfaceRules.SlopeRuleSource.slopeAt(origin.getX(), origin.getZ()) >= MAX_SLOPE) return true;
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int rock = 0;

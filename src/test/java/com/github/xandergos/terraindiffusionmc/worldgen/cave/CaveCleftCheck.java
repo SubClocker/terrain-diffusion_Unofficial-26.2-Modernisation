@@ -10,7 +10,18 @@ public final class CaveCleftCheck {
     private static int failed;
 
     public static void main(String[] args) {
-        for (double mpb : new double[]{3.75, 1}) {
+        all();
+        System.out.println(failed == 0 ? "clefts: all checks passed" : "clefts: " + failed + " checks FAILED");
+        if (failed > 0) System.exit(1);
+    }
+
+    static int all() {
+        clefts(3.75, 1);
+        return failed;
+    }
+
+    private static void clefts(double... scales) {
+        for (double mpb : scales) {
             String at = "at " + mpb + " m a block: ";
             CavePlan plan = plan(mpb, 0, CavePlan.MANY);
             CaveNet[] nets = solve(plan, false);
@@ -32,8 +43,6 @@ public final class CaveCleftCheck {
                 say(bad[sees[k]] > 0, "planted, not kept that " + rules[k] + ", found: " + bad[sees[k]] + " pieces");
             }
         }
-        System.out.println(failed == 0 ? "clefts: all checks passed" : "clefts: " + failed + " checks FAILED");
-        if (failed > 0) System.exit(1);
     }
 
     private static void say(boolean ok, String what) {

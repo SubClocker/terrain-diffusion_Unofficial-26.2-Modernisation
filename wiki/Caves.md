@@ -73,6 +73,9 @@ broken by no other bed thicker than 20, up to three caves of a region lead down 
   blocks down on every twelve, and drops down a shaft where wide joints cross, at a fault, and rarely elsewhere. It
   takes the easiest way: along wide joints and through broken rock rather than across them.
 - **Shafts** are 6 to 60 blocks deep, many short ones and few deep ones. Of 183 half were 15 blocks deep or less, 41 over 24, the deepest 56.
+- **Their walls** follow a joint: an oval, up to about twice as long as wide, one and a third to one and a half times as large at the foot as
+  at the top. The middle and the width change from block to block, by one block at most, so there are small ledges, and grooves run down
+  the wall where a shaft is six blocks wide or more. Straight down the middle it stays open. Chosen by eye, no measured shaft stands behind it.
 - **The way ends** in a pool at the height of the water, in another such cave, or too narrow to follow where rock that does not dissolve
   lies below. A bed of that kind up to 20 blocks thick is crossed through a narrow winding crack.
 - **Nobody is caught in one.** Past every shaft deeper than five blocks a small side canyon leads down on foot, a block at a time.
@@ -146,6 +149,13 @@ No roof of earth holds. Round every mouth and shaft the soil has slid off as far
 thick; towards the rim what is left of it thins out, and under the edge of a mouth's roof lies a small heap of coarse earth, gravel
 and stones that one can step over. Where the first roof of rock would come only after 12 blocks of loose ground, or the soil round a
 shaft is more than 8 blocks deep, the way out stays shut. Where two mouths would open into each other, only the larger is made.
+
+Trees do not shut a way in. This goes for canyons that lead down into a cave and for mouths: on the last 12 blocks of the way and on
+the first 6 in front of it no plant stands and no leaf hangs lower than three blocks, and no trunk stands within four blocks of its sides.
+Where a tree would have stood there is a gap. Bushes and ground plants may stand beside the way. This is settled by the place of a tree
+before it grows, so it does not matter which part of the land is made first. Trees that you plant and trees that grow later may
+close a way. In a dense wood this leaves a clearing at every mouth, about 390 columns large: in the one region counted (1,024 by 1,024
+blocks, 20 ways in) 178 trees and bushes together did not grow, about nine at each way.
 
 Where a house, a castle, a road, a field, a bridge or a quay stands over the last, shallow stretch of a mouth or a shaft, that
 whole stretch is left out. So is a shaft within 8 blocks of water, and every way in that a river, a lake or a brook within two

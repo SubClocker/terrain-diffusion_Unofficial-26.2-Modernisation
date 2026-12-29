@@ -16,6 +16,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.BigDripleafBlock;
 import net.minecraft.world.level.block.Block;
@@ -172,7 +173,7 @@ public final class LivingTreePlacer {
         }
         java.util.Arrays.fill(s.far, UNASKED);
         plan.ways = plan.limits == null ? s.ways : null;
-        if (plan.ways != null) plan.ways.begin(fx, fz);
+        if (plan.ways != null) plan.ways.begin(fx, fz, level instanceof ServerLevel);
         TreeGrowth.Site site = new TreeGrowth.Site() {
             @Override
             public boolean free(int x, int y, int z) {
@@ -339,20 +340,20 @@ public final class LivingTreePlacer {
             int g = ground.at(fx + x, fz + z);
             return g == Integer.MIN_VALUE ? FallenStem.Ground.NONE : g - fy;
         };
-        s.ways.begin(fx, fz);
+        s.ways.begin(fx, fz, level instanceof net.minecraft.server.level.ServerLevel);
         boolean fresh = !(level instanceof net.minecraft.server.level.ServerLevel);
         boolean laid = false;
         for (int t = 0; t < 4 && !laid; t++) {
             laid = f.lay(under, angle + (t + 1) / 2 * (t % 2 == 0 ? 0.45f : -0.45f), length, radius, rot, roots, seed);
             for (int i = 0; i < f.stem && laid; i++) {
                 BlockState old = level.getBlockState(p.set(fx + f.x[i], fy + f.y[i], fz + f.z[i]));
-                laid = !level.isOutsideBuildHeight(p) && !old.is(BlockTags.LEAVES) && old.getFluidState().isEmpty() && (replaceable(old) || fresh && yields(level, p, old)) && !s.ways.way(p.getX(), p.getZ());
+                laid = !level.isOutsideBuildHeight(p) && !old.is(BlockTags.LEAVES) && old.getFluidState().isEmpty() && (replaceable(old) || fresh && yields(level, p, old)) && !s.ways.way(p.getX(), p.getY(), p.getZ());
             }
         }
         if (!laid) return false;
         for (int i = 0; i < f.count; i++) {
             BlockState old = level.getBlockState(p.set(fx + f.x[i], fy + f.y[i], fz + f.z[i]));
-            if (level.isOutsideBuildHeight(p) || !replaceable(old) && !(fresh && yields(level, p, old))) continue;
+            if (level.isOutsideBuildHeight(p) || !replaceable(old) && !(fresh && yields(level, p, old)) || s.ways.cave(p.getX(), p.getY(), p.getZ())) continue;
             if (!fresh) clear(level, p, old);
             level.setBlock(p, LivingBlocks.state(wood, f.w[i], old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER)), FLAGS);
             if (fresh) taken(level, (x, z) -> ground.at(x, z) != Integer.MIN_VALUE, p, old);
