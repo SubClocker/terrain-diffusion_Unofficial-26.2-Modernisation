@@ -133,6 +133,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         WeatherShaderBridge.init();
         com.github.xandergos.terraindiffusionmc.client.curve.WorldCurvature.init();
         com.github.xandergos.terraindiffusionmc.client.far.FarView.init();
+        com.github.xandergos.terraindiffusionmc.client.cubic.SodiumWindow.init();
         com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.init();
         com.github.xandergos.terraindiffusionmc.client.storm.LightningClient.init();
         ClientSettings.load();

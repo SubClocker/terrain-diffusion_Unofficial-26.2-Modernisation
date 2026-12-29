@@ -8,6 +8,7 @@ Contents:
 - [From metres to blocks](#from-metres-to-blocks)
 - [World scales](#world-scales)
 - [Scales 7 and 8: the lowered sea](#scales-7-and-8-the-lowered-sea)
+- [1:1 worlds (test)](#11-worlds-test)
 - [World creation options](#world-creation-options)
 - [Terrain versions and decor versions](#terrain-versions-and-decor-versions)
 - [Smooth coastlines](#smooth-coastlines)
@@ -166,6 +167,38 @@ To keep the rest of the game working with a sea that is not at Y 63:
 Scales 7 and 8 are **experimental**. The lowered sea touches many vanilla systems; expect odd cases with structures,
 mob spawning heights and other mods that assume a sea level of 63.
 
+## 1:1 worlds (test)
+
+**Experimental.** One block is one metre, in width and in height. The sea lies at Y 0 and the world reaches from Y -11,104 to
+Y 11,983, so the deepest trench and the highest summit fit in without being squeezed. The planet is 39,813 km around.
+
+- **How to make one:** on the world creation screen open *Terrain Settings*, choose the continents *Earth* or *Supercontinent* (the
+  two planets) and switch on *1:1 (1 block = 1 metre)*. The world scale does not count then. The other kinds of worlds cannot be 1:1.
+- **What the terrain model gives and what the mod adds:** the model has one point every 30 m, so 900 columns share one of its
+  points. Smaller shapes between them (gullies, ledges, the roughness of rock, river beds, beaches) are the mod's own.
+- **Distant land:** Distant Horizons and Voxy cannot store such heights. The mod draws the land beyond the chunks itself, with Iris and Photon +
+  TD Weather, up to 490 km out (option *Distant Land in 1:1 Worlds*). Distant Horizons may stay installed: it rests in a 1:1 world
+  (also in its Nether and End) and draws again in every other one, with the settings you gave it. Voxy has to be taken out while you play a 1:1 world,
+  or nothing is drawn beyond the chunks.
+
+What is missing or different in this first version:
+
+- The rock is solid: no caves, lava tubes or karst caves, also where those biomes are switched on.
+- No villages, no roads and none of the game's own buildings.
+- No atolls. The sea bed close to the shore is made deeper than the model has it, but not enough for real surf.
+- Land appears behind fast flying: the terrain model has to make it first.
+- Monsters and animals come only within the uppermost 128 blocks of the ground, not deep down in mines.
+- In the polar summer it does not get dark, so no monsters come there then.
+- The ice at the sea's edge lies level with the water beside it. On a few cliffs (4 of 40,317 blocks in a test) a block hangs loose.
+- Coming in for the first time takes longer than in other worlds, because the land around and its rivers are worked out first; the loading screen
+  says what is being made. The climate 500 km around, which only the weather needs, comes after the land in front of you: in the first minutes the
+  weather far away takes an ordinary land and climate for it, and distant weather may then change once. Air that the wind carries up a mountain gets
+  colder with the height, and warmer again on the way down (in ordinary worlds it keeps its temperature). Without that the air on a summit of 5,786 m
+  was 18.3 degrees over its climate in the mean of a year; now it is 0.9, in the valley below (3,133 m) 1.7 instead of 15.2, and at a beach far away
+  2.7 instead of 1.9. That is a small sample: 12 days of a year, 24 steps of the weather at each place. The shader pack loads once more on entering and on leaving a 1:1 world.
+- Biome switches of things that are missing here (lava tubes, karst caves) do nothing.
+- Other scales cannot be turned into 1:1 worlds, nor 1:1 worlds into another scale.
+
 ## World creation options
 
 Choose the **Terrain Diffusion** world type on the World tab, then click **Customize** to open **Terrain Settings**.
@@ -234,6 +267,27 @@ At scale 1 (one block per model pixel) there is no staircase to smooth.
 
 Beaches lie only on water that is joined to the sea. A dip in the land that reaches below sea level but is shut off from
 the sea (up to about 1 km long) gets no beach of its own: its ground and its biome stay as they are.
+
+### The shore of a metre world
+
+In a metre world (1 block = 1 metre) the ground just behind the water is not one level step any more, and the terrain
+model has little to say there: on low coasts its land lies a few decimetres over the sea for the first 30 m.
+
+Where the beach pass keeps out, in front of cliffs and on coasts with a mean temperature below about -6 °C, the mod therefore
+builds a **strand**: from the water it rises 1 in 8 in sheltered places and 1 in 12 on open ones, up to a low ridge as high as waves run up (1 to
+2.3 m), and falls 1 in 40 to the land behind. Higher ground is left as it is, and so are the mouths of rivers and brooks. In front of
+cliffs the strip between the water and the cliff's foot rises 1 in 50. On frozen coasts the strand is gravel, with patches of angular
+stones that the frost has split off; there is no sand on it. All these slopes and heights are **chosen, no source** was opened for them.
+
+Under water the terrain model is just as flat: on the coasts looked at (14, of four worlds) the sea is in the middle only 0.4 m deep 75 m
+from the shore and 1 m deep after 135 m, so waves would break far out and never reach the beach. A metre world therefore deepens the first metres:
+where the model says *d* metres, the bed lies at 2.6 × *d*^0.45 metres, as long as that is deeper. That is 1.7 m deep 75 m
+from the shore and 2.6 m after 135 m, close to the usual rule for sandy coasts, a depth of 0.1 × distance^(2/3) (**general knowledge, no source opened**;
+the curve itself is **chosen** to fit the middle of those coasts). From about 6 m of depth on nothing is changed, so rocky coasts stay as steep
+as they are, very flat ones become less flat but keep their character (on the planets' own coasts the sea is 1.5 m deep after 135 m, flatter than the rule), and no land becomes sea or sea land. Lagoons, the sheltered water of deltas and
+the mouths of rivers keep the depth that their own rules give them. Scales 1 to 8 are not touched.
+
+**Known limit:** waves of 1.5 m and more still break 84 m from the shore or farther out, where the drawn surf ends.
 
 ## Wave-shaped coasts
 

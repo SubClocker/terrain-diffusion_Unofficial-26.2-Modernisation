@@ -91,6 +91,15 @@ public final class RiverWater {
         return d;
     }
 
+    /** The water level of a river or lake in column (x, z), {@link Integer#MIN_VALUE} where there is none. */
+    public static int surface(int x, int z) {
+        LastTile t = LAST.get();
+        HeightmapData d = tile(x, z, t, true);
+        if (d == null || d.water == null) return Integer.MIN_VALUE;
+        short w = d.water[z - t.z0][x - t.x0];
+        return w == HeightmapData.NO_WATER ? Integer.MIN_VALUE : HeightConverter.convertToMinecraftHeight(w);
+    }
+
     /** Wraps a generator's fluid picker so river channels fill with water up to the river's surface. */
     public static Aquifer.FluidPicker wrap(Aquifer.FluidPicker base, BlockState water) {
         return (x, y, z) -> {

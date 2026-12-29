@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.client.far;
 import com.github.xandergos.terraindiffusionmc.client.curve.WorldCurvature;
 import com.mojang.blaze3d.opengl.GlStateManager;
 import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.compat.dh.DHCompat;
 import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
 import net.irisshaders.iris.gl.program.ProgramImages;
 import net.irisshaders.iris.gl.program.ProgramSamplers;
@@ -169,6 +170,18 @@ public final class FarIris {
 
     /** Whether the depth textures hold land of the last picture. */
     private static boolean filled;
+
+    /** Has the pack in use loaded again, with the distant view or without it; nothing without a pack. */
+    static void reload() {
+        // (Iris loads the pack by itself when Distant Horizons has begun or ceased to draw, as soon as it is asked: not twice)
+        if (Iris.getCurrentPack().isPresent()) DHCompat.hasRenderingEnabled();
+        if (!FarView.told() || Iris.getCurrentPack().isEmpty()) return;
+        try {
+            Iris.reload();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
 
     /** No land in this picture (another dimension, a world that has just begun): what the last one left must go. */
     static void none() {

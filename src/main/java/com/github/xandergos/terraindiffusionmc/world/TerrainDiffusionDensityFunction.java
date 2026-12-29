@@ -129,6 +129,41 @@ public class TerrainDiffusionDensityFunction implements DensityFunction {
         }
     }
 
+    /**
+     * Ground height of column (x, z), and the lowest and the highest row that cliffs or landforms can change there: outside them it is
+     * solid below the height and open from there on, on a planet also near its seam and its poles, where two places are blended.
+     */
+    public static void column(int x, int z, int[] out) {
+        Columns c = columns();
+        int s = c.slot(x, z);
+        int h = out[0] = s < 0 ? 0 : c.height[s];
+        out[1] = Integer.MAX_VALUE;
+        out[2] = Integer.MIN_VALUE;
+        if (s < 0) return;
+        if (!WorldPlanet.active()) {
+            changed(x, z, h, out);
+            return;
+        }
+        int p = WorldPlanet.periodBlocks();
+        long zp = WorldPlanet.poleBlocks();
+        int zc = (int) WorldPlanet.foldRow(z, zp), xc = WorldPlanet.rowMirrored(z, zp) ? WorldPlanet.wrap(x + p / 2, p) : WorldPlanet.wrap(x, p);
+        boolean pole = zp - Math.abs(zc + 0.5) < LocalTerrainProvider.POLE_BAND;
+        for (int k = 0; k < (pole ? 2 : 1); k++) {
+            int xk = k == 0 ? xc : WorldPlanet.wrap(xc + p / 2, p);
+            changed(xk, zc, h, out);
+            if (p / 2 - xk <= SEAM_FADE) changed(xk - p, zc, h, out);
+        }
+    }
+
+    /** Widens the rows in {@code out} by those that cliffs and landforms change at one place. */
+    private static void changed(int x, int z, int h, int[] out) {
+        for (int[] b : new int[][]{CliffRelief.band(x, z, h), Landforms.band(x, z)}) {
+            if (b == null) continue;
+            out[1] = Math.min(out[1], b[0]);
+            out[2] = Math.max(out[2], b[1]);
+        }
+    }
+
     private static final ThreadLocal<Columns> COLUMNS = ThreadLocal.withInitial(Columns::new);
 
     private static Columns columns() {
@@ -181,12 +216,12 @@ public class TerrainDiffusionDensityFunction implements DensityFunction {
     @Override
     public double minValue() {
         // targetHeight - y over the whole 4064-block range Minecraft allows
-        return -4064;
+        return WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE ? -24_000 : -4064;
     }
 
     @Override
     public double maxValue() {
-        return 4064;
+        return WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE ? 24_000 : 4064;
     }
 
     @Override

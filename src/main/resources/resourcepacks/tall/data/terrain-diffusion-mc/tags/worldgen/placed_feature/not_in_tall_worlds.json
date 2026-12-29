@@ -1,0 +1,14 @@
+{
+  "values": [
+    "minecraft:amethyst_geode",
+    "minecraft:monster_room",
+    "minecraft:monster_room_deep",
+    "minecraft:ore_infested",
+    "minecraft:spring_water",
+    "minecraft:large_dripstone",
+    "minecraft:dripstone_cluster",
+    "minecraft:pointed_dripstone",
+    "terrain-diffusion-mc:underground/lake_lava_deep",
+    "terrain-diffusion-mc:underground/spring_lava_deep"
+  ]
+}

@@ -69,8 +69,23 @@ final class FarLand {
     private final int opened;
     private final double pixel;
     private final Map<Long, FarTile> tiles = new ConcurrentHashMap<>();
-    /** Tiles that could not be made: not asked for again. */
-    private final Set<Long> none = new HashSet<>();
+    /**
+     * Tiles that could not be made (a full disk, a drive that is away): they are left out, coarser ground shows in their
+     * place, and they are asked for again at the time given here, later and later up to {@link #RETRY_MOST}. Where there is
+     * no ground at all it is never.
+     */
+    private final Map<Long, Retry> none = new ConcurrentHashMap<>();
+
+    /** @param at the time ({@link System#nanoTime}) to ask again, {@code after} which wait (ns; 0: never) */
+    private record Retry(long at, long after) {
+        boolean due() {
+            return after != 0 && System.nanoTime() - at >= 0;
+        }
+    }
+
+    private static final long RETRY_MOST = 600_000_000_000L;
+    /** The first wait (ns); a test makes it shorter. */
+    static long retryFirst = 30_000_000_000L;
     private final int[] ringI = new int[RINGS], ringJ = new int[RINGS];
     /** Where the ground of each ring is to be, and where it is on the way there (before the rings are joined). */
     private final float[][] target = new float[RINGS][], shown = new float[RINGS][];
@@ -205,7 +220,9 @@ final class FarLand {
                 for (int tj = (int) Math.floor((x0 - edge) / w); tj <= Math.floor((x0 + reach + edge) / w); tj++) {
                     long id = id(level, ti, tj);
                     needed.add(id);
-                    if (tiles.containsKey(id) || none.contains(id)) continue;
+                    if (tiles.containsKey(id)) continue;
+                    Retry r = none.get(id);
+                    if (r != null && !r.due()) continue;
                     left++;
                     double d = rank * 1e9 + Math.hypot(Math.max(0, Math.abs((tj + 0.5) * w - e.x) - w / 2), Math.max(0, Math.abs((ti + 0.5) * w - e.z) - w / 2));
                     if (d < best) {
@@ -219,16 +236,18 @@ final class FarLand {
         }
         missing = left;
         tiles.keySet().retainAll(needed);
+        none.keySet().retainAll(needed);
         if (left == 0) return false;
         long id = id(bl, bi, bj);
         if (!FarGround.exists(bl, bi, bj)) {
-            none.add(id);
+            none.put(id, new Retry(0, 0));
             return true;
         }
         try {
             FarTile t = source.tile(bl, bi, bj, wish);
             if (opened != source.world()) throw new LocalTerrainProvider.Unwanted();
             tiles.put(id, t);
+            none.remove(id);
             made++;
             // (coarse cells may show through in every ring, finished ground only in its own and those further in)
             stale.accumulateAndGet(bl == FarGround.COARSE ? ALL : (2 << bl) - 1, (x, y) -> x | y);
@@ -236,8 +255,10 @@ final class FarLand {
             throw u;
         } catch (Exception x) {
             if (stopped) throw new LocalTerrainProvider.Unwanted();
-            none.add(id);
-            FarView.LOG.warn("No distant land at level {}, tile {} {}: {}", bl, bj, bi, x.toString());
+            Retry before = none.get(id);
+            long after = before == null ? retryFirst : Math.min(RETRY_MOST, 2 * before.after());
+            none.put(id, new Retry(System.nanoTime() + after, after));
+            if (before == null) FarView.LOG.warn("No distant land yet at level {}, tile {} {}: {}", bl, bj, bi, x.toString());
         }
         return true;
     }

@@ -57,10 +57,12 @@ public final class WorldStructures {
 
     /** False for a set of the game's own structures of which not one belongs in this world. */
     public static boolean allows(StructureSet set, BiomeSource biomes) {
-        if (!realistic() || !(biomes instanceof TerrainDiffusionBiomeSource)) return true;
+        // 1:1: nothing of the game's is built yet. It draws the depth of mines and strongholds between the world's floor and the sea: kilometres down.
+        boolean metre = WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE;
+        if (!metre && !realistic() || !(biomes instanceof TerrainDiffusionBiomeSource)) return true;
         for (StructureSet.StructureSelectionEntry e : set.structures()) {
             // a structure without a key was written into the set itself: not the game's
-            if (e.structure().unwrapKey().map(k -> !unrealistic(k.identifier())).orElse(true)) return true;
+            if (e.structure().unwrapKey().map(k -> !(metre ? Identifier.DEFAULT_NAMESPACE.equals(k.identifier().getNamespace()) : unrealistic(k.identifier()))).orElse(true)) return true;
         }
         return set.structures().isEmpty();
     }

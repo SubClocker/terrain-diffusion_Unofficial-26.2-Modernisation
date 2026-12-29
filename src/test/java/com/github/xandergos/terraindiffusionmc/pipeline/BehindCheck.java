@@ -87,7 +87,7 @@ public class BehindCheck {
     }
 
     /** The loader's folders, which the config asks for. */
-    private static void game(java.nio.file.Path dir) throws ReflectiveOperationException {
+    static void game(java.nio.file.Path dir) throws ReflectiveOperationException {
         Class<?> loader = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
         Object it = loader.getField("INSTANCE").get(null);
         java.lang.reflect.Method m = loader.getDeclaredMethod("setGameDir", java.nio.file.Path.class);
@@ -96,6 +96,12 @@ public class BehindCheck {
         java.lang.reflect.Field f = loader.getDeclaredField("configDir");
         f.setAccessible(true);
         f.set(it, dir.resolve("config"));
+    }
+
+    private static int place(String name) throws ReflectiveOperationException {
+        var f = LocalTerrainProvider.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return f.getInt(null);
     }
 
     private static void job(String name, int priority) throws Exception {
@@ -112,7 +118,7 @@ public class BehindCheck {
         LocalTerrainProvider.Behind of = behind;
         t.start();
         until(1);
-        job("view", 3);
+        job("view", place("BACKGROUND"));
         u.start();
         until(3);
         tile(note("tile"));
@@ -190,7 +196,8 @@ public class BehindCheck {
         check("one waits for the other and nobody for it: both stay behind the tiles: " + ran, ran.equals(List.of("tile", "ahead0", "last0")) && end.isEmpty());
 
         // it gives way to the distant view between two windows and between two pieces of ground, not to the deltas grown ahead
-        for (boolean piece : new boolean[]{false, true}) for (int by : new int[]{3, 4}) {
+        int view = place("BACKGROUND");
+        for (boolean piece : new boolean[]{false, true}) for (int by : new int[]{view, place("AHEAD")}) {
             Runnable before = piece ? com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforePiece
                     : com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow;
             List<String> kept = Collections.synchronizedList(new ArrayList<>());
@@ -215,12 +222,12 @@ public class BehindCheck {
             });
             t.start();
             first.await();
-            job(by == 3 ? "view" : "deltas", by);
+            job(by == view ? "view" : "deltas", by);
             come.countDown();
             t.join(5000);
             until(0);
             check("the last place, before a " + (piece ? "piece of ground: " : "window: ") + ran, end.isEmpty()
-                    && (by == 3 ? ran.equals(List.of("part0", "view", "part1", "part2")) : ran.subList(0, 3).equals(List.of("part0", "part1", "part2"))));
+                    && (by == view ? ran.equals(List.of("part0", "view", "part1", "part2")) : ran.subList(0, 3).equals(List.of("part0", "part1", "part2"))));
         }
 
         go = hold();
@@ -286,6 +293,7 @@ public class BehindCheck {
 
         // deltas are grown ahead of the tiles while settlements made ahead of time ask for something: the settlements go first,
         // before the next window of a model as before the next piece of ground
+        int last = place("AHEAD");
         for (boolean piece : new boolean[]{false, true}) {
             Runnable before = piece ? com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforePiece
                     : com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow;
@@ -299,7 +307,7 @@ public class BehindCheck {
                     asked.await();
                 }
                 return null;
-            }, 4));
+            }, last));
             grows.await();
             t = ahead(1, end);
             end.clear();
