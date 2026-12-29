@@ -1,12 +1,19 @@
 package com.github.xandergos.terraindiffusionmc.mixin.client;
 
 import com.github.xandergos.terraindiffusionmc.world.RecreatedWorld;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.levelgen.WorldDimensions;
+import net.minecraft.world.level.levelgen.presets.WorldPreset;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.Optional;
 
 /**
  * A new world-creation screen starts from the defaults: the Terrain Diffusion choices of an
@@ -18,6 +25,13 @@ public abstract class CreateWorldScreenMixin {
     @Inject(method = "<init>", at = @At("TAIL"))
     private void terrainDiffusionMc$clearPendingChoices(CallbackInfo ci) {
         RecreatedWorld.forget();
+    }
+
+    /** "Re-create": the world type of the old world, which the game does not find by itself. */
+    @WrapOperation(method = "createFromExisting", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/levelgen/presets/WorldPresets;fromSettings(Lnet/minecraft/world/level/levelgen/WorldDimensions;)Ljava/util/Optional;"))
+    private static Optional<ResourceKey<WorldPreset>> terrainDiffusionMc$sameWorldType(WorldDimensions old, Operation<Optional<ResourceKey<WorldPreset>>> found) {
+        return RecreatedWorld.worldType(old, found.call(old));
     }
 
     /** "Re-create": the screen has just forgotten everything; now it gets the choices of the world it repeats. */

@@ -3,11 +3,20 @@ package com.github.xandergos.terraindiffusionmc.world;
 import com.github.xandergos.terraindiffusionmc.village.SettlementBook;
 import com.github.xandergos.terraindiffusionmc.weather.Season;
 import com.github.xandergos.terraindiffusionmc.weather.sun.SunWorld;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.dimension.LevelStem;
+import net.minecraft.world.level.levelgen.FlatLevelSource;
+import net.minecraft.world.level.levelgen.WorldDimensions;
+import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
 import java.nio.file.Files;
@@ -112,6 +121,8 @@ public final class RecreatedWorldCheck {
             check(made.getFeatureVersion(key, -1) == s.getFeatureVersion(key, -2), key + " is stored with the new world as it was with the old one: " + made.getFeatureVersion(key, -1));
         }
 
+        types();
+
         // cancelled: the next world has none of it
         RecreatedWorld.starting = null;
         RecreatedWorld.waiting = new RecreatedWorld.Choices(s, "vanilla", false);
@@ -121,6 +132,26 @@ public final class RecreatedWorldCheck {
         rows.forEach((key, row) -> check(!row.old.equals(row.now.get()), key + ": the choice for a world that was not created is gone (" + row.now.get() + ")"));
         System.out.println(failed == 0 ? "ALL CHOICES COME OVER" : failed + " WRONG");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    /** The world type is known again by the old world's dimension; the game's own worlds, and a flat one, stay what the game takes them for. */
+    private static void types() {
+        var lookup = net.minecraft.data.registries.VanillaRegistries.createLookup();
+        var types = lookup.lookupOrThrow(Registries.DIMENSION_TYPE);
+        WorldDimensions normal = WorldPresets.createNormalWorldDimensions(lookup);
+        check(type(normal).equals("minecraft:normal"), "an ordinary Minecraft world stays one: " + type(normal));
+        for (String key : List.of("terrain_diffusion", "terrain_diffusion_scale_1", "terrain_diffusion_scale_5", "terrain_diffusion_scale_8", "metre")) {
+            Holder<DimensionType> ours = Holder.Reference.createStandAlone(types, ResourceKey.create(Registries.DIMENSION_TYPE, Identifier.fromNamespaceAndPath("terrain-diffusion-mc", key)));
+            String found = type(new WorldDimensions(Map.of(LevelStem.OVERWORLD, new LevelStem(ours, normal.get(LevelStem.OVERWORLD).orElseThrow().generator()))));
+            check(found.equals("terrain-diffusion-mc:terrain_diffusion"), "a world of the dimension " + key + " is a world of Terrain Diffusion: " + found);
+            found = type(new WorldDimensions(Map.of(LevelStem.OVERWORLD, new LevelStem(ours, new FlatLevelSource(FlatLevelGeneratorSettings.getDefault(
+                    lookup.lookupOrThrow(Registries.BIOME), lookup.lookupOrThrow(Registries.STRUCTURE_SET), lookup.lookupOrThrow(Registries.PLACED_FEATURE)))))));
+            check(found.equals("minecraft:flat"), "a flat one of the dimension " + key + " stays flat: " + found);
+        }
+    }
+
+    private static String type(WorldDimensions old) {
+        return RecreatedWorld.worldType(old, WorldPresets.fromSettings(old)).map(k -> k.identifier().toString()).orElse("none");
     }
 
     private static void file(Path world, SavedDataType<?> type, CompoundTag data) throws Exception {

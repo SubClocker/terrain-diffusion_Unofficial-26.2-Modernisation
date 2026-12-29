@@ -3,18 +3,26 @@ package com.github.xandergos.terraindiffusionmc.world;
 import com.github.xandergos.terraindiffusionmc.village.SettlementBook;
 import com.github.xandergos.terraindiffusionmc.weather.Season;
 import com.github.xandergos.terraindiffusionmc.weather.sun.SunWorld;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.dimension.LevelStem;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import net.minecraft.world.level.levelgen.WorldDimensions;
+import net.minecraft.world.level.levelgen.presets.WorldPreset;
 import net.minecraft.world.level.saveddata.SavedDataType;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 
 /**
  * "Re-create" in the list of worlds: a new world with the choices of an old one. The game itself takes over the seed, the game rules (body temperature
@@ -33,6 +41,16 @@ public final class RecreatedWorld {
     static volatile @Nullable Choices read, waiting, starting;
 
     private RecreatedWorld() {
+    }
+
+    /**
+     * The world type the creation screen starts with. The game takes every world with noise for its own "Default" one and would throw the dimensions of the old
+     * world away: an ordinary Minecraft world with the same seed. For ours it is "Terrain Diffusion", which has a screen of its own and so keeps the dimensions.
+     */
+    public static Optional<ResourceKey<WorldPreset>> worldType(WorldDimensions old, Optional<ResourceKey<WorldPreset>> found) {
+        boolean ours = old.get(LevelStem.OVERWORLD).filter(s -> s.generator() instanceof NoiseBasedChunkGenerator).flatMap(s -> s.type().unwrapKey())
+                .map(ResourceKey::identifier).map(Identifier::getNamespace).filter("terrain-diffusion-mc"::equals).isPresent();
+        return ours ? Optional.of(ResourceKey.create(Registries.WORLD_PRESET, Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "terrain_diffusion"))) : found;
     }
 
     /** Reads the choices of the world in this folder; none if it is not one of ours. */
