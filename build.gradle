@@ -610,6 +610,16 @@ def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
 }
 check.dependsOn rapidsCheck
 
+// Clouds that lie in a mountain are left out, and none that can be seen from outside (a second).
+def buriedCloudsCheck = tasks.register('buriedCloudsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a cloud left out inside the ground would leave a hole that is seen from outside, or when one stays deep inside a mountain.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.weather.BuriedCloudsCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn buriedCloudsCheck
+
 // Every option has its place on a page of the settings screen and its texts, and wiki/All-Settings.md, which is written from them (--args=wiki), says
 // the same (some 4 s of one core, and only when a source, a text or that page has changed).
 def configOptionsCheck = tasks.register('configOptionsCheck', JavaExec) {
