@@ -212,6 +212,16 @@ High steps are missing where the ground is steepest. In granite and gneiss (Teto
 and Liberty Bell in Washington together) the share of all height in steps of eight blocks and more is about right on ground that rises by less than 70° over 30 m. From 70 to 75° it is
 6 % against 14 % on the real ground, and above 75° it is 7 % against 39 %.
 
+**The rock of preview 40** (page [[Geology]]) leaves this as it is. Four walls (the Black Canyon, Mount Stuart, Pingora Peak and the Teton Range) were
+laid into it at two places each. As far as two places per wall can show, granite walls are neither better nor worse than in preview 39, and nearly vertical
+parts are still too rare: above 75° 9 % of the height stands in steps of eight blocks and more, against 41 % on the real ground (nearly all of that ground is in the Black Canyon). Ribs, where a block of a very
+steep wall stands out from both neighbours along it, are 10 % of such blocks; they are 4 % on real walls and were 8 to 11 % in preview 39. The rock was chosen
+by where the wall was laid, so this tests the shape of walls and not whether granite lies in the right places.
+
+Upright cliffs between ledges were tried for these parts and left out. They brought the high steps (36 % above 75°) and took ribs away (7 %), but walls of 50 to 62°
+came out further from the real ones than in preview 39 at three of the four. They reached into ground beside the steepest parts, where real walls have neither
+cliffs nor ledges, and they began at the same slope on every wall, which real walls do not. A second attempt comes after preview 40.
+
 Before a place is counted, look at how much of it lies between 50 and 62°: Mesa Verde has too little for a number, though its cliffs are well known.
 
 **Rows of the cliffs.** After the shape of the ground is made, each row of blocks in a cliff is moved in or out by the hardness of its rock, up to 13 m, and
