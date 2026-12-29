@@ -28,6 +28,7 @@
     "PrimaryLevelDataTrueSizeMixin",
     "WorldDataAndGenSettingsMixin",
     "LevelStorageAccessTrueSizeMixin",
+    "ServerMainTrueSizeMixin",
     "LevelSummaryTrueSizeMixin",
     "MinecraftServerMixin",
     "SleepInBedMixin",

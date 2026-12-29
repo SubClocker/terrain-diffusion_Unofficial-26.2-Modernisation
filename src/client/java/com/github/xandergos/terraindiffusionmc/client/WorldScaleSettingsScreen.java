@@ -68,6 +68,8 @@ public final class WorldScaleSettingsScreen extends Screen {
     private static final int BUTTON_WIDTH = 100;
 
     private static final int RIVERS_GAP = 4;
+    /** As wide as the line about the scale gets, with the planet's size behind it. */
+    private static final int ONE_LINE_WIDTH = 650;
     private static final java.util.List<Integer> MONTHS =
             java.util.stream.IntStream.range(0, 12).boxed().toList();
 
@@ -112,6 +114,8 @@ public final class WorldScaleSettingsScreen extends Screen {
     private String typedScale;
     private StringWidget scaleHelpWidget;
     private StringWidget infoTextWidget;
+    /** The planet's size, under the line about the scale where both do not fit into one; else null. */
+    private StringWidget planetTextWidget;
 
     public WorldScaleSettingsScreen(Screen parentScreen) {
         super(Component.translatable("terrain-diffusion-mc.world_settings.title"));
@@ -134,8 +138,9 @@ public final class WorldScaleSettingsScreen extends Screen {
     @Override
     protected void init() {
         int centerX = this.width / 2;
-        // fits a 240-pixel-high screen (GUI scale 3 at 720p)
-        int top = Math.max(24, this.height / 2 - 114);
+        // fits a 240-pixel-high screen (GUI scale 3 at 720p, or the window the game opens with), with a second line about the scale where the window is too narrow for one
+        boolean twoLines = this.width < ONE_LINE_WIDTH;
+        int top = Math.max(twoLines ? 18 : 24, this.height / 2 - 114), more = twoLines ? 4 : 0;
 
         addCenteredText(this.title, centerX, Math.max(6, top - 18), 0xFFFFFF);
         scaleHelpWidget = new StringWidget(0, top, this.width, 9, Component.empty(), this.font);
@@ -154,8 +159,10 @@ public final class WorldScaleSettingsScreen extends Screen {
         this.addRenderableWidget(scaleTextField);
         this.setInitialFocus(scaleTextField);
 
-        infoTextWidget = new StringWidget(0, top + 80, this.width, 9, Component.empty(), this.font);
+        infoTextWidget = new StringWidget(0, top + (twoLines ? 78 : 80), this.width, 9, Component.empty(), this.font);
         this.addRenderableWidget(infoTextWidget);
+        planetTextWidget = twoLines ? new StringWidget(0, top + 87, this.width, 9, Component.empty(), this.font) : null;
+        if (twoLines) this.addRenderableWidget(planetTextWidget);
         scaleTextField.setResponder(text -> {
             if (!trueSize) typedScale = text;
             updateInfo(text);
@@ -274,8 +281,8 @@ public final class WorldScaleSettingsScreen extends Screen {
                         (button, v) -> biomeBorders = v);
         this.addRenderableWidget(bordersButton);
 
-        addCenteredText(BIOMES_HEADER, centerX, top + 92, 0xFFFFFF);
-        int rowY = top + 104;
+        addCenteredText(BIOMES_HEADER, centerX, top + 92 + more, 0xFFFFFF);
+        int rowY = top + 104 + more;
         // two columns, or three where the window is too low for five rows and the buttons under them
         int count = AzonalBiomeToggles.TOGGLEABLE.size();
         int columns = rowY + (count + 1) / 2 * ROW_STEP + ROW_HEIGHT + 4 <= this.height ? 2 : 3;
@@ -287,7 +294,8 @@ public final class WorldScaleSettingsScreen extends Screen {
             int x = leftX + (i % columns) * (cellWidth + gap);
             int y = rowY + (i / columns) * ROW_STEP;
             CycleButton<Boolean> toggle = CycleButton.onOffBuilder(!disabled.contains(biome))
-                    .create(x, y, cellWidth, ROW_HEIGHT, Component.literal(biome.displayName),
+                    .create(x, y, cellWidth, ROW_HEIGHT, Component.literal(this.font.width(biome.displayName + ": OFF") <= cellWidth - 4 ? biome.displayName
+                                    : biome.displayName.replaceFirst(" \\(.*", "")),   // the whole name stands beside it
                             (button, on) -> {
                                 if (on) disabled.remove(biome); else disabled.add(biome);
                             });
@@ -345,7 +353,7 @@ public final class WorldScaleSettingsScreen extends Screen {
 
     /** One line describing the chosen scale (metres per block and the build range), or what is wrong with it. */
     private void updateInfo(String raw) {
-        Component info;
+        Component info, planetInfo = Component.empty();
         try {
             int scale = trueSize ? WorldScaleManager.METRE : Integer.parseInt(raw.trim());
             if (!trueSize && (scale < 1 || scale > WorldScaleManager.MAX_SCALE)) {
@@ -358,16 +366,18 @@ public final class WorldScaleSettingsScreen extends Screen {
                 String text = trueSize ? String.format("Sea level Y %d, world Y %d to %d", sea, minY, HeightConverter.defaultMaxYForScale(scale))
                         : String.format("%.2f m per block, sea level Y %d, world Y %d to %d", mPerBlock, sea, minY, HeightConverter.defaultMaxYForScale(scale));
                 MutableComponent c = Component.literal(text).withStyle(ChatFormatting.GRAY);
-                if (trueSize) {
-                    c.append(Component.literal("  (test)").withStyle(ChatFormatting.GOLD));
-                } else if (scale == 8) {
-                    c.append(Component.literal("  (experimental)").withStyle(ChatFormatting.GOLD));
+                String state = trueSize ? "  (test)" : scale == 8 ? "  (experimental)" : "";
+                if (planetTextWidget == null || this.font.width(text + state) <= this.width - 4) {
+                    c.append(Component.literal(state).withStyle(ChatFormatting.GOLD));
                 }
                 if (planet && WorldPlanet.supports(continents) && WorldPlanet.fits(scale)) {
                     long around = (long) WorldPlanet.PERIOD_PX * scale, poles = (long) WorldPlanet.POLE_PX * scale;
-                    c.append(Component.literal(trueSize ? String.format(java.util.Locale.ROOT, "  Planet: %,d km around", around / 1000)
-                            : String.format(java.util.Locale.ROOT, "  Planet: %,d blocks around, poles at z %,d", around, poles))
-                            .withStyle(ChatFormatting.AQUA));
+                    planetInfo = Component.literal(trueSize ? String.format(java.util.Locale.ROOT, "Planet: %,d km around", around / 1000)
+                            : String.format(java.util.Locale.ROOT, "Planet: %,d blocks around, poles at z %,d", around, poles))
+                            .withStyle(ChatFormatting.AQUA);
+                    if (planetTextWidget == null) {
+                        c.append("  ").append(planetInfo);
+                    }
                 }
                 info = c;
             }
@@ -375,6 +385,9 @@ public final class WorldScaleSettingsScreen extends Screen {
             info = Component.empty();
         }
         setCentered(infoTextWidget, info);
+        if (planetTextWidget != null) {
+            setCentered(planetTextWidget, planetInfo);
+        }
     }
 
     /** StringWidget draws from its left edge, so dynamic lines are re-centred on every change. */

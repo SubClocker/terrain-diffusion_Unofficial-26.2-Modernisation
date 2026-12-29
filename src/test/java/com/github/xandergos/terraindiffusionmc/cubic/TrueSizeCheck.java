@@ -129,6 +129,11 @@ public final class TrueSizeCheck {
         if (!plain) {
             check(Window.makes(worldOf(false), false), who + ": Create makes an ordinary world");
             if (!part.equals("off")) check(Window.makes(worldOf(true), !on), who + ": Create " + (on ? "makes" : "stops at") + " a 1:1 world" + (on ? "" : " before its folder is there"));   // (switched off, the game has no dimension that tall)
+            for (String name : new String[]{"ordinary", "none yet"}) try (LevelStorageSource.LevelStorageAccess place = source.validateAndCreateAccess(name)) {
+                check(!serverStops(worldOf(false), place), who + ": a server without a window goes on with an ordinary world" + (name.equals("ordinary") ? "" : " that is not there yet"));
+                if (!part.equals("off")) check(serverStops(worldOf(true), place) == !on, who + ": and " + (on ? "goes on with" : "stops at") + " a 1:1 world" + (name.equals("ordinary") ? "" : " that is not there yet") + (on ? "" : ", saying: " + TrueSize.refusal(place.hasWorldData()).getString()));
+                check(name.equals("ordinary") || files(saves.resolve(name)).isEmpty(), who + ": nothing is written there");
+            }
             String sees = Window.switchShows(), want = on ? "on, for you to choose" : "off and grey, " + (part.equals("other") ? "true_size.other_mod" : "world_settings.true_size.switched_off");
             check(sees.equals(want), who + ": the switch on the world's page, set to 1:1 before, is " + sees);
             written(source, saves, "ordinary", false);
@@ -161,6 +166,18 @@ public final class TrueSizeCheck {
         var packs = new WorldDataConfiguration(new DataPackConfig(List.of("vanilla", "terrain-diffusion-mc:tall"), List.of()), FeatureFlags.DEFAULT_FLAGS);
         var data = new PrimaryLevelData(new LevelSettings("w", GameType.CREATIVE, LevelSettings.DifficultySettings.DEFAULT, true, packs), PrimaryLevelData.SpecialWorldProperty.NONE, Lifecycle.stable());
         return new LevelDataAndDimensions.WorldDataAndGenSettings(data, settings);
+    }
+
+    /** Whether the start of a server without a window ends where our change to it stands, between reading a world and writing it. No server is started: only that change is called. */
+    private static boolean serverStops(LevelDataAndDimensions.WorldDataAndGenSettings world, LevelStorageSource.LevelStorageAccess folder) throws Exception {
+        for (Method m : Class.forName("net.minecraft.server.Main").getDeclaredMethods()) if (m.getName().endsWith("terrainDiffusionMc$refuse")) {
+            m.setAccessible(true);
+            var ci = new org.spongepowered.asm.mixin.injection.callback.CallbackInfo("main", true);
+            var stem = new net.minecraft.server.WorldStem(new net.minecraft.server.packs.resources.MultiPackResourceManager(net.minecraft.server.packs.PackType.SERVER_DATA, List.of()), null, null, world);
+            m.invoke(null, new String[0], ci, stem, folder);
+            return ci.isCancelled();
+        }
+        return false;   // our change is not in it
     }
 
     private static String why(boolean on, String... mods) {

@@ -197,7 +197,7 @@ What is missing or different in this first version:
   not tested). Opening the world again is quick.
 - The starting place is dry land, but it can be hard to walk out of: in the test it was a dense forest on a slope.
 - Such a world can be neither made nor opened together with C2ME, ScalableLux, Starlight or Moonrise, which change the same parts of the game; the mod
-  says so and leaves the world untouched.
+  says so and leaves the world untouched (a server without a window says it in its log and stops).
 - The climate 500 km around, which only the weather needs, comes after the land in front of you: in the first minutes the
   weather far away takes an ordinary land and climate for it, and distant weather may then change once. Air that the wind carries up a mountain gets
   colder with the height, and warmer again on the way down (in ordinary worlds it keeps its temperature). Without that the air on a summit of 5,786 m
