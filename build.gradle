@@ -493,6 +493,16 @@ def steepWaterCheck = tasks.register('steepWaterCheck', JavaExec) {
 }
 check.dependsOn steepWaterCheck
 
+// The water of a river on the two sides of the edge between two of the router's cells (half a minute; see the class).
+def edgeLevelsCheck = tasks.register('edgeLevelsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the water of a river steps up at the edge of a cell, where it leaves through a ridge.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.EdgeLevelsCheck'
+    maxHeapSize = '300m'
+}
+check.dependsOn edgeLevelsCheck
+
 // The land about the mouths of rivers: no wall along the edge of a router's cell, no line across the valley's sides (some seconds; see the class).
 def mouthEdgesCheck = tasks.register('mouthEdgesCheck', JavaExec) {
     group = 'verification'

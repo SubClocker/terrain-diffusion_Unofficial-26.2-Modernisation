@@ -99,6 +99,11 @@ grid (one sample every 240 m), then laid onto the finished 30 m terrain.
 - **Water gaps.** Where no way round exists, a river **cuts a gorge through the ridge** rather than ending in a lake
   and rising again beyond. The cut can be up to 400 m deep, with pools of at most 20 m on the way, and the drop is
   spread through the gap as rapids. Rivers that do start again beyond a ridge rise small, from springs.
+- **Level across the edges.** The map is worked out in cells of 7.7 km. A river that leaves one of them through a gorge stands on
+  both sides of the edge at the level it came with. In worlds made before rivers fell from pool to pool ([[Riverbeds]]) the
+  next cell started it at the height of the ground there, and its water went up a step at the edge: at three of 363 crossings on
+  recorded ground, by 2, 9 and 40 m (`edgeLevelsCheck`). A fourth, of 72 m in high mountains, is still there: that river cuts through a ridge
+  inside the cell, not at its edge.
 - **On the finished ground.** Each course is then moved sideways onto the lowest ground of the 30 m terrain within
   reach (moving costs 1.5 m of height per 100 m, so it keeps its line unless the floor is clearly lower), smoothed so
   it swings rather than steps, and cut a little into the valley floor (1.5 to 6 m, more for bigger rivers).
