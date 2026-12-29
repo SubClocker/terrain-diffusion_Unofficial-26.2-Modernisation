@@ -201,13 +201,9 @@ final class ExplorerTiles {
      */
     static byte[] quietly(String kind, int level, int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception {
         int opened = WorldCaches.number();
-        String world = worldKey(), tile = kind.equals("c") ? "c:" + ti + ":" + tj : kind + ":" + level + ":" + ti + ":" + tj;
-        synchronized (CACHE) {
-            byte[] hit = CACHE.get(world + "|" + tile);
-            if (hit != null && whole(kind, hit)) return hit;
-        }
-        byte[] data = ExplorerTileStore.get(world, tile);
-        if (data != null && whole(kind, data)) return data;
+        String world = worldKey(), tile = tile(kind, level, ti, tj);
+        byte[] data = made(kind, level, ti, tj);
+        if (data != null) return data;
         data = LocalTerrainProvider.forWish(wish, () -> switch (kind) {
             case "b" -> computeBase(level, ti, tj);
             case "m" -> computeBiomes(level, ti, tj);
@@ -215,6 +211,21 @@ final class ExplorerTiles {
         });
         if (WorldCaches.open(opened)) ExplorerTileStore.put(world, tile, data);
         return data;
+    }
+
+    /** What {@link #quietly} gives, where it is made already (in memory or on disk); null where it is not. */
+    static byte[] made(String kind, int level, int ti, int tj) {
+        String world = worldKey(), tile = tile(kind, level, ti, tj);
+        synchronized (CACHE) {
+            byte[] hit = CACHE.get(world + "|" + tile);
+            if (hit != null && whole(kind, hit)) return hit;
+        }
+        byte[] data = ExplorerTileStore.get(world, tile);
+        return data != null && whole(kind, data) ? data : null;
+    }
+
+    private static String tile(String kind, int level, int ti, int tj) {
+        return kind.equals("c") ? "c:" + ti + ":" + tj : kind + ":" + level + ":" + ti + ":" + tj;
     }
 
     /**
@@ -227,7 +238,7 @@ final class ExplorerTiles {
 
     /** Whether a base ("b"), biome ("m") or climate ("c") tile is made already (in memory or on disk). */
     static boolean isCached(String kind, int level, int ti, int tj) {
-        String world = worldKey(), tile = kind.equals("c") ? "c:" + ti + ":" + tj : kind + ":" + level + ":" + ti + ":" + tj;
+        String world = worldKey(), tile = tile(kind, level, ti, tj);
         synchronized (CACHE) {
             if (CACHE.containsKey(world + "|" + tile)) return true;
         }

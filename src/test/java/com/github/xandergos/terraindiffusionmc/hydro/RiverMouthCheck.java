@@ -56,7 +56,8 @@ public final class RiverMouthCheck {
     /** The large rivers of a cell that end in the sea, as {what the river carries, what its mouths carry, how many mouths, what is left at the ends of their lobes}. */
     static List<float[]> rivers(RiverRouter.CellRivers cell) {
         List<RiverRouter.Reach> all = new ArrayList<>();
-        for (RiverRouter.Reach r : cell.reaches) if (r.kind != RiverRouter.OXBOW && r.kind != 3 && r.n > 2 && r.discharge != null) all.add(r);
+        // (an outlet carries on from a lagoon what the river has brought into it: the same water, looked at in outlets)
+        for (RiverRouter.Reach r : cell.reaches) if (r.kind != RiverRouter.OXBOW && r.kind != 3 && r.kind != RiverRouter.OUTLET && r.n > 2 && r.discharge != null) all.add(r);
         List<float[]> out = new ArrayList<>();
         // (a stream led on to the sea as the blocks are drawn: its last reach begins where its course ends, with all its water)
         all.removeIf(r -> r.mouth && all.stream().anyMatch(o -> o != r && o.mouth && Math.hypot(o.i[o.n - 1] - r.i[0], o.j[o.n - 1] - r.j[0]) < 0.01));
@@ -71,6 +72,25 @@ public final class RiverMouthCheck {
                 mouths++;
             }
             if (mouths > 0) out.add(new float[]{above, sum, mouths, left});
+        }
+        return out;
+    }
+
+    /** A cell's outlets from lagoons to the sea, as {what the river that comes nearest to the outlet's beginning carries at its mouth (0 without one within a cell's width), what the outlet carries}. */
+    static List<float[]> outlets(RiverRouter.CellRivers cell) {
+        List<float[]> out = new ArrayList<>();
+        for (RiverRouter.Reach o : cell.reaches) {
+            if (o.kind != RiverRouter.OUTLET || o.discharge == null) continue;
+            double near = HydroNetwork.CELL;
+            float brings = 0f;
+            for (RiverRouter.Reach r : cell.reaches) {
+                if (r == o || !r.mouth || r.discharge == null || r.kind == RiverRouter.OUTLET || r.kind == RiverRouter.OXBOW || r.kind == 3) continue;
+                double d = Math.hypot(r.i[r.n - 1] - o.i[0], r.j[r.n - 1] - o.j[0]);
+                if (d >= near) continue;
+                near = d;
+                brings = mouth(r);
+            }
+            out.add(new float[]{brings, o.discharge[o.n - 1]});
         }
         return out;
     }
@@ -345,7 +365,7 @@ public final class RiverMouthCheck {
         WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, 8);
         LocalTerrainProvider.init(4940325895194806924L);
 
-        int bad = 0, seen = 0, split = 0, leaks = sideLeaks() + splits() + shortOfTheSea() + dryBeds(KNOWN[0][0], KNOWN[0][1], 6);
+        int bad = 0, seen = 0, split = 0, lagoons = 0, leaks = sideLeaks() + splits() + shortOfTheSea() + dryBeds(KNOWN[0][0], KNOWN[0][1], 6);
         // the known cells, then those with a large river whose water goes to the sea from here
         List<int[]> look = new ArrayList<>(List.of(KNOWN));
         List<HydroNetwork.Cell> ends = new ArrayList<>();
@@ -366,6 +386,12 @@ public final class RiverMouthCheck {
         for (int[] c : look) {
             RiverRouter.CellRivers cell = LocalTerrainProvider.getRiverCells(c[0], c[1], c[0] + 1, c[1] + 1)[0];
             float[] delta = grown(cell, LocalTerrainProvider.getRiverCells(c[0] - 3, c[1] - 3, c[0] + 4, c[1] + 4));
+            for (float[] o : outlets(cell)) {
+                boolean good = o[0] > 0f && Math.abs(o[1] - o[0]) <= 0.02f * o[0];
+                if (!good) bad++;
+                lagoons++;
+                System.out.printf(Locale.ROOT, "%s cell %d,%d: a river brings %.1f m3/s into a lagoon, its outlet carries %.1f to the sea%n", good ? "ok   " : "FAIL ", c[0], c[1], o[0], o[1]);
+            }
             for (float[] r : delta != null ? List.of(delta) : rivers(cell)) {
                 boolean good = Math.abs(r[1] - r[0]) <= 0.02f * r[0] && r[3] >= LOBE_LEAVES * r[0];
                 seen++;
@@ -374,7 +400,7 @@ public final class RiverMouthCheck {
                 System.out.printf(Locale.ROOT, "%s cell %d,%d: the river carries %.1f m3/s, its %d mouth(s) %.1f, %.1f at the ends of the lobes%n", good ? "ok   " : "FAIL ", c[0], c[1], r[0], (int) r[2], r[1], r[3]);
             }
         }
-        System.out.printf("%d rivers, %d of them with several mouths, %d do not carry their water to the sea%n", seen, split, bad);
+        System.out.printf("%d rivers, %d of them with several mouths, %d outlets from lagoons, %d do not carry their water to the sea%n", seen, split, lagoons, bad);
         System.exit(bad == 0 && seen > 0 && leaks == 0 ? 0 : 1);
     }
 }

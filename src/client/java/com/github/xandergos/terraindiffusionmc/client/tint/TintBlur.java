@@ -149,7 +149,10 @@ public final class TintBlur {
         int[] get(int cx, int cz);
     }
 
-    /** Vanilla's mottled swamp grass colour at a block, or -1 if unknown. */
+    /**
+     * Vanilla's mottled swamp grass colour at a block, or -1 if unknown. The game gives it with its top
+     * byte filled (0xFFRRGGBB, a negative number): only -1 itself means unknown.
+     */
     public interface SwampColour {
         int get(double x, double z);
     }
@@ -301,7 +304,7 @@ public final class TintBlur {
     /**
      * The colour (0xRRGGBB) of a channel at block offset (lx, lz) of a chunk's field, or -1 where the
      * field has none. Swamp grass: vanilla's mottled colour at block (x, z), faded with the share of
-     * swamp around.
+     * swamp around (-1 too where all is swamp and its colour is unknown).
      */
     public static int colour(char[] g, int channel, float lx, float lz, boolean linear, SwampColour swampColour,
                              double x, double z) {
@@ -313,10 +316,11 @@ public final class TintBlur {
                 if (Float.isNaN(swamp)) return -1;
                 float sr = 0f, sg = 0f, sb = 0f;
                 int sc = swamp > 0.002f ? swampColour.get(x, z) : -1;
-                if (sc >= 0) {
+                if (sc != -1) {
                     unpack(sc, linear, t, 0);
                     sr = t[0]; sg = t[1]; sb = t[2];
                 } else {
+                    if (swamp >= 0.998f) return -1;   // no other grass around to take the colour of
                     swamp = 0f;
                 }
                 if (swamp >= 0.998f) return pack(sr, sg, sb, linear);
