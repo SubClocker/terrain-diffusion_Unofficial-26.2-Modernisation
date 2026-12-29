@@ -25,7 +25,7 @@ import java.util.Map;
  */
 final class First {
     private static final long LIMIT = Integer.getInteger("td.limit", 80) * 60_000_000_000L;
-    private static final String CHECKS = "nothing kept; Earth and the switch; the loading line; the world's own spawn; the player stands on ground; dry land, no deep snow, no cliff, no summit; walking 20 blocks in two directions; memory and files; the same place after opening again; on ground after dying; no tick waited for land; closed while tiles are made; memory and files";
+    private static final String CHECKS = "nothing kept; Earth and the switch; the loading line; the world's own spawn; the player stands on ground; dry land, no deep snow, no cliff, no summit; walking 20 blocks in four of eight directions; memory and files; the same place after opening again; on ground after dying; no tick waited for land; closed while tiles are made; memory and files";
 
     static void run(ClientGameTestContext ctx) {
         if (System.getProperty("td.spawn") != null || System.getProperty("tdstore") != null) throw new IllegalStateException("a first start has no kept windows and no place that is given");
@@ -91,6 +91,7 @@ final class First {
             Proof.say(String.format(Locale.ROOT, "FIRST: 81 columns stand after %.0f s from the press of the button; %d tiles, %d runs of the models; %s", (System.nanoTime() - t) / 1e9, StartProgress.tilesMade(), OnnxModel.totalRuns() - runs, Live.memory()));
             Real.must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE && Math.hypot(at.getX() - spawn.getX(), at.getZ() - spawn.getZ()) < 48, "the world's own spawn: " + spawn.toShortString() + ", the player came to " + at.toShortString() + ", scale " + WorldScaleManager.getCurrentScale());
             shot(ctx, size, "world");
+            Proof.say(LoadingLine.said());
             ground(ctx, sp, "the player stands on ground");
             boolean dry = place(ctx, sp, spawn);
             if (!dry) { // (told to stop there)
@@ -244,12 +245,12 @@ final class First {
         return got[1].equals("n");
     }
 
-    /** With the key, from where the player came to: he has to get 20 blocks away in two of eight directions; the game's own setting to jump up a step is on. */
+    /** With the key, from where the player came to: he has to get 20 blocks away in four of eight directions; the game's own setting to jump up a step is on. */
     private static void walk(ClientGameTestContext ctx, TestSingleplayerContext sp, BlockPos at) {
         ctx.runOnClient(mc -> mc.options.autoJump().set(true));
         StringBuilder b = new StringBuilder();
         int far = 0, tried = 0;
-        for (int a = 0; a < 8 && far < 2; a++) {
+        for (int a = 0; a < 8; a++) {
             float turn = new int[]{0, 180, 90, 270, 45, 225, 135, 315}[a];
             tried++;
             sp.getServer().runCommand(String.format(Locale.ROOT, "tp @a %d.5 %.1f %d.5 %.0f 10", at.getX(), y0(sp, at), at.getZ(), turn));
@@ -267,7 +268,7 @@ final class First {
             if (way >= 20 && to.distanceTo(there) < 0.5) far++;
             b.append(String.format(Locale.ROOT, "; turn %.0f: %.1f m, %+.1f up", turn, way, to.y - from.y));
         }
-        Real.must(far >= 2, "walking from the spawn: 20 blocks away in " + far + " of " + tried + " directions tried, in 6.5 seconds each" + b);
+        Real.must(far >= 4, "walking from the spawn: 20 blocks away in " + far + " of " + tried + " directions tried, in 6.5 seconds each" + b);
     }
 
     /** What the search for the spawn took: the land's rough map, and the tile that gives the height there; the models' runs meanwhile. Looked at every 20 ms from outside. */

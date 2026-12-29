@@ -20,6 +20,7 @@
   "terrain-diffusion-mc.world_settings.true_size.tooltip": "A test. The planet in its true size: a block is a metre, the sea lies at height 0, and mountains and deep sea have their real heights, from Y -11,104 to 11,983. 100 km are 100,000 blocks. Not there yet: caves (the rock is solid), villages and other buildings, and land that keeps up with very fast flying. Between the points of the terrain model, 30 m apart, the mod draws the ground itself. Nothing can turn such a world into one of another scale, or back.",
   "terrain-diffusion-mc.loading.models": "Loading the terrain models: %s s",
   "terrain-diffusion-mc.loading.planet_map": "Making the planet's map (only once per world): %s s",
+  "terrain-diffusion-mc.loading.spawn": "Looking for a place to begin and making the land around it (only once per world): %s s",
   "terrain-diffusion-mc.loading.land": "Making the land: %s tiles made, %s waiting",
   "terrain-diffusion-mc.world_settings.true_size.in_the_way": "%s can't show 1:1 worlds. Take it out while you play one, then this mod's own distant view appears.",
   "terrain-diffusion-mc.world_settings.true_size.in_the_way.help": "%s can't show 1:1 worlds: take it out for them",
