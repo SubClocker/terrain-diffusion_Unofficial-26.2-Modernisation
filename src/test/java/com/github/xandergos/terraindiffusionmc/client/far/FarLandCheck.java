@@ -24,6 +24,7 @@ public final class FarLandCheck {
         borders();
         rim();
         haze();
+        valley();
         coast();
         steep();
         deep();
@@ -120,6 +121,74 @@ public final class FarLandCheck {
             System.out.println("the pack's haze cannot be read: " + e);
         }
         check(pack.contains("smoothstep(" + FarGap.FADE + ", 1.0, length(at) * td_far_gap(at))") && pack.contains("smoothstep(" + FarGap.DIM + ", " + FarGap.DIMMED + ", length(at) * td_far_gap(at))") && pack.contains("(" + FarGap.WAYS + ".0 / 6.28318530718)"), "the pack's haze is another one");
+    }
+
+    /**
+     * On the floor of a valley, with smooth ground 90 m too high until the finest is made: never is any far land drawn while what is shown at the eye lies over it, once it is
+     * drawn it stays, and in the end there is no haze. In a cave under finished ground, and high over smooth ground, there is none either.
+     */
+    private static void valley() {
+        FarLand land = new FarLand(world(1), new FarLand.Source() {
+            @Override
+            public FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) {
+                return made(level, ti, tj, 90);
+            }
+
+            @Override
+            public int world() {
+                return 0;
+            }
+        });
+        // (500 m from the edge of the finest tile: the next one is needed too)
+        double x = 7680 + 500, z = -40321.25, y = hills(x, z) + 1.6;
+        land.eye = new FarLand.Eye(x, y, z);
+        land.step(1);
+        FarGap gap = new FarGap(), planted = new FarGap(), high = new FarGap();
+        int looks = 0, over = 0, black = 0, dark = 0, up = 0, holes = 0, turns = 0;
+        boolean more = true, hidden = true;
+        float[] end = {};
+        for (int s = 0; s < 4000 && (more || s % 8 != 0); s++) {
+            if (s % 8 == 0) more = land.fetch();
+            land.step(1);
+            FarRing[] rings = land.rings();
+            end = gap.look(rings, x, y, z, 1);
+            float[] above = high.look(rings, x, y + 300, z, 1);
+            byte[][] kept = new byte[rings.length][];
+            for (int r = 0; r < rings.length; r++) {
+                kept[r] = rings[r].standing;
+                rings[r].standing = null;
+            }
+            float[] old = planted.look(rings, x, y, z, 1);
+            for (int r = 0; r < rings.length; r++) rings[r].standing = kept[r];
+            looks++;
+            double ground = drawn(rings[0], x, z);
+            if (Double.isNaN(ground)) continue;
+            holes++;
+            // (after half a minute of ground: before that it is the haze of the time without any)
+            if (holes > 30 && lit(above) == FarGap.WAYS && above[0] > 1 / 100f) up++;
+            boolean all = lit(end) == FarGap.WAYS && end[0] > 1 / 100f;
+            if (all != hidden) turns++;
+            hidden = all;
+            // (the rule begins within half a second: the look in which the ground comes over the eye counts too)
+            if (ground <= y + 2) continue;
+            over++;
+            for (int k = 0; k < FarGap.WAYS; k++) {
+                double a = 2 * Math.PI * k / FarGap.WAYS;
+                if (FarGap.seen(end, 100 * Math.cos(a), 100 * Math.sin(a)) > 0.02) black++;
+                if (FarGap.seen(old, 100 * Math.cos(a), 100 * Math.sin(a)) > 0.02) dark++;
+            }
+        }
+        int left = 0, cave = 0;
+        for (int q = 0; q < 60; q++) end = gap.look(land.rings(), x, y, z, 1);
+        for (float g : end) if (g > 1e-7) left++;
+        for (int q = 0; q < 60; q++) end = gap.look(land.rings(), x, y - 50, z, 1);
+        for (float g : end) if (g > 1e-7) cave++;
+        System.out.printf("valley: %d looks, in %d of them the ground shown lies over the eye, land seen from below in %d directions of these, planted, without the rule, in %d; all of it hidden and shown %d times; haze in the end in %d directions, in a cave there in %d, 300 m higher up because of the rule in %d of %d looks%n",
+                looks, over, black, dark, turns, left, cave, up, holes);
+        check(over > 20 && black == 0, "smooth ground over the eye");
+        check(dark > 500, "planted: smooth ground over the eye");
+        check(turns == 1, "land that comes and goes");
+        check(left == 0 && cave == 0 && holes > 20 && up == 0, "haze where none belongs");
     }
 
     private static int lit(float[] gaps) {
