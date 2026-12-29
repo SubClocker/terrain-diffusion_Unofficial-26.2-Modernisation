@@ -86,6 +86,11 @@ public class BehindCheck {
         for (int k = 0; k < 500 && waiting() != n; k++) Thread.sleep(10);
     }
 
+    /** Waits until so many things have run: what was asked for last may still be under way when its asker has ended. */
+    private static void ranAll(int n) throws Exception {
+        for (int k = 0; k < 500 && ran.size() < n; k++) Thread.sleep(10);
+    }
+
     /** The loader's folders, which the config asks for. */
     static void game(java.nio.file.Path dir) throws ReflectiveOperationException {
         Class<?> loader = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
@@ -125,6 +130,7 @@ public class BehindCheck {
         go.countDown();
         t.join(5000);
         u.join(5000);
+        ranAll(4);
         check("the last place is behind the distant view and what else is made ahead: " + ran, ran.equals(List.of("tile", "ahead0", "view", "last0")) && end.isEmpty());
 
         go = hold();
@@ -137,14 +143,17 @@ public class BehindCheck {
         until(2);
         tile(() -> {
             ran.add("tile");
-            until(2);   // (until the next thing is asked for)
+            // (until the next thing is asked for; its thread may have been quick enough to come before the tile)
+            for (int k = 0; k < 500 && waiting() != 2 && !ran.contains("last1"); k++) Thread.sleep(10);
             return null;
         });
         lasts.hurry();
         go.countDown();
         t.join(5000);
         u.join(5000);
-        check("somebody waits for it: all of it goes first, and nothing else that is made ahead does: " + ran, ran.equals(List.of("last0", "tile", "last1", "ahead0")) && end.isEmpty());
+        ranAll(4);
+        check("somebody waits for it: all of it goes first, and nothing else that is made ahead does: " + ran, end.isEmpty()
+                && (ran.equals(List.of("last0", "tile", "last1", "ahead0")) || ran.equals(List.of("last0", "last1", "tile", "ahead0"))));
 
         // what is made in the last place waits for the other; whoever waits for the first, before or after that, waits for both
         for (boolean before : new boolean[]{false, true}) {
@@ -176,6 +185,7 @@ public class BehindCheck {
             go.countDown();
             t.join(5000);
             u.join(5000);
+            ranAll(3);
             check("one that is waited for and waits for the other itself (" + (before ? "waited for first" : "waits first") + ") brings that one forward: " + ran, ran.equals(List.of("ahead0", "tile", "last0")) && end.isEmpty()
                     || ran.equals(List.of("ahead0", "last0", "tile")) && end.isEmpty());
         }
@@ -193,6 +203,7 @@ public class BehindCheck {
         go.countDown();
         t.join(5000);
         u.join(5000);
+        ranAll(3);
         check("one waits for the other and nobody for it: both stay behind the tiles: " + ran, ran.equals(List.of("tile", "ahead0", "last0")) && end.isEmpty());
 
         // it gives way to the distant view between two windows and between two pieces of ground, not to the deltas grown ahead
@@ -226,6 +237,7 @@ public class BehindCheck {
             come.countDown();
             t.join(5000);
             until(0);
+            ranAll(4);
             check("the last place, before a " + (piece ? "piece of ground: " : "window: ") + ran, end.isEmpty()
                     && (by == view ? ran.equals(List.of("part0", "view", "part1", "part2")) : ran.subList(0, 3).equals(List.of("part0", "part1", "part2"))));
         }
@@ -245,6 +257,11 @@ public class BehindCheck {
     }
 
     public static void main(String[] a) throws Exception {
+        // (a step that failed leaves threads behind that wait for good: without this the program would never end)
+        Thread.setDefaultUncaughtExceptionHandler((thread, e) -> {
+            e.printStackTrace();
+            System.exit(1);
+        });
         StandInModels.files(java.nio.file.Path.of(a[0]));
         game(java.nio.file.Path.of(a[0]));
         var f = LocalTerrainProvider.class.getDeclaredField("INFERENCE_EXECUTOR");
@@ -263,6 +280,7 @@ public class BehindCheck {
         for (int k = 0; k < 3; k++) tile(note("tile" + k));
         go.countDown();
         t.join(5000);
+        ranAll(5);
         check("tiles asked for later go first: " + ran, ran.equals(List.of("tile0", "tile1", "tile2", "ahead0", "ahead1")) && end.isEmpty());
 
         go = hold();
@@ -273,6 +291,7 @@ public class BehindCheck {
         behind.hurry();
         go.countDown();
         t.join(5000);
+        ranAll(5);
         check("needed at once: it goes first: " + ran, ran.get(0).equals("ahead0") && ran.contains("ahead1") && end.isEmpty());
 
         go = hold();
@@ -315,6 +334,7 @@ public class BehindCheck {
             until(1);
             asked.countDown();
             t.join(5000);
+            ranAll(2);
             check("deltas grown ahead of the tiles give way to settlements made ahead before a " + (piece ? "piece of ground: " : "window: ") + ran,
                     ran.equals(List.of("delta0", "ahead0")) && end.isEmpty());
         }
@@ -350,6 +370,7 @@ public class BehindCheck {
         tile(note("tile"));
         come.countDown();
         t.join(5000);
+        ranAll(4);
         check("a tile that comes later goes in between two windows: " + ran, ran.equals(List.of("window0", "tile", "window1", "window2")) && end.isEmpty());
         ran.clear();
 
@@ -368,6 +389,7 @@ public class BehindCheck {
         until(3);
         go.countDown();
         chunk.join(5000);
+        ranAll(3);
         check("everybody else asks as before", ran.get(0).equals("wanted"));
         System.out.println(bad == 0 ? "ALL PASS" : bad + " FAILED");
         System.exit(bad == 0 ? 0 : 1);
