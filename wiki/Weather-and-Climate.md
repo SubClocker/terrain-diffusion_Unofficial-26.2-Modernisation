@@ -1048,7 +1048,7 @@ It gives the date, the temperature and its departure from the annual mean (and h
 | Water freezing | On days with a mean of −2 °C or below (or air at −5 °C); the ice melts again above about 3 °C once the day's mean is above 0 °C |
 | Lightning strikes | Only in chunks under a thunderstorm |
 | The game's "is it raining here" check | Asked of the weather at that block |
-| Vanilla clouds | Drift with the low cloud layer's wind |
+| Vanilla clouds | Drift with the low cloud layer's wind. Left out where they would lie inside a mountain (in every world, with Sodium too), so that no cave has clouds in it; up to about 24 blocks behind a slope some may remain |
 | River current | Faster after rain upstream |
 | Crop growth | Follows the season's temperature, frost, heat and water at each crop (see [[Farming and Soil]]) |
 | Rooms | A closed room has its own temperature from its blocks' insulation, leaks, heat sources, sun through glass and the ground; the display shows it beside the outdoor one (see [[Indoor Temperature]]) |
