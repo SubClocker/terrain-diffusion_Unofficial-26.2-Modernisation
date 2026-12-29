@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.far;
 
 import com.github.xandergos.terraindiffusionmc.explorer.FarGround;
+import com.github.xandergos.terraindiffusionmc.far.FarSlope;
 import com.github.xandergos.terraindiffusionmc.far.FarSnow;
 import com.github.xandergos.terraindiffusionmc.far.FarTile;
 import com.github.xandergos.terraindiffusionmc.far.FarWorld;
@@ -493,6 +494,8 @@ final class FarLand {
         /** What {@link #at} found last: metres over the sea, and whether it is land, for the most part without water. */
         double metres;
         boolean dry;
+        /** The slope there (rise over run). */
+        double slope;
         /** The ground and, NaN where there is none, the water's surface (blocks over the sea); the colour, with what lies there. */
         float ground, level;
         int colour;
@@ -550,25 +553,32 @@ final class FarLand {
         /** The ground at a place it {@link #covers}, with its water and its colour under the snow of now. */
         void read(double pi, double pj, FarLand land, FarSnow white, Cold cold) {
             at(pi, pj, land);
-            if (white == null || !dry) return;
-            double metre = land.world.metresPerPixel(), part = white.cover(pj * metre, pi * metre, metres, cold.at(pi, pj));
+            if (!dry) return;
+            // (steep ground is rock, and no snow lies there: the rule of the blocks)
+            double metre = land.world.metresPerPixel(), bare = FarSlope.bare(size, slope / metre);
+            if (bare > 0.01) colour = FarRing.mix(colour, FarRing.SOFT << 24 | (paint == null ? FarColours.ROCK : paint.rock()), bare);
+            if (white == null) return;
+            double part = (1 - bare) * white.cover(pj * metre, pi * metre, metres, cold.at(pi, pj));
             if (part > 0.01) colour = whiten(colour, paint == null ? FarColours.SNOW : paint.snow(), part);
         }
 
         private void at(double pi, double pj, FarLand land) {
             double u = pi / step - 0.5, v = pj / step - 0.5;
             int i = (int) Math.floor(u), j = (int) Math.floor(v);
-            double fu = u - i, fv = v - j, h = 0;
+            double fu = u - i, fv = v - j, h = 0, down = 0, right = 0;
             int c = -1;
             // how much of the land here is under water, how much in the wider square around, and the water's surface
             double near = -1, wet = 0, wide = 0, top = 0, has = 0;
             for (int a = -1; a < 3; a++) {
-                double wa = weight(a, fu);
+                double wa = weight(a, fu), da = rise(a, fu);
                 for (int b = -1; b < 3; b++) {
                     FarTile t = tile(land, i + a, j + b);
-                    double w = wa * weight(b, fv);
+                    double wb = weight(b, fv), w = wa * wb;
                     int p = Math.floorMod(i + a, side) * side + Math.floorMod(j + b, side);
-                    h += w * t.metres()[p];
+                    float m = t.metres()[p];
+                    h += w * m;
+                    down += da * wb * m;
+                    right += wa * rise(b, fv) * m;
                     FarTile.Water of = t.water();
                     double under = of == null ? 0 : (of.share()[p] & 255) / 255.0;
                     if (under > 0) {
@@ -586,6 +596,7 @@ final class FarLand {
                 }
             }
             metres = h;
+            slope = Math.hypot(down, right) / step;
             dry = h > 0 && wet < 0.5;
             double ground = land.world.blocksOverSea(h);
             level = Float.NaN;
@@ -610,6 +621,12 @@ final class FarLand {
         private static double weight(int a, double f) {
             double x = Math.abs(a - f);
             return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0;
+        }
+
+        /** How {@link #weight} grows with {@code f}. */
+        private static double rise(int a, double f) {
+            double x = Math.abs(f - a), r = x < 1 ? (4.5 * x - 5) * x : x < 2 ? (-1.5 * x + 5) * x - 4 : 0;
+            return f < a ? -r : r;
         }
     }
 

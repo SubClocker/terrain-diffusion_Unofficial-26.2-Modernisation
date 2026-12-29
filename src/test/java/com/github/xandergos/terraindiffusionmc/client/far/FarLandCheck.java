@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.far;
 
 import com.github.xandergos.terraindiffusionmc.explorer.FarGround;
+import com.github.xandergos.terraindiffusionmc.far.FarSnow;
 import com.github.xandergos.terraindiffusionmc.far.FarTile;
 import com.github.xandergos.terraindiffusionmc.far.FarWorld;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
@@ -24,6 +25,7 @@ public final class FarLandCheck {
         rim();
         haze();
         coast();
+        steep();
         System.out.println(failed == 0 ? "PASS" : "FAIL: " + failed);
         if (failed > 0) System.exit(1);
     }
@@ -170,6 +172,72 @@ public final class FarLandCheck {
         System.out.printf("coast: without any smooth ground %d corners of open sea, %d of them dry, %d where the rough cells are not sure; %d corners with nothing; planted, sure up to 900 m: %d of these would be sea%n", sea, dry, shore, nothing, planted);
         check(sea > 50_000 && nothing > 50_000 && dry == 0 && shore == 0, "open sea");
         check(planted > 10_000, "planted sea");
+    }
+
+    /** Bands of ground 1 km wide that rise or fall by 1.5 m a metre, 5 km apart; between them it rises or falls by 0.1. */
+    private static double bands(double x) {
+        double t = x - Math.floor(x / 12_000) * 12_000;
+        return 3000 + (t < 1000 ? 1.5 * t : t < 6000 ? 1500 + 0.1 * (t - 1000) : t < 7000 ? 2000 - 1.5 * (t - 6000) : 500 - 0.1 * (t - 7000));
+    }
+
+    /** Steep ground under snow: bare rock on the steep bands, white between them. {@code tall} 0.1: nothing is steep, but looked at as if it were. */
+    private static int[] bare(double tall) {
+        FarLand land = new FarLand(world(1), new FarLand.Source() {
+            @Override
+            public FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) {
+                int n = FarGround.side(level);
+                float[] h = new float[n * n];
+                int[] colour = new int[n * n];
+                for (int k = 0; k < n * n; k++) {
+                    h[k] = (float) (tall * bands((tj * (double) n + k % n + 0.5) * 30.0 * (1 << level)));
+                    colour[k] = 0x407030;
+                }
+                return new FarTile(1 << level, n, h, null, colour, null, null);
+            }
+
+            @Override
+            public int world() {
+                return 0;
+            }
+        });
+        land.eye = new FarLand.Eye(1234.5, 3000, -4321.25);
+        land.paint(null, new FarSnow((x, z, h, snow) -> {
+            snow.cover = 1;
+            return true;
+        }, 1234.5, -4321.25, 10));
+        land.step(1);
+        boolean more = true;
+        FarRing[] before = null;
+        for (int s = 0; s < 4000 && (more || moved(before, land.rings())); s++) {
+            before = land.rings();
+            more = land.fetch();
+            land.step(1);
+        }
+        int rock = 0, white = 0, notRock = 0, notWhite = 0;
+        for (int r = 0; r < 3; r++) {
+            FarRing g = land.rings()[r];
+            for (int k = 0; k < N * N; k += 3) {
+                double x = g.x0() + k % N * g.cell, z = g.z0() + k / N * g.cell, t = (x - Math.floor(x / 12_000) * 12_000) % 6000, edge = 2.5 * 30 * (1 << r + (Math.min(Math.min(k % N, N - 1 - k % N), Math.min(k / N, N - 1 - k / N)) < FarRing.JOIN ? 1 : 0));
+                if (Math.hypot(x - 1234.5, z + 4321.25) > 21_000) continue;
+                int c = g.colour[k], dark = (c >> 16 & 255) + (c >> 8 & 255) + (c & 255);
+                if (t > edge && t < 1000 - edge) {
+                    rock++;
+                    if (dark > 3 * 160) notRock++;   // (some snow stays on ledges)
+                } else if (t > 1000 + edge && t < 6000 - edge) {
+                    white++;
+                    if (dark < 3 * 200) notWhite++;
+                }
+            }
+        }
+        return new int[]{rock, notRock, white, notWhite};
+    }
+
+    private static void steep() {
+        int[] n = bare(1), flat = bare(0.1);
+        System.out.printf("steep: %d corners on ground that falls by 1.5 under snow, %d of them white; %d on gentle ground, %d of them not white; planted, all of it gentle: %d%n", n[0], n[1], n[2], n[3], flat[1]);
+        check(n[0] > 20_000 && n[1] == 0, "snow on steep ground");
+        check(n[2] > 100_000 && n[3] == 0, "bare gentle ground");
+        check(flat[1] > 20_000, "planted gentle ground");
     }
 
     /** Round lakes of this radius (m) every so far, those on dry land; their beds are flat, so deep. */
