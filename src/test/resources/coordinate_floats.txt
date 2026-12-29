@@ -130,6 +130,7 @@ pipeline/ReliefDetail.java | add | 4 | waves of 420 m and more
 pipeline/RiverCarver.java | carve | 2 | counted from where the cell's rivers are (RiverRouter.origin), or which cells lie near, with a pixel to spare
 pipeline/RiverCarver.java | nearestJunction | 2 | counted from where the cell's rivers are (RiverRouter.origin), or which cells lie near, with a pixel to spare
 pipeline/SeaIceField.java | iceShelfAt | 2 | waves of 420 m and more
+pipeline/SpringPlace.java | built | 1 | counted from the corner of the delta's own grid, taken away in whole numbers before
 pipeline/SyntheticMapFactory.java | sample | 4 | cells of the coarse map, few thousand
 pipeline/Talus.java | applyRaise | 1 | no place: distance to the line where a planet's x starts anew
 pipeline/Talus.java | compute | 4 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in

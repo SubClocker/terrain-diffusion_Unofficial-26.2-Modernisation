@@ -290,6 +290,7 @@ What belongs to the open world alone and is saved with it.
 | Caves Shaped by Water | On, Off | On | when the world is created | Whether the caves of this world are those that water has dissolved in limestone (Land & Rivers). |
 | Dunes Grown by the Wind | On, Off | On | when the world is created | Whether a model of blown sand has grown the crescent dunes and ridges of this world (Land & Rivers). |
 | Biome Borders | Natural, Classic | Natural | when the world is created | How the biomes meet. Natural: they reach into each other. Classic: sharp borders. |
+| Hot Springs | As on Earth, More, None | As on Earth | when the world is created | How many hot springs this world has. As on Earth: few and far between. More: three times as many. |
 | Plants | Living trees, By climate, Classic | Living trees | when the world is created | How plants and trees are chosen. Living trees: they also grow, and fall when cut. |
 | Biomes Switched Off |  | None | when the world is created | Special biomes left out of this world. |
 

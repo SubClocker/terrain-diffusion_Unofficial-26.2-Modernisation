@@ -149,7 +149,7 @@ public final class ConfigOptionsCheck {
     private static void creationScreen() throws IOException {
         Map<String, String> known = new LinkedHashMap<>();
         for (String s : new String[]{"WorldScaleSelectionState scale", "AzonalBiomeToggles switched_off", "WorldRivers rivers", "ContinentSize continents", "WorldPlanet planet",
-                "WorldCalendar month", "WorldFarming farming", "WorldBiomes biome_borders", "WorldFlora flora", "WorldDeadwood dead_wood", "WorldStructures structures"}) {
+                "WorldCalendar month", "WorldFarming farming", "WorldBiomes biome_borders", "WorldFlora flora", "WorldDeadwood dead_wood", "WorldStructures structures", "WorldSprings hot_springs"}) {
             known.put(s.substring(0, s.indexOf(' ')), "world." + s.substring(s.indexOf(' ') + 1));
         }
         String screen = Files.readString(Path.of("src/client/java/com/github/xandergos/terraindiffusionmc/client/WorldScaleSettingsScreen.java"));

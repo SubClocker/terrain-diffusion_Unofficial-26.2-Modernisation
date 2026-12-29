@@ -118,13 +118,14 @@ public abstract class BiomeMixin {
         if (TDBiomeMembership.isOpenSea(self) || !WeatherService.mayFreezeAt(pos)) cir.setReturnValue(false);
     }
 
-    /** Fast water never freezes ({@link RiverIce}): when the world is made ({@code freeze_top_layer}) and in play, legacy and physical weather alike. */
+    /** Fast water never freezes ({@link RiverIce}), nor does that of a hot spring: when the world is made ({@code freeze_top_layer}) and in play, legacy and physical weather alike. */
     @Inject(method = "shouldFreeze(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;Z)Z",
             at = @At("RETURN"), cancellable = true)
     private void terrainDiffusion$fastWaterStaysOpen(LevelReader level, BlockPos pos, boolean checkNeighbors,
                                                      CallbackInfoReturnable<Boolean> cir) {
         if (!cir.getReturnValueZ() || !TDBiomeMembership.contains((Biome) (Object) this)) return;
-        if (RiverIce.at(level, pos) != RiverIce.State.MAY_FREEZE) cir.setReturnValue(false);
+        if (RiverIce.at(level, pos) != RiverIce.State.MAY_FREEZE
+                || com.github.xandergos.terraindiffusionmc.pipeline.HotSprings.warmth(pos.getX(), pos.getZ()) > 0) cir.setReturnValue(false);
     }
 
     @Inject(method = "getPrecipitationAt", at = @At("HEAD"), cancellable = true)

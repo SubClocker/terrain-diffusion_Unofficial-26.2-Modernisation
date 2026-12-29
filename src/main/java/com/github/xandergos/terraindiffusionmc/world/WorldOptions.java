@@ -100,6 +100,9 @@ public final class WorldOptions {
                 s -> Boolean.toString(state(s).getFeatureVersion(WorldDunes.KEY, 0) > 0), null);
         add(ConfigOption.choice("world.biome_borders", "natural", WORLD, NEW_WORLD, "natural", "classic").names(NAMES + "biome_borders").in("world_fixed"),
                 s -> state(s).getBiomeVersion() == WorldBiomes.CLASSIC ? "classic" : "natural", null);
+        String[] springs = {"none", "earth", "more"};   // by version
+        add(ConfigOption.choice("world.hot_springs", "earth", WORLD, NEW_WORLD, "earth", "more", "none").names(NAMES + "hot_springs").in("world_fixed"),
+                s -> springs[Math.clamp(state(s).getFeatureVersion(WorldSprings.KEY, WorldSprings.NONE), 0, 2)], null);
         String[] plants = {"classic", "species", "living"};   // by version
         add(ConfigOption.choice("world.flora", "living", WORLD, NEW_WORLD, "living", "species", "classic").names(NAMES + "flora").in("world_fixed"),
                 s -> plants[Math.clamp(state(s).getFloraVersion(), 0, 2)], null);

@@ -202,7 +202,7 @@ public final class WorldCachesCheck {
                 "world.RecreatedWorld.read", "world.RecreatedWorld.waiting", "world.RecreatedWorld.starting",
                 "world.WorldCalendar.PENDING_START_MONTH", "world.WorldDeadwood.PENDING", "world.WorldFarming.PENDING",
                 "world.WorldFlora.PENDING", "world.WorldPlanet.PENDING", "world.WorldRivers.PENDING",
-                "world.WorldScaleSelectionState.PENDING_SCALE", "world.WorldStructures.PENDING");
+                "world.WorldScaleSelectionState.PENDING_SCALE", "world.WorldSprings.PENDING", "world.WorldStructures.PENDING");
         not("another part of the program that is asked, set once",
                 "explorer.ExplorerSettlements.worldKey", "explorer.ExplorerSettlements.coarse",
                 "explorer.MapFrontiersBridge.serverApi", "weather.WeatherRuntime.client", "weather.WindHazards.CLIENT_WIND");

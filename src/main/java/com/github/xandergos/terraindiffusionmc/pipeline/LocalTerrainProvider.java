@@ -980,7 +980,7 @@ public final class LocalTerrainProvider {
 
     /**
      * The versions of the features added after the ground version that change a tile, packed (0 = all classic). Each has
-     * bits of its own; 28 to 30 are free, 22 is kept for work still to come.
+     * bits of its own; 28 and 30 are free, 22 is kept for work still to come, 31 the sign.
      * Plants by species, soils and disturbance are not here: they change no tile.
      */
     private static int laterOptions() {
@@ -1008,6 +1008,7 @@ public final class LocalTerrainProvider {
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() >> 1) << 25;     // 1 bit (which plates, and their relief)
         f |= com.github.xandergos.terraindiffusionmc.world.WorldSeaDepth.version() << 20;    // 1 bit (rivers are cut in blocks)
         f |= com.github.xandergos.terraindiffusionmc.world.WorldReefs.version() << 23;       // 1 bit
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldSprings.on() ? 1 : 0) << 29;     // 1 bit (their pools are laid on finished tiles: how many there are is no matter here)
         return f;
     }
 
@@ -2065,6 +2066,26 @@ public final class LocalTerrainProvider {
             var own = router == null ? null : router.sketch(ci, cj);
             return p.waterNative(i1 - pad, j1 - pad, i1 + cell + pad, j1 + cell + pad, (a, b) -> a == ci && b == cj ? own : null);
         });
+    }
+
+    /**
+     * A square of 7.68 km as {@link SpringPlace} looks at it, on the ground {@link #getSiteGround} reads for one cell. Waits for
+     * the terrain models where that ground is not there yet.
+     */
+    static SpringPlace.Square getSpringSquare(int ci, int cj) throws Exception {
+        return submitToInferenceThread(() -> getInstance().springSquare(ci, cj));
+    }
+
+    /** {@link #getSpringSquare} for whoever is on the inference thread. */
+    private SpringPlace.Square springSquare(int ci, int cj) {
+        int n = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.CELL, i0 = ci * n, j0 = cj * n;
+        var router = rivers();
+        var cell = router == null ? null : router.sketch(ci, cj);
+        NativeWater w = waterNative(i0, j0, i0 + n, j0 + n, (a, b) -> a == ci && b == cj ? cell : null);
+        pipeline.hydro().survey(ci, cj, 1);   // (so that the climate is known, whoever asked for what before)
+        float[] c = peekClimate(ci, cj);
+        return new SpringPlace.Square(ci, cj, w.elev(), w.kind(), cell, RiverDeltas.on() ? pipeline.deltas().near(i0, j0, i0 + n, j0 + n) : List.of(),
+                c == null ? SpringField.UNKNOWN_YEAR : c[1] + 6.5 * Math.max(0, c[0]) / 1000);
     }
 
     private NativeWater waterNative(int i1, int j1, int i2, int j2) {

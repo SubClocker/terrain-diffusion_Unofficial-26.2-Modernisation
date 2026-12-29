@@ -48,6 +48,8 @@ public final class FeatureVersions {
         // worlds made before the setting too: what is not built yet follows it
         WorldStructures.set(s.getFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT));
         WorldStructures.consumePending();
+        changed |= WorldSprings.set(s.getFeatureVersion(WorldSprings.KEY, WorldSprings.NONE));
+        WorldSprings.consumePending();
         return changed;
     }
 
@@ -69,6 +71,7 @@ public final class FeatureVersions {
         WorldCaves.set(WorldCaves.forNewWorld());
         WorldCastles.set(WorldCastles.CURRENT);
         WorldStructures.set(WorldStructures.pendingOrDefault());
+        WorldSprings.set(WorldSprings.pendingOrDefault());
         RecreatedWorld.applyLand();
     }
 
@@ -90,6 +93,7 @@ public final class FeatureVersions {
         WorldCaves.set(WorldCaves.GAME);
         WorldCastles.set(WorldCastles.POINTED);
         WorldStructures.set(WorldStructures.DEFAULT);
+        WorldSprings.set(WorldSprings.NONE);
     }
 
     /** Stores the current versions in a new world's settings. */
@@ -110,6 +114,7 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldCaves.KEY, WorldCaves.version());
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.CURRENT);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.pendingOrDefault());
+        s.setFeatureVersion(WorldSprings.KEY, WorldSprings.pendingOrDefault());
         RecreatedWorld.take();
     }
 
@@ -131,5 +136,6 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldCaves.KEY, WorldCaves.GAME);
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT);
+        s.setFeatureVersion(WorldSprings.KEY, WorldSprings.NONE);
     }
 }

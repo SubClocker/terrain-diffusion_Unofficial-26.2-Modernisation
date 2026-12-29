@@ -850,6 +850,65 @@ public final class Volcanism {
         }
     }
 
+    /** The endless field as the world of a seed has it. */
+    static Field endless(long seed) {
+        return ENDLESS;
+    }
+
+    /**
+     * Place (km) in the endless field of the origin of a seed's endless world. Whoever reads the field's parts by themselves (the
+     * three methods below) adds it to a place in the world first.
+     */
+    static double[] endlessOrigin(long seed) {
+        return new double[]{0, 0};
+    }
+
+    /** Geothermal fields {x, z (m), whether CO2-rich} in the square of column cj and row ci of {@code side} metres of the endless world with this {@link #endlessOrigin}. */
+    static List<double[]> endlessFields(long cj, long ci, double side, double[] origin) {
+        List<double[]> out = new ArrayList<>(0);
+        Endless e = (Endless) ENDLESS;
+        double x0 = origin[0] + cj * side / 1000, z0 = origin[1] + ci * side / 1000, s = side / 1000;
+        for (int fam = 0; fam <= 2; fam++) {
+            double L = fam == 0 ? Endless.L_ARC : fam == 1 ? Endless.L_RIFT : Endless.L_HOT;
+            // (as far as a field lies from the lattice cell of its volcano: 20 km, 15 km; a hotspot's 65 km of vents and 41 km of its own)
+            double far = fam == 2 ? 75 : 20;
+            for (int i = (int) Math.floor((x0 - far) / L); i <= (int) Math.floor((x0 + s + far) / L); i++)
+                for (int j = (int) Math.floor((z0 - far) / L); j <= (int) Math.floor((z0 + s + far) / L); j++)
+                    for (double[] f : e.cell(fam, i, j).fields) {
+                        double x = (f[0] - origin[0]) * 1000, z = (f[1] - origin[1]) * 1000;
+                        if (Math.floor(x / side) == cj && Math.floor(z / side) == ci) out.add(new double[]{x, z, f[3]});
+                    }
+        }
+        return out;
+    }
+
+    /** Whether a young arc's or rift's line (or only a rift's) runs within so many km of a place of the endless field, on a lattice of 25 km. */
+    static boolean endlessLine(double x, double z, double km, boolean riftOnly) {
+        int n = (int) Math.ceil(km / 25), i0 = (int) Math.floor(x / 25), j0 = (int) Math.floor(z / 25);
+        for (int i = i0 - n; i <= i0 + n; i++)
+            for (int j = j0 - n; j <= j0 + n; j++) {
+                double px = (i + 0.5) * 25, pz = (j + 0.5) * 25;
+                if ((px - x) * (px - x) + (pz - z) * (pz - z) >= km * km) continue;
+                if (Endless.gate(Endless.RIFT_G, Endless.RIFT_GATE_L, px, pz) > Endless.RIFT_ON && Endless.lineKm(Endless.RIFT, Endless.RIFT_L, px, pz) < 14) return true;
+                if (!riftOnly && Endless.gate(Endless.ARC_G, Endless.ARC_GATE_L, px, pz) > Endless.ARC_YOUNG && Endless.lineKm(Endless.ARC, Endless.ARC_L, px, pz) < 14) return true;
+            }
+        return false;
+    }
+
+    /** Direction (radians from +x to +z) of the nearest arc's or rift's line at a place of the endless field. */
+    static double endlessStrike(double x, double z) {
+        double a = Endless.lineKm(Endless.ARC, Endless.ARC_L, x, z), r = Endless.lineKm(Endless.RIFT, Endless.RIFT_L, x, z);
+        FastNoiseLite f = a < r ? Endless.ARC : Endless.RIFT;
+        double l = a < r ? Endless.ARC_L : Endless.RIFT_L, h = 5;
+        return Math.atan2(Endless.lineKm(f, l, x, z + h) - Endless.lineKm(f, l, x, z - h), Endless.lineKm(f, l, x + h, z) - Endless.lineKm(f, l, x - h, z)) + Math.PI / 2;
+    }
+
+    /** How much of an old, extinct arc belt a place of the endless field is in, 0 to 1. */
+    static double endlessOldBelt(double x, double z) {
+        double g = Endless.gate(Endless.ARC_G, Endless.ARC_GATE_L, x, z), w = smooth(0.21, 0.27, g) * (1 - smooth(0.39, 0.45, g));
+        return w <= 0 ? 0 : w * Math.exp(-Endless.lineKm(Endless.ARC, Endless.ARC_L, x, z) / 60);
+    }
+
     static final class Endless implements Field {
         /** Wavelength (km) of the arc and rift line noises, and of their gates. */
         static final double ARC_L = 1100, ARC_GATE_L = 1800, RIFT_L = 1600, RIFT_GATE_L = 2400;
