@@ -92,6 +92,21 @@ are such caves. In the other four too little rock that dissolves lies in one pie
 
 How often shafts come, how deep they are and how steeply canyons run was chosen by eye.
 
+**How much depends on the beds between.** The same 27 regions with one thing changed at a time. Rule A: beds thicker than 10 blocks are
+crossed only within 16 blocks of a fault, and the rock looked at here has none. Rule B: A, and besides one single crack a cave through a
+bed of 11 to 20.
+
+| beds crossed | shafts | regions with such caves | caves |
+|---|---|---|---|
+| up to 20 blocks | four depths, 9 to 24 | 21 | 49 |
+| rule A | four depths, 9 to 24 | 16 | 28 |
+| rule B | four depths, 9 to 24 | 17 | 35 |
+| rule A | a first try at more depths | 14 | 21 |
+| rule B | a first try at more depths | 13 | 18 |
+| up to 20 blocks, **as it is now** | split and joined, 6 to 60 | 23 | 54 |
+
+Neither rule is in the game. In the first try B came out under A only because its search ran out of places to look at.
+
 ## What is inside
 
 - **Shapes.** Passages that were full of water are round or lens-shaped; where the stream went on cutting before it left, a slot
