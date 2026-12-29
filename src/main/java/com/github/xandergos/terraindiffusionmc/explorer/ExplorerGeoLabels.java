@@ -828,14 +828,16 @@ final class ExplorerGeoLabels {
                 out.add(c);
             }
         }
+        if (cats.contains("volcanoes")) ExplorerVolcanoes.look(f);
         if (cats.contains("volcanoes")) for (ExplorerFeatures.Volcano v : f.volcanoes) {
-            if (v.at.elev() < 0 && !names.containsKey(v.fid)) continue;   // seamounts: in the GeoJSON, not lettered as mountains
-            float[] q = pt(p, v.at.lat(), v.at.lon());
+            if (!ExplorerVolcanoes.mount(v)) continue;   // only what stands there as a mountain is lettered as one; the rest is in the GeoJSON
+            ExplorerFeatures.Place top = v.top;
+            float[] q = pt(p, top.lat(), top.lon());
             if (q == null) continue;
             Cand c = new Cand();
             c.category = "volcanoes";
             c.text = names.getOrDefault(v.fid, ExplorerFeatures.generated(v));
-            c.sub = elevText(v.at.elev());
+            c.sub = elevText(top.elev());
             c.size = u * 9;
             c.subSize = u * 7.5f;
             c.style = Style.VOLCANO;
@@ -843,7 +845,7 @@ final class ExplorerGeoLabels {
             c.iconR = u * 4.6f;
             c.iconAlways = true;
             c.x = q[0]; c.y = q[1]; c.anchor = 2;
-            c.prio = 450 + Math.max(0, v.at.elev()) / 1000;
+            c.prio = 450 + top.elev() / 1000;
             out.add(c);
         }
     }
@@ -1005,7 +1007,7 @@ final class ExplorerGeoLabels {
             rows.add(new String[]{"PEAK", "PEAK", "Peak", "summit (by prominence) and its height"});
             rows.add(new String[]{"TOP", "PEAK", "Peak", "the highest summit of a continent"});
         }
-        if (cats.contains("volcanoes")) rows.add(new String[]{"VOLCANO", "VOLCANO", "Mount", "volcano (arc or rift)"});
+        if (cats.contains("volcanoes")) rows.add(new String[]{"VOLCANO", "VOLCANO", "Mount", "volcano, and its height"});
         if (cats.contains("ranges")) rows.add(new String[]{"NONE", "RANGE", "R A N G E", "mountain range, along its axis"});
         if (cats.contains("oceans")) rows.add(new String[]{"NONE", "OCEAN", "O C E A N", "ocean; seas in italic"});
         if (cats.contains("gulfs")) rows.add(new String[]{"NONE", "SEA", "Gulf of …", "gulf or bay"});

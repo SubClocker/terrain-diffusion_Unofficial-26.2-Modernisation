@@ -26,10 +26,16 @@ public final class LagoonOutletCheck {
     /** Rows of the cell where the lagoon begins and ends, and where the sea begins; the first column of the lagoon. */
     private static final int TOP = 150, BAR = 176, SEA = 200, LEFT = 60;
 
-    /** @param ends column (counted from the cell's first) where the lagoon ends @param gap column of a way through the bar, or -1 @param high the bar's height (m), negative: that of a ridge 90 m wide on it */
-    private record Shore(int ends, int gap, float high, int hill) {
+    /** Made-up ground. */
+    interface Land {
         /** Ground (m) at row i, column j of the cell. */
-        float at(float i, float j) {
+        float at(float i, float j);
+    }
+
+    /** @param ends column (counted from the cell's first) where the lagoon ends @param gap column of a way through the bar, or -1 @param high the bar's height (m), negative: that of a ridge 90 m wide on it */
+    private record Shore(int ends, int gap, float high, int hill) implements Land {
+        @Override
+        public float at(float i, float j) {
             if (i >= SEA) return Math.max(-15f, -0.3f - 0.4f * (i - SEA));
             if (gap >= 0 && Math.abs(j - gap) < 6f && i >= TOP) return -3f;
             if (i >= BAR && j < hill) return Math.min(30f, 3f + 9f * (hill - j));
@@ -43,7 +49,7 @@ public final class LagoonOutletCheck {
     private static final Shore CLOSED = new Shore(210, -1, 1.2f, -1);
 
     /** A river of {@code q} m3/s down column j of the cell into the lagoon. */
-    private static RiverRouter.Reach river(float q, float j) {
+    static RiverRouter.Reach river(float q, float j) {
         int n = 60;
         float[] i = new float[n], c = new float[n], level = new float[n], half = new float[n], depth = new float[n], bank = new float[n], limit = new float[n],
                 along = new float[n], detail = new float[n], w = new float[n];
@@ -66,14 +72,14 @@ public final class LagoonOutletCheck {
         return r;
     }
 
-    private static float[] square(Shore s, int i0, int j0, int h, int w) {
+    static float[] square(Land s, int i0, int j0, int h, int w) {
         float[] g = new float[h * w];
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) g[y * w + x] = s.at(i0 + y + 0.5f - CI * CELL, j0 + x + 0.5f - CJ * CELL);
         return g;
     }
 
     /** A drainage network over land 20 m high before the coast, mild and moist. */
-    private static HydroNetwork network() {
+    static HydroNetwork network() {
         return new HydroNetwork((i0, j0, i1, j1) -> {
             int h = i1 - i0, w = j1 - j0;
             float[] d = new float[7 * h * w];
@@ -89,7 +95,7 @@ public final class LagoonOutletCheck {
     }
 
     /** The reaches of the cell with what {@code lagoonOutlets} adds to them. */
-    private static List<RiverRouter.Reach> laid(Shore s, boolean old, RiverRouter.Reach... rivers) throws Exception {
+    static List<RiverRouter.Reach> laid(Land s, boolean old, RiverRouter.Reach... rivers) throws Exception {
         RiverRouter router = new RiverRouter(network(), null, (i0, j0, i1, j1) -> square(s, i0, j0, i1 - i0, j1 - j0), 1L);
         router.setDeltas(new RiverRouter.Deltas() {
             @Override
@@ -163,7 +169,7 @@ public final class LagoonOutletCheck {
     private static int blocks(List<RiverRouter.Reach> all) throws Exception {
         int pad = RiverRouter.FineGround.PAD, w = CELL + 2 * pad, bad = 0;
         List<RiverRouter.Reach> shaped = new ArrayList<>(all);
-        ValleyShape.apply(shaped, new RiverRouter.FineGround(square(CLOSED, CI * CELL - pad, CJ * CELL - pad, w, w), CI * CELL - pad, CJ * CELL - pad, w), CI - Math.floorDiv(RiverRouter.origin(CI), CELL), CJ - Math.floorDiv(RiverRouter.origin(CJ), CELL));
+        ValleyShape.apply(shaped, new RiverRouter.FineGround(square(CLOSED, CI * CELL - pad, CJ * CELL - pad, w, w), CI * CELL - pad, CJ * CELL - pad, w), CI - Math.floorDiv(RiverRouter.origin(CI), CELL), CJ - Math.floorDiv(RiverRouter.origin(CJ), CELL), r -> true);
         RiverRouter.Reach o = shaped.get(shaped.size() - 1);
         RiverRouter router = new RiverRouter(null, null, null, 1L);
         Method made = RiverRouter.class.getDeclaredMethod("madeFor");
@@ -220,29 +226,37 @@ public final class LagoonOutletCheck {
         return bad;
     }
 
-    private static Object get(Object of, String what) throws Exception {
+    static Object get(Object of, String what) throws Exception {
         Method m = of.getClass().getDeclaredMethod(what);
         m.setAccessible(true);
         return m.invoke(of);
     }
 
-    public static void main(String[] args) throws Exception {
-        Path gameDir = Path.of(args[0]);
-        net.minecraft.SharedConstants.tryDetectVersion();
-        net.minecraft.server.Bootstrap.bootStrap();
-        Class<?> fl = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
-        Object loader = fl.getField("INSTANCE").get(null);
-        Method sgd = fl.getDeclaredMethod("setGameDir", Path.class);
-        sgd.setAccessible(true);
-        sgd.invoke(loader, gameDir);
-        Field cfd = fl.getDeclaredField("configDir");
-        cfd.setAccessible(true);
-        cfd.set(loader, gameDir.resolve("config"));
+    /** The mod as in an endless world at {@link #SCALE}, without a game or models. {@code gameDir} null: a folder of its own, that is removed again. */
+    static void start(Path gameDir) throws Exception {
+        if (gameDir == null) {
+            com.github.xandergos.terraindiffusionmc.pipeline.WorldCachesCheck.game();
+        } else {
+            net.minecraft.SharedConstants.tryDetectVersion();
+            net.minecraft.server.Bootstrap.bootStrap();
+            Class<?> fl = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
+            Object loader = fl.getField("INSTANCE").get(null);
+            Method sgd = fl.getDeclaredMethod("setGameDir", Path.class);
+            sgd.setAccessible(true);
+            sgd.invoke(loader, gameDir);
+            Field cfd = fl.getDeclaredField("configDir");
+            cfd.setAccessible(true);
+            cfd.set(loader, gameDir.resolve("config"));
+        }
         Field scale = WorldScaleManager.class.getDeclaredField("currentScale");
         scale.setAccessible(true);
         scale.set(null, SCALE);
         ContinentSize.set(ContinentSize.DEFAULT);
         WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, SCALE);
+    }
+
+    public static void main(String[] args) throws Exception {
+        start(Path.of(args[0]));
 
         int bad = 0;
         List<RiverRouter.Reach> one = laid(CLOSED, false, river(780f, 150.4f));

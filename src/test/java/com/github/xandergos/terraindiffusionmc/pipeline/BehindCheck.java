@@ -79,7 +79,7 @@ public class BehindCheck {
     }
 
     /** The loader's folders, which the config asks for. */
-    private static void game(java.nio.file.Path dir) throws ReflectiveOperationException {
+    static void game(java.nio.file.Path dir) throws ReflectiveOperationException {
         Class<?> loader = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
         Object it = loader.getField("INSTANCE").get(null);
         java.lang.reflect.Method m = loader.getDeclaredMethod("setGameDir", java.nio.file.Path.class);
@@ -139,6 +139,9 @@ public class BehindCheck {
 
         // deltas are grown ahead of the tiles while settlements made ahead of time ask for something: the settlements go first,
         // before the next window of a model as before the next piece of ground
+        var rank = LocalTerrainProvider.class.getDeclaredField("AHEAD");
+        rank.setAccessible(true);
+        int last = rank.getInt(null);
         for (boolean piece : new boolean[]{false, true}) {
             Runnable before = piece ? com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforePiece
                     : com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow;
@@ -152,7 +155,7 @@ public class BehindCheck {
                     asked.await();
                 }
                 return null;
-            }, 4));
+            }, last));
             grows.await();
             t = ahead(1, end);
             end.clear();

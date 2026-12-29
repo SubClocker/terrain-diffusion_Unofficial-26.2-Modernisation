@@ -27,6 +27,8 @@ import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig
 public class HeightConverter {
     public static final int VANILLA_SEA_LEVEL = 63;
     private static final short MAX_PIPELINE_METERS = 10_000;
+    /** Deeper ground of a metre world ends here: its floor is at -11,104. */
+    private static final int DEEPEST_METRES = -11_090;
     /** Height of the band below the build limit into which higher terrain is compressed. */
     private static final int SOFT_CAP_BAND = 96;
     private static final int UNSET = Integer.MIN_VALUE;
@@ -40,6 +42,7 @@ public class HeightConverter {
         return switch (WorldScaleManager.clampScale(configuredScale)) {
             case 7 -> -320;
             case 8 -> -656;
+            case WorldScaleManager.METRE -> 0;
             default -> VANILLA_SEA_LEVEL;
         };
     }
@@ -52,6 +55,7 @@ public class HeightConverter {
             case 3 -> 1071;
             case 4 -> 1407;
             case 5 -> 1743;
+            case WorldScaleManager.METRE -> 11_983;
             default -> 2031;
         };
     }
@@ -97,8 +101,10 @@ public class HeightConverter {
         int baseY;
         float resolution = getResolutionForScale(configuredScale);
 
-        if (meters >= 0) {
-            baseY = (int) (meters / resolution);
+        // a metre a block (the resolution is 1), on land and under the sea alike; the rock and the world's floor fit under the deepest ground
+        boolean metre = WorldScaleManager.clampScale(configuredScale) == WorldScaleManager.METRE;
+        if (metre || meters >= 0) {
+            baseY = (int) (Math.max(DEEPEST_METRES, meters) / resolution);
         } else {
             baseY = (int) -SeaDepth.blocks(-meters, configuredScale) - 1;
         }
@@ -120,6 +126,7 @@ public class HeightConverter {
      * {@link #convertToMinecraftHeight} without its steps (it rounds down). Land is no lower than the sea.
      */
     public static double blocksOverSea(double meters, int configuredScale) {
+        if (WorldScaleManager.clampScale(configuredScale) == WorldScaleManager.METRE) return Math.max(DEEPEST_METRES, meters) / getResolutionForScale(configuredScale);
         if (meters < 0) return -SeaDepth.blocks(-meters, configuredScale) - 0.5;
         double resolution = getResolutionForScale(configuredScale), h = meters / resolution;
         int top = maxYFor(configuredScale) - seaLevelFor(configuredScale), knee = top - SOFT_CAP_BAND;

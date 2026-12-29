@@ -30,9 +30,10 @@ import java.util.Map;
  *       endorheic and keep their water. Runoff by Budyko (1974); discharge accumulated downstream; rivers where it
  *       exceeds {@link #Q_RIVER}; Strahler (1957) stream order; watersheds by outlet.</li>
  *   <li><b>Continentality</b>: great-circle-ish distance to the world ocean (Dijkstra over the grid).</li>
- *   <li><b>Volcanoes and hazards</b> (with {@code worldgen.planet_tectonics}): arc volcanoes 120-260 km inside the
- *       overriding plate of convergent boundaries, rift volcanoes on subaerial spreading ridges; a seismic hazard index
- *       falling off with distance from the nearest boundary, scaled by its rate (a heuristic, not a hazard model).</li>
+ *   <li><b>Volcanoes</b>: the game's own young volcanic centres, a mountain only where the finished ground has one
+ *       ({@link ExplorerVolcanoes}).</li>
+ *   <li><b>Hazards</b> (with {@code worldgen.planet_tectonics}): a seismic hazard index falling off with distance from
+ *       the nearest plate boundary, scaled by its rate (a heuristic, not a hazard model).</li>
  * </ul>
  * Names are generated from the world and the feature's place, and can be renamed ({@link ExplorerNames}). Feature ids
  * are the block position of the defining cell (peak, deepest point, mouth, outlet), so they stay with the place.
@@ -83,6 +84,13 @@ final class ExplorerFeatures {
     // =========================================================================
 
     record Place(int cell, double lat, double lon, long x, long z, double elev) {}
+
+    /** A place that is no cell of the grid. */
+    static Place placeAt(double lat, double lon, double elev) { return placeAt(-1, lat, WorldPlanet.wrap(lon, 360), elev); }
+
+    private static Place placeAt(int cell, double lat, double lon, double elev) {
+        return new Place(cell, lat, lon, Math.round(lon / 360.0 * WorldPlanet.periodBlocks()), Math.round(-lat / 90.0 * WorldPlanet.poleBlocks()), elev);
+    }
 
     static final class Landmass {
         int id;
@@ -136,10 +144,17 @@ final class ExplorerFeatures {
         float[] path;   // lat, lon pairs from the mouth up the main stem
     }
 
+    /** One of the game's young volcanic centres, and what its ground says ({@link ExplorerVolcanoes}). */
     static final class Volcano {
         String fid;
+        /** The centre (no height: its ground may not be made yet). */
         Place at;
-        String kind;   // arc | rift
+        String kind;   // arc | rift | hotspot
+        /** The centre in coarse cells, and the radius of the volcano's foot (km). */
+        double row, col, reachKm;
+        volatile ExplorerVolcanoes.Look look = ExplorerVolcanoes.Look.NOT_YET;
+        /** The summit, where the ground is a mountain; set before {@link #look}. */
+        volatile Place top;
     }
 
     /** A mountain range: a connected block of mountain land (Kapos et al. 2000 classes) between major river valleys. */
@@ -178,6 +193,10 @@ final class ExplorerFeatures {
         final String key;
         final int w, h, n;
         final double R;
+        /** Latitude of the rows (radians) and its cosine, longitude of the columns (degrees). */
+        private final double[] phi, cosPhi, lonOf;
+        /** The sines {@link #step} needs, from a row to the three round it and from a column to the three round it. */
+        private final double[] rowSin, colSin;
         long millis;
         final float[] elev, temp, amp, precip;
         final int[] land;          // landmass index, -1 sea
@@ -216,6 +235,17 @@ final class ExplorerFeatures {
             h = g.h;
             n = w * h;
             R = WorldPlanet.periodMetres() / (2 * Math.PI);
+            phi = new double[h];
+            cosPhi = new double[h];
+            lonOf = new double[w];
+            rowSin = new double[3 * h];
+            colSin = new double[3 * w];
+            for (int r = 0; r < h; r++) { phi[r] = Math.toRadians(lat(r)); cosPhi[r] = Math.cos(phi[r]); }
+            for (int c = 0; c < w; c++) lonOf[c] = lon(c);
+            for (int d = -1; d <= 1; d++) {
+                for (int r = Math.max(0, -d); r < Math.min(h, h - d); r++) rowSin[3 * r + d + 1] = Math.sin((phi[r + d] - phi[r]) / 2);
+                for (int c = 0; c < w; c++) colSin[3 * c + d + 1] = Math.sin(Math.toRadians(lonOf[Math.floorMod(c + d, w)] - lonOf[c]) / 2);
+            }
             elev = g.ch[ExplorerRaster.PlanetGrid.ELEV];
             temp = g.ch[ExplorerRaster.PlanetGrid.TEMP];
             precip = g.ch[ExplorerRaster.PlanetGrid.PRECIP];
@@ -251,6 +281,7 @@ final class ExplorerFeatures {
             PlanetMap.Tectonics t = pm != null ? pm.tectonics() : null;
             hazard = t != null ? new float[n] : null;
             if (t != null) tectonics(t);
+            volcanoes.addAll(ExplorerVolcanoes.centres());
             edges();
         }
 
@@ -265,9 +296,16 @@ final class ExplorerFeatures {
             return Math.max(0, Math.min(h - 1, r)) * w + Math.floorMod(c, w);
         }
         double km(int a, int b) {
-            double f1 = Math.toRadians(lat(a / w)), f2 = Math.toRadians(lat(b / w)), dl = Math.toRadians(lon(b % w) - lon(a % w));
-            double s = Math.sin((f2 - f1) / 2), t = Math.sin(dl / 2);
-            return 2 * R * Math.asin(Math.min(1, Math.sqrt(s * s + Math.cos(f1) * Math.cos(f2) * t * t))) / 1000;
+            int ra = a / w, rb = b / w;
+            return arc(ra, rb, Math.sin((phi[rb] - phi[ra]) / 2), Math.sin(Math.toRadians(lonOf[b - rb * w] - lonOf[a - ra * w]) / 2));
+        }
+        /** {@link #km} between a cell and one of its 8 neighbours, to the last bit, without asking for a sine. */
+        double step(int a, int b) {
+            int ra = a / w, rb = b / w, ca = a - ra * w, dc = b - rb * w - ca;
+            return arc(ra, rb, rowSin[3 * ra + rb - ra + 1], colSin[3 * ca + (dc == 0 ? 1 : dc == 1 || dc == 1 - w ? 2 : 0)]);
+        }
+        private double arc(int ra, int rb, double s, double t) {
+            return 2 * R * Math.asin(Math.min(1, Math.sqrt(s * s + cosPhi[ra] * cosPhi[rb] * t * t))) / 1000;
         }
         /** The 8 neighbours of cell c (wrapped east-west), written into nb; returns how many. */
         int neighbours(int c, int[] nb) {
@@ -283,9 +321,7 @@ final class ExplorerFeatures {
             return k;
         }
         Place place(int c) {
-            double la = lat(c / w), lo = lon(c % w);
-            long x = Math.round(lo / 360.0 * WorldPlanet.periodBlocks()), z = Math.round(-la / 90.0 * WorldPlanet.poleBlocks());
-            return new Place(c, la, lo, x, z, elev[c]);
+            return placeAt(c, lat(c / w), lon(c % w), elev[c]);
         }
         String fid(String kind, int c) {
             Place p = place(c);
@@ -370,16 +406,17 @@ final class ExplorerFeatures {
                 // hypsometry and Koeppen shares
                 int[] mem = Arrays.copyOf(buf, cnt);
                 if (cnt >= 8) {
-                    Integer[] idx = new Integer[cnt];
-                    for (int i = 0; i < cnt; i++) idx[i] = mem[i];
-                    Arrays.sort(idx, (a, b) -> Float.compare(elev[b], elev[a]));
+                    long[] ord = new long[cnt];   // highest first
+                    for (int i = 0; i < cnt; i++) ord[i] = sortKey(-elev[mem[i]], i);
+                    Arrays.sort(ord);
                     double acc = 0;
                     int next = 0;
                     for (int i = 0; i < cnt && next <= 10; i++) {
-                        acc += areaKm2(idx[i] / w);
-                        while (next <= 10 && acc >= area * next / 10.0 - 1e-9) { L.hypsometry[next] = elev[idx[i]]; next++; }
+                        int c = mem[(int) ord[i]];
+                        acc += areaKm2(c / w);
+                        while (next <= 10 && acc >= area * next / 10.0 - 1e-9) { L.hypsometry[next] = elev[c]; next++; }
                     }
-                    while (next <= 10) L.hypsometry[next++] = elev[idx[cnt - 1]];
+                    while (next <= 10) L.hypsometry[next++] = elev[mem[(int) ord[cnt - 1]]];
                 } else Arrays.fill(L.hypsometry, elev[peak]);
                 for (int c : mem) {
                     int k = ExplorerPaint.koppen(temp[c], sd[c] / 100.0, Math.max(0, precip[c]), cv[c], lat(c / w));
@@ -454,28 +491,34 @@ final class ExplorerFeatures {
             return true;
         }
 
-        /** Distance to the nearest higher cell: rings of growing radius until one is found and no closer can exist. */
+        /**
+         * Distance to the nearest higher cell. Row after row away from the summit's own, and in each row from its column
+         * outwards both ways: the first higher cell met is the row's nearest. It ends at the row, and in a row at the
+         * column, that cannot be nearer than the best so far; so no cell is looked at twice.
+         */
         private double isolation(int c) {
             int r0 = c / w, c0 = c % w;
-            double best = Double.POSITIVE_INFINITY;
-            double rowKm = dyM() / 1000;
-            for (int rad = 1; rad < Math.max(w, h); rad++) {
-                if ((rad - 1) * rowKm > best) break;   // every cell further out in rows is further than the best
-                int dcMax = Math.min(w / 2, (int) Math.ceil(rad / Math.max(0.02, Math.cos(Math.toRadians(lat(r0))))));
-                for (int dr = -rad; dr <= rad; dr++) {
-                    int r = r0 + dr;
+            double best = Double.POSITIVE_INFINITY, rowKm = dyM() / 1000;
+            for (int d = 0; d < h && d * rowKm < best; d++)
+                for (int side = 0; side < (d == 0 ? 1 : 2); side++) {
+                    int r = side == 0 ? r0 - d : r0 + d;
                     if (r < 0 || r >= h) continue;
-                    boolean rimRow = Math.abs(dr) == rad;
-                    for (int dc = -dcMax; dc <= dcMax; dc++) {
-                        if (!rimRow && Math.abs(dc) != dcMax && Math.abs(dc) < rad) continue;
-                        int o = r * w + Math.floorMod(c0 + dc, w);
-                        if (elev[o] > elev[c]) {
-                            double d = km(c, o);
-                            if (d < best) best = d;
-                        }
+                    int most = w / 2;
+                    if (best < Double.POSITIVE_INFINITY) {
+                        // the column whose cell lies as far as the best so far (the haversine formula of km(), solved for the longitude)
+                        double half = Math.sin(best * 500 / R), row = Math.sin((phi[r] - phi[r0]) / 2);
+                        double t = (half * half - row * row) / (cosPhi[r0] * cosPhi[r]);
+                        if (t <= 0) continue;
+                        if (t < 1) most = Math.min(most, (int) (Math.asin(Math.sqrt(t)) / Math.PI * w) + 1);
+                    }
+                    for (int dc = 0; dc <= most; dc++) {
+                        int east = r * w + Math.floorMod(c0 + dc, w), west = r * w + Math.floorMod(c0 - dc, w);
+                        boolean e = elev[east] > elev[c], f = elev[west] > elev[c];
+                        if (e) best = Math.min(best, km(c, east));
+                        if (f) best = Math.min(best, km(c, west));
+                        if (e || f) break;
                     }
                 }
-            }
             return Double.isInfinite(best) ? Math.PI * R / 1000 : best;
         }
 
@@ -587,10 +630,12 @@ final class ExplorerFeatures {
             }
             // climate: Thornthwaite PET, Budyko runoff
             float[] pet = new float[n], run = new float[n];
+            double[][] days = new double[h][];
+            for (int r = 0; r < h; r++) days[r] = monthDays(lat(r));
             for (int t = 0; t < np; t++) {
                 int c = pop[t];
                 double la = lat(c / w);
-                pet[c] = (float) thornthwaite(temp[c], amp[c], la);
+                pet[c] = (float) thornthwaite(temp[c], amp[c], la, days[c / w]);
                 double p = Math.max(0, precip[c]);
                 if (p <= 0) continue;
                 double phi = pet[c] / p;
@@ -804,8 +849,8 @@ final class ExplorerFeatures {
                 int k = neighbours(c, nb);
                 for (int i = 0; i < k; i++) {
                     int o = nb[i];
-                    if (ocean[o]) continue;
-                    float d = (float) (distSea[c] + km(c, o));
+                    if (ocean[o] || distSea[o] <= distSea[c]) continue;   // no way through c is shorter than c's own
+                    float d = (float) (distSea[c] + step(c, o));
                     if (d < distSea[o]) { distSea[o] = d; heap.push(d, o); }
                 }
             }
@@ -819,7 +864,7 @@ final class ExplorerFeatures {
             for (int c = 0; c < n; c++) {
                 int k = neighbours(c, nb);
                 float best = Float.POSITIVE_INFINITY;
-                for (int i = 0; i < k; i++) if (isLand(nb[i]) != isLand(c)) best = (float) Math.min(best, km(c, nb[i]) / 2);
+                for (int i = 0; i < k; i++) if (isLand(nb[i]) != isLand(c)) best = (float) Math.min(best, step(c, nb[i]) / 2);
                 if (best < Float.POSITIVE_INFINITY) { coastDist[c] = best; heap.push(best, c); }
             }
             while (heap.size > 0) {
@@ -829,8 +874,8 @@ final class ExplorerFeatures {
                 int k = neighbours(c, nb);
                 for (int i = 0; i < k; i++) {
                     int o = nb[i];
-                    if (isLand(o) != isLand(c)) continue;
-                    float d = (float) (coastDist[c] + km(c, o));
+                    if (coastDist[o] <= coastDist[c] || isLand(o) != isLand(c)) continue;
+                    float d = (float) (coastDist[c] + step(c, o));
                     if (d < coastDist[o]) { coastDist[o] = d; heap.push(d, o); }
                 }
             }
@@ -988,14 +1033,15 @@ final class ExplorerFeatures {
             for (int c = 0; c < n; c++) {
                 if (!isLand(c)) continue;
                 float e = elev[c], mx = e, mn = e;
-                double slope = 0;
+                double steep = 0;
                 int k = neighbours(c, nb);
                 for (int i = 0; i < k; i++) {
                     float o = Math.max(0f, elev[nb[i]]);
                     mx = Math.max(mx, o);
                     mn = Math.min(mn, o);
-                    slope = Math.max(slope, Math.toDegrees(Math.atan(Math.abs(o - e) / (km(c, nb[i]) * 1000))));
+                    steep = Math.max(steep, Math.abs(o - e) / (step(c, nb[i]) * 1000));
                 }
+                double slope = Math.toDegrees(Math.atan(steep));
                 ler[c] = mx - mn;
                 boolean m = e >= 2500 || (e >= 1500 && slope >= 2) || (e >= 1000 && (slope >= 5 || ler[c] > 300)) || (e >= 300 && ler[c] > 300);
                 mt[c] = m && order[c] < RANGE_GAP_ORDER;
@@ -1151,6 +1197,8 @@ final class ExplorerFeatures {
             int[] nb = new int[8];
             double[] ca = new double[16], sa = new double[16];
             for (int k = 0; k < 16; k++) { ca[k] = Math.cos(k * Math.PI / 8); sa[k] = Math.sin(k * Math.PI / 8); }
+            double[] colKm = new double[h];
+            for (int r = 0; r < h; r++) colKm[r] = cellKm * Math.max(0.05, cosPhi[r]);
             for (Object[] sc : scales) {
                 String type = (String) sc[0];
                 double L = (Double) sc[1], minArea = (Double) sc[3];
@@ -1167,8 +1215,7 @@ final class ExplorerFeatures {
                                 double rr = r - d * ca[k] / cellKm;
                                 int ri = (int) Math.round(rr);
                                 if (ri < 0 || ri >= h) break;
-                                double cosl = Math.max(0.05, Math.cos(Math.toRadians(lat(ri))));
-                                int ci = Math.floorMod((int) Math.round(col + d * sa[k] / (cellKm * cosl)), w);
+                                int ci = Math.floorMod((int) Math.round(col + d * sa[k] / colKm[ri]), w);
                                 if (isLand(ri * w + ci)) { hits++; break; }
                             }
                         }
@@ -1235,7 +1282,7 @@ final class ExplorerFeatures {
             }
         }
 
-        // ---- volcanoes and hazards from the plates
+        // ---- hazards from the plates
         private void tectonics(PlanetMap.Tectonics t) {
             int[] tk = new int[n];
             for (int c = 0; c < n; c++) {
@@ -1256,7 +1303,8 @@ final class ExplorerFeatures {
                 int k = neighbours(c, nb);
                 for (int i = 0; i < k; i++) {
                     int o = nb[i];
-                    float d = (float) (dist[c] + km(c, o));
+                    if (dist[o] <= dist[c]) continue;
+                    float d = (float) (dist[c] + step(c, o));
                     if (d < dist[o]) { dist[o] = d; src[o] = src[c]; heap.push(d, o); }
                 }
             }
@@ -1269,56 +1317,6 @@ final class ExplorerFeatures {
                 double hz = b == PlanetMap.Tectonics.CONVERGENT ? rf * Math.exp(-d / 250)
                         : b == PlanetMap.Tectonics.TRANSFORM ? 0.7 * rf * Math.exp(-d / 120) : 0.35 * rf * Math.exp(-d / 60);
                 hazard[c] = (float) Math.min(1, hz);
-            }
-            // arc volcanoes: inside the overriding plate (continental over oceanic, else the younger), 120-260 km in
-            List<Integer> cand = new ArrayList<>();
-            for (int c = 0; c < n; c++) {
-                int s = src[c];
-                if (s < 0 || dist[c] < 120 || dist[c] > 260 || t.boundary()[tk[s]] != PlanetMap.Tectonics.CONVERGENT) continue;
-                int ac = across(t, tk, s);
-                if (ac < 0) continue;
-                int me = t.plate()[tk[c]], ps = t.plate()[tk[s]], pa = t.plate()[tk[ac]];
-                int subCell = me == ps ? ac : me == pa ? s : -1;   // a cell of the other (subducting) plate at the boundary
-                if (subCell < 0) continue;
-                int sub = t.plate()[tk[subCell]];
-                boolean meCont = me >= 0 && me < t.continental().length && t.continental()[me];
-                boolean subCont = sub >= 0 && sub < t.continental().length && t.continental()[sub];
-                if (meCont && subCont) continue;   // continent-continent collision: mountains, no arc
-                // the denser plate goes down: oceanic under continental, else the older oceanic plate
-                boolean over = meCont || !subCont && t.age()[tk[c]] <= t.age()[tk[subCell]];
-                if (!over) continue;
-                cand.add(c);
-            }
-            cand.sort((a, b) -> Float.compare(elev[b], elev[a]));
-            pick(cand, 350, "arc");
-            List<Integer> rift = new ArrayList<>();
-            for (int c = 0; c < n; c++) if (isLand(c) && t.boundary()[tk[c]] == PlanetMap.Tectonics.DIVERGENT) rift.add(c);
-            rift.sort((a, b) -> Float.compare(elev[b], elev[a]));
-            pick(rift, 350, "rift");
-        }
-
-        /** A cell next to boundary cell s on another plate than s's (-1: none). */
-        private int across(PlanetMap.Tectonics t, int[] tk, int s) {
-            int me = t.plate()[tk[s]];
-            int[] nb = new int[8];
-            int k = neighbours(s, nb);
-            for (int i = 0; i < k; i++) if (t.plate()[tk[nb[i]]] != me) return nb[i];
-            return -1;
-        }
-
-        private void pick(List<Integer> cand, double spacingKm, String kind) {
-            List<Integer> chosen = new ArrayList<>();
-            for (int c : cand) {
-                if (volcanoes.size() >= 400) break;
-                boolean ok = true;
-                for (int o : chosen) if (km(c, o) < spacingKm) { ok = false; break; }
-                if (!ok) continue;
-                chosen.add(c);
-                Volcano v = new Volcano();
-                v.at = place(c);
-                v.kind = kind;
-                v.fid = fid("volcano", c);
-                volcanoes.add(v);
             }
         }
 
@@ -1359,6 +1357,18 @@ final class ExplorerFeatures {
      * a, warmest month in July north of the equator and January south) with the day-length correction.
      */
     static double thornthwaite(double t, double a, double latDeg) {
+        return thornthwaite(t, a, latDeg, null);
+    }
+
+    /** Hours of daylight in the middle of each month at a latitude. */
+    static double[] monthDays(double latDeg) {
+        double[] d = new double[12];
+        for (int m = 0; m < 12; m++) d[m] = SunModel.dayLengthHours(latDeg, 15.5 + m * 30.44);
+        return d;
+    }
+
+    /** The same with the latitude's {@link #monthDays}, where many places of one latitude are asked for; null: worked out here. */
+    static double thornthwaite(double t, double a, double latDeg, double[] days) {
         double[] tm = new double[12];
         double heat = 0;
         for (int m = 0; m < 12; m++) {
@@ -1371,8 +1381,7 @@ final class ExplorerFeatures {
         double sum = 0;
         for (int m = 0; m < 12; m++) {
             if (tm[m] <= 0) continue;
-            double doy = 15.5 + m * 30.44;
-            double L = SunModel.dayLengthHours(latDeg, doy);
+            double L = days != null ? days[m] : SunModel.dayLengthHours(latDeg, 15.5 + m * 30.44);
             double tt = Math.min(tm[m], 38);
             double e = tt > 26.5 ? -415.85 + 32.24 * tt - 0.43 * tt * tt : 16 * Math.pow(10 * tt / heat, ex);   // Willmott et al. 1985 above 26.5 degC
             sum += Math.max(0, e) * (L / 12) * (30.44 / 30);
@@ -1463,7 +1472,7 @@ final class ExplorerFeatures {
     static String generated(Basin b) { return baseName(b.fid) + (b.areaKm2 > 2e7 ? " Ocean" : b.areaKm2 > 1e6 ? " Sea" : " Basin"); }
     static String generated(Watershed ws) { return baseName(ws.fid) + (ws.endorheic ? " Depression" : " Watershed"); }
     static String generated(River r) { return baseName(r.fid) + " River"; }
-    static String generated(Volcano v) { return "Mount " + baseName(v.fid); }
+    static String generated(Volcano v) { return ExplorerVolcanoes.mount(v) ? "Mount " + baseName(v.fid) : baseName(v.fid) + " volcanic field"; }
     static String generated(Range r) { return baseName(r.fid) + " " + r.type; }
     static String generated(Lake l) { return "Lake " + baseName(l.fid); }
     static String generated(Gulf g) {
@@ -1496,6 +1505,28 @@ final class ExplorerFeatures {
         m.put("generated", gen);
         m.put("renamed", o != null);
         return m;
+    }
+
+    /** The volcanoes for the page with what their ground says by now; {@code seen}: only those whose ground is made. */
+    static List<Object> volcanoes(Features f, Map<String, String> names, boolean seen) {
+        ExplorerVolcanoes.look(f);
+        List<Object> vs = new ArrayList<>();
+        for (Volcano v : f.volcanoes) {
+            if (seen && v.look.what() == ExplorerVolcanoes.UNSEEN) continue;
+            Map<String, Object> o = named(v.fid, generated(v), names);
+            ExplorerVolcanoes.Look l = v.look;
+            Place p = ExplorerVolcanoes.sign(v);
+            o.put("kind", v.kind);
+            o.put("ground", l.what() == ExplorerVolcanoes.MOUNT ? "mountain" : l.what() == ExplorerVolcanoes.FLAT ? "none" : "unseen");
+            o.put("at", Map.of("lat", Math.round(p.lat() * 1e4) / 1e4, "lon", Math.round(p.lon() * 1e4) / 1e4, "x", p.x(), "z", p.z()));
+            o.put("sea", (l.what() == ExplorerVolcanoes.UNSEEN ? f.elev[f.cellAt(p.lat(), p.lon())] : l.elev()) < 0);
+            if (l.what() == ExplorerVolcanoes.MOUNT) {
+                o.put("elev", Math.round(l.elev()));
+                o.put("over_m", Math.round(l.over()));
+            }
+            vs.add(o);
+        }
+        return vs;
     }
 
     private static double r1(double v) { return Math.round(v * 10) / 10.0; }
@@ -1594,14 +1625,7 @@ final class ExplorerFeatures {
         }
         m.put("rivers", rs);
         m.put("atolls", ExplorerAtolls.json(f, names));
-        List<Object> vs = new ArrayList<>();
-        for (Volcano v : f.volcanoes) {
-            Map<String, Object> o = named(v.fid, generated(v), names);
-            o.put("at", place(v.at));
-            o.put("kind", v.kind);
-            vs.add(o);
-        }
-        m.put("volcanoes", vs);
+        m.put("volcanoes", volcanoes(f, names, false));
         List<Object> rg = new ArrayList<>();
         for (Range r : f.ranges) {
             Map<String, Object> o = named(r.fid, generated(r), names);

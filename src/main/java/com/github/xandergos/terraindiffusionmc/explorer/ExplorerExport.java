@@ -2124,15 +2124,17 @@ final class ExplorerExport {
                     Map.of("area_km2", Math.round(l.areaKm2), "level_m", Math.round(l.levelM), "closed", l.closed, "source", "planet grid")});
         if (on.contains("watersheds")) for (ExplorerFeatures.Watershed ws : f.watersheds)
             pts.add(new Object[]{ws.endorheic ? "endorheic_sink" : "watershed_outlet", names.getOrDefault(ws.fid, ExplorerFeatures.generated(ws)), ws.fid, ws.outlet, Map.of()});
+        if (on.contains("hazards") || geo.contains("volcanoes")) ExplorerVolcanoes.look(f);
         if (on.contains("hazards") || geo.contains("volcanoes")) for (ExplorerFeatures.Volcano vo : f.volcanoes)
-            pts.add(new Object[]{"volcano_" + vo.kind, names.getOrDefault(vo.fid, ExplorerFeatures.generated(vo)), vo.fid, vo.at, Map.of()});
+            pts.add(new Object[]{(ExplorerVolcanoes.mount(vo) ? "volcano_" : "volcanic_ground_") + vo.kind, names.getOrDefault(vo.fid, ExplorerFeatures.generated(vo)), vo.fid,
+                    ExplorerVolcanoes.sign(vo), Map.of("ground_made", vo.look.what() != ExplorerVolcanoes.UNSEEN)});
         for (Object[] o : pts) {
             ExplorerFeatures.Place pl = (ExplorerFeatures.Place) o[3];
             Map<String, Object> props = new LinkedHashMap<>();
             props.put("kind", o[0]);
             props.put("name", o[1]);
             props.put("id", o[2]);
-            props.put("elev", Math.round(pl.elev()));
+            if (!Double.isNaN(pl.elev())) props.put("elev", Math.round(pl.elev()));   // (a volcano's centre has none)
             @SuppressWarnings("unchecked") Map<String, Object> extra = (Map<String, Object>) o[4];
             props.putAll(extra);
             Map<String, Object> geom = new LinkedHashMap<>();

@@ -245,7 +245,7 @@ Deeper than 366 m the slope is the drowned volcano itself. The terrain model is 
 which it reaches 12 to 29 km from the reef, and bends into it without an edge. The real slopes flatten further, to 10 and 5 degrees. In some directions the side is steeper and in others flatter, by a fifth, as on the redrawn profiles of Bikini.
 Land, coasts and sea bed less than 366 m deep round an atoll keep their height.
 In a world the volcano looks far lower than it is, since the deep sea is squeezed at scales 1 to 8 ([Terrain and Scales](Terrain-and-Scales.md)): sea floor 5,420 m down lies about 70 blocks under the surface.
-Under most atolls you will find a gentle rise. Only a world of 1 block to the metre shows its full height.
+Under most atolls you will find a gentle rise. Only a 1:1 world (1 block = 1 metre) shows its full height.
 The numbers are from Bikini, one atoll, and were tried on Rongelap (table below): on average ours are too steep for Rongelap, by a little more than they differ among themselves.
 
 **Coral on the flat** lies in zones, as on the traverses walked over the reefs of Bikini. Behind the strip where the waves break comes a dense belt, 6 to 64 m wide and 40 to 75 % coral.

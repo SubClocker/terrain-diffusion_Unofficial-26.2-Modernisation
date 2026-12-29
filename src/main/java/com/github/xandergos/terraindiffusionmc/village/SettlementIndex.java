@@ -170,8 +170,9 @@ public final class SettlementIndex {
 
     // ------------------------------------------------------------------ settings
 
+    /** Not in a world of 1 block = 1 metre: nobody has looked at a village there yet. */
     public static boolean enabled() {
-        return TerrainDiffusionConfig.readBoolean("worldgen.villages", true);
+        return scale() != WorldScaleManager.METRE && TerrainDiffusionConfig.readBoolean("worldgen.villages", true);
     }
 
     public static double rarity() {

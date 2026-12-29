@@ -579,6 +579,7 @@ public final class ClientSettings {
     private static int temperatureColour = 60;
     /** Heat shimmer over hot ground far off, in a patched pack. */
     private static boolean heatShimmer = true;
+    private static boolean farLand = true;
     /** Rain and snow slant with the wind, sheltered spots stay dry (#67). */
     private static boolean windSlant = true;
     /** Falling leaves drift and flutter with the wind (#67). */
@@ -692,6 +693,15 @@ public final class ClientSettings {
     public static void setTemperatureColour(int percent) {
         temperatureColour = clamp(percent, 0, 100);
         save();
+    }
+
+    /** The mod's own land beyond the chunks, in worlds of 1 block = 1 metre. */
+    public static boolean farLand() {
+        return farLand;
+    }
+
+    public static void setFarLand(boolean on) {
+        farLand = on;
     }
 
     public static boolean heatShimmer() {
