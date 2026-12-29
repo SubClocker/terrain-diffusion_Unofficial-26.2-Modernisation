@@ -130,6 +130,41 @@ public final class KeptDeltasCheck {
         return r;
     }
 
+    /** The same river with every tenth point only, that comes from 4.5 km further up in one straight piece. */
+    private static RiverRouter.Reach far(DeltaGrowth.Site s, float px) {
+        DeltaGrowth.Site t = new DeltaGrowth.Site();
+        t.dx = s.dx;
+        t.q = s.q;
+        t.courseR = new float[10];
+        t.courseC = new float[10];
+        for (int k = 0; k < 10; k++) {
+            t.courseR[k] = k == 0 ? s.courseR[0] - 50f : s.courseR[10 * (k - 1)];
+            t.courseC[k] = s.courseC[0];
+        }
+        RiverRouter.Reach r = river(t, px);
+        for (int k = 1; k < r.n; k++) r.along[k] = r.along[k - 1] + (r.i[k] - r.i[k - 1]) * 30f;
+        return r;
+    }
+
+    /**
+     * A river with few points that comes from far above its delta: its course there gets more of them than it came with, and all have to find
+     * room. In previews 39c to 39f they did not, and the tile was not made.
+     */
+    private static void few(RiverRouter.Reach r, DeltaGrowth grown) {
+        String fault = "";
+        int n = 0, above = 0;
+        try {
+            RiverDelta d = new RiverDelta(0, 0, 0, 0, r, 1, 3900f, grown, 3);
+            for (RiverRouter.Reach a : d.arms) n += a.n - 1;
+            above = d.nLines - n;
+            for (int k = 1; k < d.nLines && k < above; k++)
+                if (d.lines[8 * k] != d.lines[8 * k - 6] || d.lines[8 * k + 1] != d.lines[8 * k - 5]) fault = "piece " + k + " does not begin where the one before ends";
+        } catch (ArrayIndexOutOfBoundsException e) {
+            fault = e.getMessage();
+        }
+        check(fault.isEmpty() && above > r.n, "a river of %d points, 4.5 km above its delta in %d pieces: %s", r.n, above, fault.isEmpty() ? "all laid" : fault);
+    }
+
     /** The key holds the code of every class of those that make a delta, and changes with one byte of any of them. */
     private static void code() throws Exception {
         Path home = Path.of(KeptDeltas.class.getProtectionDomain().getCodeSource().getLocation().toURI()).resolve("com/github/xandergos/terraindiffusionmc");
@@ -294,6 +329,7 @@ public final class KeptDeltasCheck {
                 d = differ(a, b, "delta", 0);
                 check(d == null && a.arms.size() > 3, "laid into the world with %d arms: %s", a.arms.size(), d == null ? "the same in every field" : "differs in " + d);
             }
+            few(far(s, s.dx / 30f), KeptDeltas.read(7, 0, 0, key).growth);
             check(KeptDeltas.read(7, 0, 0, other) == null, "made from another drainage network: not used");
             check(KeptDeltas.read(8, 0, 0, key) == null && KeptDeltas.read(7, 0, 1, key) == null, "another world's land, another mouth: not used");
             Path f = world.resolve("deltas").resolve("0_0.bin");
