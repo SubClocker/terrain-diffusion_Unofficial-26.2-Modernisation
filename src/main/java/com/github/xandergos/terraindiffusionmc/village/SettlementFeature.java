@@ -39,7 +39,8 @@ import org.slf4j.LoggerFactory;
  * Draws the settlements and roads of Terrain Diffusion worlds (in place of vanilla villages): once per chunk, at the surface
  * structures step, every settlement whose footprint touches the chunk and every road draws its part of it
  * ({@link SettlementPlacer}). The settlement list ({@link SettlementIndex}) costs nothing to query; a settlement's plan
- * is made the first time one of its chunks generates and kept for the others.
+ * is made when new ground comes near it ({@link SettlementAhead}), at the latest for the first of its chunks, and kept
+ * for the others.
  */
 public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
     private static final Logger LOG = LoggerFactory.getLogger(SettlementFeature.class);

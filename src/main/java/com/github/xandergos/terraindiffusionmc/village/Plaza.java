@@ -174,12 +174,13 @@ final class Plaza {
             for (int x = 0; x < w; x++) {
                 double px = x0 + x + 0.5, pz = z0 + z + 0.5, d = 1e9;
                 boolean in = false;
-                for (int i = 0, j = n - 1; i < n; j = i++) {
+                for (int i = 0, j = n - 1; i < n; j = i++)
                     if ((zs[i] > pz) != (zs[j] > pz) && px < (xs[j] - xs[i]) * (pz - zs[i]) / (zs[j] - zs[i]) + xs[i]) in = !in;
-                    double vx = xs[j] - xs[i], vz = zs[j] - zs[i], u = Math.max(0, Math.min(1, ((px - xs[i]) * vx + (pz - zs[i]) * vz) / Math.max(1e-9, vx * vx + vz * vz)));
-                    d = Math.min(d, Math.hypot(px - xs[i] - u * vx, pz - zs[i] - u * vz));
-                }
                 if (!in) continue;
+                for (int i = 0, j = n - 1; i < n; j = i++) {
+                    double vx = xs[j] - xs[i], vz = zs[j] - zs[i], u = Math.max(0, Math.min(1, ((px - xs[i]) * vx + (pz - zs[i]) * vz) / Math.max(1e-9, vx * vx + vz * vz)));
+                    d = Distance.least(d, px - xs[i] - u * vx, pz - zs[i] - u * vz);
+                }
                 rim[z * w + x] = (byte) Math.min(120, 1 + (int) d);
                 area++;
             }

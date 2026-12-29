@@ -24,6 +24,7 @@ public final class SettlementPlacer {
     /** {@link #placeChunk}; with {@code paper}, who is told the fields, as it is before anybody has walked round the pastures. */
     static int place(BlockSink sink, int chunkX, int chunkZ, java.util.function.Consumer<Fields> paper) {
         int cx = (chunkX << 4) + 8, cz = (chunkZ << 4) + 8, n = 0;
+        SettlementAhead.made(cx, cz);
         List<SettlementIndex.Placed> near = near(cx, cz, 12);
         RoadTile roads = RoadNetwork.enabled() ? RoadTile.of(chunkX, chunkZ) : null;
         List<CoastLights.Alone> lights = LightStand.near(chunkX, chunkZ);

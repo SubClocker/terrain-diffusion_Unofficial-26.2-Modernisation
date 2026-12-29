@@ -83,6 +83,12 @@ the seed and the world settings, not on what was explored before. A damaged or m
 **Worked out ahead.** Where the settlements within 3,000 blocks of a player stand is worked out in the background, the
 nearest first, whenever no terrain is waiting to be made. When you are faster than that, the ground a settlement is
 placed on is the ground of its own square, which the terrain around it needs anyway.
+The same goes for its **plan**: as soon as new ground is made within 512 blocks of the outermost fields, the whole
+settlement is laid out in the background, so that the ground there does not have to wait for it. The plan reads the
+finished terrain of the whole place, and making that takes longer than the planning, so it waits behind everything else
+that is asked of the terrain, also behind the distant view. When you get there first, it stands among the rest until it is
+through, and the ground waits as long as the plan still needs. The plan is the same either way. Before you get there, no
+map and no command tells of it.
 
 **The map of a settlement.** When a settlement is planned, a small map of it (its streets, houses and fields; 1 to 5 KB) is
 kept in `terrain-diffusion/settlement_maps` for the explorer. If the settlement is planned anew with more houses, the map
