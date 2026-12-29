@@ -616,6 +616,13 @@ public final class ShaderPackInstaller {
                 #endif
 
                 """ + shift));
+        // The pack reads far land's depth from one texture with the game's (near plane 0.05 blocks), whose numbers are 5 blocks apart at 2 km and 30 at 5 km: the land's own depth is
+        // exact. Hollows of 6 blocks are nothing cells of 30 m could have; looked for in that depth they were stripes.
+        String place = "    vec3 position_scene = view_to_scene_space(position_view);\n", ao = "shaders/program/d3_ao.fsh", gtao = "shaders/include/lighting/ao/gtao.glsl";
+        String mean = "    // Temporal accumulation\n", none = "    bent_normal = vec3(0.0);\n", far = "#ifdef TD_FAR_VIEW " + tag;
+        edits.add(new Edit(d4, place, far + "    if (is_lod) position_view = screen_to_view_space(lod_projection_matrix_inverse, vec3(uv, depth_lod), true);\n#endif\n" + place));
+        edits.add(new Edit(ao, mean, far + "    if (is_lod) {\n        ao = vec2(1.0, 0.0);\n        bent_normal = view_normal;\n    }\n#endif\n\n" + mean));
+        edits.add(new Edit(gtao, none, none + far + "    if (is_lod) return vec2(1.0, 0.0);\n#endif\n"));
         edits.add(new Edit(c1, lod, air));
         edits.add(new Edit(c1, water, water + on + """
                                 float td_dim = td_far_dim(lod_position_world.xz - cameraPosition.xz);

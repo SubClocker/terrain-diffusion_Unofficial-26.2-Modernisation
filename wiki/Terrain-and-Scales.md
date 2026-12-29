@@ -184,6 +184,8 @@ Y 11,983, so the deepest trench and the highest summit fit in without being sque
 What is missing or different in this first version:
 
 - The rock is solid: no caves, lava tubes or karst caves, also where those biomes are switched on.
+- Rock layers and ores reach only 64 to 79 blocks down, counted from the lowest ground in and right around a chunk. Below that lies plain stone, and from 64 blocks
+  under the sea plain deepslate, both without ores. Deeper layers and ores are planned.
 - No villages, no roads and none of the game's own buildings.
 - No atolls. The sea bed close to the shore is made deeper than the model has it, but not enough for real surf.
 - Land appears behind fast flying: the terrain model has to make it first.
@@ -194,8 +196,8 @@ What is missing or different in this first version:
   loading screen says what is being made. On a test machine with four busy processor cores and no graphics card it took 23 minutes (a graphics card was
   not tested). Opening the world again is quick.
 - The starting place is dry land, but it can be hard to walk out of: in the test it was a dense forest on a slope.
-- Such a world does not open together with C2ME, ScalableLux, Starlight or Moonrise, which change the same parts of the game; the mod says so and
-  leaves the world untouched.
+- Such a world can be neither made nor opened together with C2ME, ScalableLux, Starlight or Moonrise, which change the same parts of the game; the mod
+  says so and leaves the world untouched.
 - The climate 500 km around, which only the weather needs, comes after the land in front of you: in the first minutes the
   weather far away takes an ordinary land and climate for it, and distant weather may then change once. Air that the wind carries up a mountain gets
   colder with the height, and warmer again on the way down (in ordinary worlds it keeps its temperature). Without that the air on a summit of 5,786 m

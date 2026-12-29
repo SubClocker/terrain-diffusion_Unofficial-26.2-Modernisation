@@ -269,8 +269,8 @@ final class PlazaGround {
 
     private void near(int x, int z, int d) {
         int i = z * q.w + x;
-        for (int[] o : new int[][]{{d, 0}, {0, d}, {d, d}, {-d, d}}) {
-            int nx = x + o[0], nz = z + o[1];
+        for (int e = 0; e < 4; e++) {
+            int nx = x + (e == 0 || e == 2 ? d : e == 3 ? -d : 0), nz = z + (e == 0 ? 0 : d);
             clear[i] = Math.min(clear[i], nx < 0 || nz < 0 || nx >= q.w || nz >= q.h ? 1 : clear[nz * q.w + nx] + 1);
         }
     }

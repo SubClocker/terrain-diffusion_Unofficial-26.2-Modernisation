@@ -1,11 +1,11 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
 import com.github.xandergos.terraindiffusionmc.village.Way.Front;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -573,7 +573,7 @@ abstract class PlanGrowth extends PlanReach {
     }
 
     @Override
-    void country(double by, java.util.function.BiConsumer<Integer, Integer> to) {
+    void country(double by, Column to) {
         if (!RoadNetwork.enabled()) return;
         int T = Terrain.size();
         for (int z = Math.floorDiv(t.z0, T) * T; z < t.z0 + t.h; z += T)
@@ -581,7 +581,7 @@ abstract class PlanGrowth extends PlanReach {
                 for (RoadTile.Way w : RoadTile.tile(x, z).ways)
                     for (int i = 0; i < w.r.n; i++) {
                         double r = w.r.halfAt(i) + by;
-                        for (double b = -r; b <= r; b++) for (double a = -r; a <= r; a++) if (a * a + b * b <= r * r) to.accept((int) Math.floor(w.r.x[i] + a), (int) Math.floor(w.r.z[i] + b));
+                        for (double b = -r; b <= r; b++) for (double a = -r; a <= r; a++) if (a * a + b * b <= r * r) to.at((int) Math.floor(w.r.x[i] + a), (int) Math.floor(w.r.z[i] + b));
                     }
     }
 
@@ -1697,19 +1697,19 @@ abstract class PlanGrowth extends PlanReach {
     private short[] offStreets() {
         short[] d = new short[t.w * t.h];
         Arrays.fill(d, Short.MAX_VALUE);
-        ArrayDeque<Integer> q = new ArrayDeque<>();
+        IntArrayFIFOQueue q = new IntArrayFIFOQueue();
         for (int i = 0; i < d.length; i++) if (Layout.walk(l.kind[i])) {
             d[i] = 0;
-            q.add(i);
+            q.enqueue(i);
         }
         while (!q.isEmpty()) {
-            int i = q.poll(), cx = i % t.w, cz = i / t.w;
+            int i = q.dequeueInt(), cx = i % t.w, cz = i / t.w;
             if (d[i] > 60) continue;
             for (int e = 0; e < 4; e++) {
                 int nx = cx + (e == 0 ? 1 : e == 1 ? -1 : 0), nz = cz + (e == 2 ? 1 : e == 3 ? -1 : 0), j = nz * t.w + nx;
                 if (nx < 0 || nz < 0 || nx >= t.w || nz >= t.h || d[j] <= d[i] + 1) continue;
                 d[j] = (short) (d[i] + 1);
-                q.add(j);
+                q.enqueue(j);
             }
         }
         return d;
@@ -2602,15 +2602,15 @@ abstract class PlanGrowth extends PlanReach {
         int deep = own + (farm ? 16 : !home ? 2 : mid ? 5 : tight(here, count()) ? 6 : closed && here < 0.5 ? 3 : 5 + (int) (7 * here)), W = q.w + 2 * side, D = deep + 1;
         double[] cost = new double[W * D];
         Arrays.fill(cost, 1e9);
-        ArrayDeque<Integer> open = new ArrayDeque<>();
+        IntArrayFIFOQueue open = new IntArrayFIFOQueue();
         int wing = Math.max(0, Math.min(q.d - 1, q.type.frontWall));   // porch and steps stand before the parcel's front line
         for (int lz = 0; lz < own; lz++)
             for (int lx = 0; lx < q.w; lx++) {
                 cost[lz * W + lx + side] = 0;
-                open.add(lz * W + lx + side);
+                open.enqueue(lz * W + lx + side);
             }
         while (!open.isEmpty()) {
-            int i = open.poll(), cx = i % W, cz = i / W;
+            int i = open.dequeueInt(), cx = i % W, cz = i / W;
             for (int e = 0; e < 4; e++) {
                 int nx = cx + (e == 0 ? 1 : e == 1 ? -1 : 0), nz = cz + (e == 2 ? 1 : e == 3 ? -1 : 0);
                 if (nx < 0 || nz < 0 || nx >= W || nz >= D || nz < wing && (nx < side || nx >= side + q.w)) continue;
@@ -2621,7 +2621,7 @@ abstract class PlanGrowth extends PlanReach {
                 double c = Math.max(Math.max(across, back), cost[i]) + 0.12 * climb * climb;
                 if (c > 1 || c >= cost[j] - 1e-9) continue;
                 cost[j] = c;
-                open.add(j);
+                open.enqueue(j);
             }
         }
         // no tongues: every column has neighbours of its own parcel on two sides that meet
@@ -3020,11 +3020,11 @@ abstract class PlanGrowth extends PlanReach {
         final int R = 110, W = 2 * R + 1, ox = (int) Math.floor(x0) - R, oz = (int) Math.floor(z0) - R;
         List<double[]> out = new ArrayList<>();
         boolean[] seen = new boolean[W * W];
-        ArrayDeque<Integer> q = new ArrayDeque<>();
-        q.add(R * W + R);
+        IntArrayFIFOQueue q = new IntArrayFIFOQueue();
+        q.enqueue(R * W + R);
         seen[R * W + R] = true;
         while (!q.isEmpty() && out.size() < 3) {
-            int i = q.poll(), cx = i % W, cz = i / W, g = t.ground(ox + cx, oz + cz);
+            int i = q.dequeueInt(), cx = i % W, cz = i / W, g = t.ground(ox + cx, oz + cz);
             for (int e = 0; e < 4; e++) {
                 int nx = cx + (e == 0 ? 1 : e == 1 ? -1 : 0), nz = cz + (e == 2 ? 1 : e == 3 ? -1 : 0), j = nz * W + nx, x = ox + nx, z = oz + nz;
                 if (nx < 0 || nz < 0 || nx >= W || nz >= W || seen[j] || !t.in(x, z)) continue;
@@ -3034,7 +3034,7 @@ abstract class PlanGrowth extends PlanReach {
                     boolean near = false;
                     for (double[] o : out) near |= Math.hypot(o[0] - x, o[1] - z) < 14;
                     if (!near && out.size() < 3) out.add(new double[]{x + 0.5, z + 0.5});
-                } else if ((l.free(x, z) || Math.abs(nx - R) + Math.abs(nz - R) < 4) && Math.abs(t.ground(x, z) - g) <= 2) q.add(j);
+                } else if ((l.free(x, z) || Math.abs(nx - R) + Math.abs(nz - R) < 4) && Math.abs(t.ground(x, z) - g) <= 2) q.enqueue(j);
             }
         }
         return out;

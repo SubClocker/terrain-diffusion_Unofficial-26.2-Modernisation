@@ -100,6 +100,8 @@ public final class WorldCachesCheck {
                 "world.SharedContents.BY_VALUE");
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
+        not("compared with the world that is open, and emptied, before anything of them is used",
+                "village.SettlementAhead.home", "village.SettlementAhead.WANTED", "village.SettlementAhead.DONE");
         not("of the world that is open: set when it is opened, and taken away when it is closed",
                 "explorer.ExplorerCourses.world", "explorer.ExplorerCourses.folder", "explorer.ExplorerCourses.EARLY",
                 "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED",
@@ -132,7 +134,7 @@ public final class WorldCachesCheck {
                 "infinitetensor.InfiniteTensor.beforeWindow", "infinitetensor.InfiniteTensor.beforePiece");
         not("what is being made at this moment: each takes itself out when it is done",
                 "pipeline.LocalTerrainProvider.CLIMATE_REQUESTS", "pipeline.LocalTerrainProvider.TILE_REQUESTS",
-                "pipeline.LocalTerrainProvider.running", "pipeline.LocalTerrainProvider$Behind.current",
+                "pipeline.LocalTerrainProvider.running", "pipeline.LocalTerrainProvider$Behind.current", "pipeline.LocalTerrainProvider$Behind.last",
                 "pipeline.LocalTerrainProvider.aheadRuns");
         not("about players and creatures, put away as they leave or as the server stops",
                 "world.PlanetWrap.LAST_WRAP", "world.RiverFlowSync.SENT", "world.RiverFlowSync.LAST",
