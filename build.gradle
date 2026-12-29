@@ -672,6 +672,16 @@ def treesMeetCheck = tasks.register('treesMeetCheck', JavaExec) {
 }
 check.dependsOn treesMeetCheck
 
+// Every plant of a biome's list finds its climate there and ground that bears it: no list promises grass where only sand lies (a few seconds; see the class).
+def groundPlantCheck = tasks.register('groundPlantCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a biome lists a ground plant that its own ground or climate cannot carry.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.worldgen.flora.GroundPlantCheck'
+    maxHeapSize = '300m'
+}
+check.dependsOn groundPlantCheck
+
 // What is remembered of a living tree fits together: the years of a tree in the shade, the time of its next look (a second or two; see the class).
 def treeYearsCheck = tasks.register('treeYearsCheck', JavaExec) {
     group = 'verification'

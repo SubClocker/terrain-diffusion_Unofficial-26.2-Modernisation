@@ -187,8 +187,7 @@ V("puna_desert", "bofedal", "Bofedal (High Andean Wetland)", grass="#6f9a45", fo
 # ===========================================================================
 
 V("tropical_rainforest", "kerangas_heath_forest", "Kerangas (Heath Forest)", grass="#7a9a4a", foliage="#5a8a3a",
-  water="tannin", surf=dict(top=[(SAND, mid(-0.35)), (PODZOL, fine(0.3)), GRASS], under=[(SAND, mid(-0.5)), DIRT],
-                            deep=S("sandstone"), deep_depth=3))
+  water="tannin", surf=dict(top=[(SAND, mid(0.45)), PODZOL], under=[SAND], deep=S("sandstone"), deep_depth=3))
 
 V("monsoon_forest", "bamboo_forest", "Bamboo Forest", foliage="#6f9a3a", grass="#86a048",
   surf=dict(top=[(PODZOL, fine(0.0)), GRASS]))

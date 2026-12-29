@@ -219,11 +219,18 @@ public final class FloraFeature {
         TAB.computeIfAbsent(key, q -> new java.util.concurrent.atomic.AtomicLong()).incrementAndGet();
     }
 
+    /** Debug: how much each plant should cover where the list, the light and its range are all counted, in thousandths of a column. */
+    private static void wanted(TDBiome b, List<Species> list, float[] w, float total, float share) {
+        for (int i = 0; i < list.size(); i++) {
+            if (w[i] > 0f) TAB.computeIfAbsent("want|" + b + "|" + list.get(i).id, q -> new java.util.concurrent.atomic.AtomicLong()).addAndGet(Math.round(1000 * share * w[i] / total));
+        }
+    }
+
     /**
      * Debug ({@code -Dtd.flora.debug=true}): counts since the last call, then cleared. Keys: {@code col|biome}
      * columns seen, {@code W|biome|layer|species|form|trunk|ground|range} woody plants grown (trunk 1 or 2 blocks
      * wide, the ground class under the trunk, the height range of the ground round it), {@code F|biome|species|block}
-     * field and ground plants.
+     * field and ground plants, {@code want|biome|species} what they should cover.
      */
     public static Map<String, Long> debugTable() {
         Map<String, Long> out = new java.util.TreeMap<>();
@@ -2280,10 +2287,15 @@ public final class FloraFeature {
             if (!cellDone[cell]) cellSuitability(cell, lx, lz);
             // saplings of the canopy species in the gaps and at the edges, where light comes through
             if (!snowy && l > 0.2f && l < 0.95f && !spC.isEmpty() && sapling(x, z, k, l, siteF(f.biome[k]) * open, pos)) return true;
+            // white sand under the gaps of a heath forest, where no needle and leaf falls: half of them, in patches
+            if (f.biome[k] == TDBiome.KERANGAS_HEATH_FOREST && l > 0.8f && nz(DRIFT, x, z, 61.3f) > 0f && level.getBlockState(mp.set(x, y - 1, z)).is(Blocks.PODZOL)) {
+                level.setBlock(new BlockPos(x, y - 1, z), Blocks.SAND.defaultBlockState(), 2);
+            }
             // where two biomes meet, their plants mingle over some blocks
             long h = hash(seed, x, z, L_F * 16 + 13);
             TDBiome b = f.biome[f.k(x + (int) (h & 7) - 3 - (int) (h >> 3 & 1), z + (int) (h >> 4 & 7) - 3 - (int) (h >> 7 & 1))];
-            float[] c = cover.of(b);
+            onSand = cover.sand(b) > 0f && level.getBlockState(mp.set(x, y - 1, z)).is(BlockTags.SAND);
+            float[] c = onSand ? cover.onSand(b) : cover.of(b);
             if (c == null) return false;
             // tops and hollows of uneven ground: tussocks and moss hummocks some blocks wide, and mounds that stand in the world already
             float top = 0.5f, height = 0f, low = -1f;
@@ -2354,6 +2366,7 @@ public final class FloraFeature {
                 if (g <= 0f || c[s.index] <= 0f || snowy && !s.snowOk) continue;
                 total += wF[i] = g * part(s, c[s.index], l, top);
             }
+            if (DBG && total > 0f) wanted(f.biome[f.k(x, z)], spF, wF, total, Math.min(0.96f, total) * open * (snowy ? 0.35f : 1f));
             if (total <= 0f || u(seed, x, z, L_F * 16) >= Math.min(0.96f, total) * open * (snowy ? 0.35f : 1f)) return false;
             Species s = choose(spF, wF, total, u(seed, x, z, L_F * 16 + 1));
             return s != null && plant(s, x, y, z, u(seed, x, z, L_F * 16 + 2));
@@ -2370,6 +2383,7 @@ public final class FloraFeature {
                 g *= part(s, c[s.index], l, low < 0f ? 0.5f : low);
                 total += wG[i] = s.mat ? carpet(s, g, x, z, height, low >= 0f) : g;
             }
+            if (DBG && total > 0f) wanted(f.biome[f.k(x, z)], spG, wG, total, Math.min(1f, total) * open);
             if (total <= 0f || u(seed, x, z, L_G * 16) >= Math.min(1f, total) * open) return false;
             Species s = choose(spG, wG, total, u(seed, x, z, L_G * 16 + 1));
             if (s == null || low >= 0f && s.id.equals("sphagnum") && level.getBlockState(mp.set(x, y - 1, z)).is(Blocks.MOSS_BLOCK)) return false;
@@ -2461,6 +2475,9 @@ public final class FloraFeature {
             return true;
         }
 
+        /** The column at hand is bare sand of a biome that says which of its plants live on sand: no other is chosen there. */
+        private boolean onSand;
+
         /** Places one of the species' blocks (or a configured plant) at the column; false if it cannot grow there. */
         private boolean plant(Species s, int x, int y, int z, float u) {
             if (s.blocks.length == 0 || s.blockWeight <= 0) return false;
@@ -2478,13 +2495,14 @@ public final class FloraFeature {
             if (chosen.id().startsWith("crown:")) {
                 CrownKind kind = CrownKind.of(chosen.id().substring(6));
                 BlockState below = level.getBlockState(mp.set(x, y - 1, z));
-                if (kind == null || !(below.is(BlockTags.SUBSTRATE_OVERWORLD) || (s.sandOk && (below.is(BlockTags.SAND) || below.is(Blocks.GRAVEL))))) {
+                if (kind == null || !(below.is(BlockTags.SUBSTRATE_OVERWORLD) || ((s.sandOk || onSand) && (below.is(BlockTags.SAND) || below.is(Blocks.GRAVEL))))) {
                     // on rock lichens are crusts
                     return kind == CrownKind.REINDEER_LICHEN && setPlant(Blocks.PALE_MOSS_CARPET.defaultBlockState(), pos, x, z);
                 }
                 // plants of every age: one in ten is full grown
                 float old = u(seed, x, z, L_F * 16 + 5);
                 level.setBlock(pos, LivingBlocks.crown(kind, kind == CrownKind.REINDEER_LICHEN ? old < 0.5f ? 2 : 3 : old < 0.2f ? 0 : old < 0.6f ? 1 : old < 0.9f ? 2 : 3, false), 2);
+                if (DBG) tab("F|" + f.biome[f.k(x, z)] + "|" + s.id + "|" + chosen.id());
                 return true;
             }
             if (chosen.id().startsWith("cf:")) {
@@ -2494,12 +2512,25 @@ public final class FloraFeature {
                 // bamboo grows as high as a house, reeds and papyrus higher than a man: they keep more distance than grass
                 if (town && p.configured != null && CoastVeto.settled(p.configured, pos)) return false;
                 RandomSource r = new XoroshiroRandomSource(hash(seed, x, z, L_F * 16 + 5));
-                if (lives && p.configured != null && p.configured.config() instanceof ProbabilityFeatureConfiguration c && p.configured.feature() instanceof BambooFeature) return bamboo(c.probability, pos, r);
-                return p.place(level, gen, r, pos);
+                boolean stands = lives && p.configured != null && p.configured.config() instanceof ProbabilityFeatureConfiguration c && p.configured.feature() instanceof BambooFeature
+                        ? bamboo(c.probability, pos, r) : p.place(level, gen, r, pos);
+                if (DBG && stands) tab("F|" + f.biome[f.k(x, z)] + "|" + s.id + "|" + chosen.id());
+                return stands;
             }
             BlockState st = block(chosen.id());
             if (st == NONE) return false;
-            if (!s.sandOk && level.getBlockState(mp.set(x, y - 1, z)).is(BlockTags.SAND) || !setPlant(st, pos, x, z)) return false;
+            boolean sand = level.getBlockState(mp.set(x, y - 1, z)).is(BlockTags.SAND);
+            if (sand && !s.sandOk && !onSand) return false;
+            if (!setPlant(st, pos, x, z)) {
+                // on bare sand another block of the plant that bears it: dry grass for green
+                if (!sand) return false;
+                boolean stands = false;
+                for (FloraCatalogue.Block b : s.blocks) {
+                    if (stands || b == chosen || b.id().indexOf(':') >= 0 || block(b.id()) == NONE) continue;
+                    stands = setPlant(block(b.id()), pos, x, z);
+                }
+                if (!stands) return false;
+            }
             if (DBG) tab("F|" + f.biome[f.k(x, z)] + "|" + s.id + "|" + chosen.id());
             return true;
         }
