@@ -55,6 +55,12 @@ final class RiverSurface {
     /** Whether a river runs anywhere in it. */
     final boolean rivers;
 
+    /**
+     * The sea's bed as the surf shows it, half floats: how deep it lies ({@link SurfField#shown}), 0 where none is known; what light it sends
+     * back, red, green, blue. Null: none is to be seen anywhere.
+     */
+    final short[] bed;
+
     /** Where the rivers' flow comes from. */
     interface Source {
         boolean flow(int x, int z, RiverWater.Flow f);
@@ -105,6 +111,28 @@ final class RiverSurface {
             cover(surf, reach, seaTop);
             lee(surf);
         }
+        bed = surf == null ? null : bed(surf);
+    }
+
+    private short[] bed(SurfField surf) {
+        float[] deep = surf.shown();
+        if (deep == null) return null;
+        short[] bed = new short[N * N * 4];
+        short[] of = new short[128 * 3];
+        for (int k = 0; k < 128; k++) {
+            float[] c = SurfMesh.bedColour(k);
+            for (int d = 0; d < 3; d++) of[k * 3 + d] = Float.floatToFloat16(c[d]);
+        }
+        boolean any = false;
+        for (int z = Math.max(0, surf.oz - oz); z < Math.min(N, surf.oz - oz + SurfField.N); z++) {
+            for (int x = Math.max(0, surf.ox - ox); x < Math.min(N, surf.ox - ox + SurfField.N); x++) {
+                int k = z * N + x, q = (z + oz - surf.oz) * SurfField.N + x + ox - surf.ox;
+                bed[k * 4] = Float.floatToFloat16(deep[q]);
+                System.arraycopy(of, (surf.bed[q] & 127) * 3, bed, k * 4 + 1, 3);
+                any |= deep[q] > 0 && deep[q] < Bathymetry.DOWN;
+            }
+        }
+        return any ? bed : null;
     }
 
     private float[] lips() {

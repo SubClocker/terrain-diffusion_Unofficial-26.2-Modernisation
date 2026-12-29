@@ -27,6 +27,11 @@ vec4 td_sea_texel(vec2 uv) {
     return textureLod(uRiverWakeTex, (vec2(512.0, 1280.0) + clamp(uv * 256.0, 0.5, 255.5)) * TD_WAKE_TEXEL, 0.0);
 }
 
+// The sea's bed as the surf shows it: how deep it lies (blocks; 0 none known), what light it sends back. RiverSurface.bed.
+vec4 td_bed_texel(vec2 uv) {
+    return textureLod(uRiverWakeTex, (vec2(256.0, 1280.0) + clamp(uv * 256.0, 0.5, 255.5)) * TD_WAKE_TEXEL, 0.0);
+}
+
 // How much of the sea's waves come here past the land about (0..1, a share of their energy): the sea state's cells are 64
 // blocks wide, wider than many an inlet.
 float td_open_water(vec2 scene_xz) {

@@ -5,6 +5,9 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SugarCaneBlock;
+import net.minecraft.world.level.block.VegetationBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -21,6 +24,7 @@ final class Bathymetry {
     private static final class Column {
         final float[] ground = new float[256];
         final byte[] bed = new byte[256];
+        final byte[] rough = new byte[256];
         long seen;
     }
 
@@ -84,27 +88,33 @@ final class Bathymetry {
         for (int z = 0; z < 16; z++) {
             for (int x = 0; x < 16; x++) {
                 float g = -DOWN;
-                byte bed = 0;
-                boolean water = false;
+                byte bed = 0, rough = 0;
+                boolean water = false, plants = false;
                 for (int yy = top; yy >= low; yy--) {
                     LevelChunkSection s = sections[(yy - bottom) >> 4];
                     if (s.hasOnlyAir()) {
+                        plants = false;
                         yy = ((yy - bottom) & ~15) + bottom;
                         continue;
                     }
                     BlockState b = s.getBlockState(x, yy & 15, z);
                     if (yy == waterY && !b.getFluidState().isEmpty()) water = true;
-                    if (b.isAir() || !b.blocksMotion() || b.is(BlockTags.LEAVES)) continue;
+                    if (b.isAir() || !b.blocksMotion() || b.is(BlockTags.LEAVES)) {
+                        plants = b.getBlock() instanceof VegetationBlock || b.getBlock() instanceof SugarCaneBlock;
+                        continue;
+                    }
                     g = yy + 1 - still;
                     bed = SurfMesh.bed(b.getMapColor(level, at.set(chunk.getPos().getBlockX(x), yy, chunk.getPos().getBlockZ(z))).col);
+                    rough = plants ? SurfField.PLANTS : b.is(Blocks.GRASS_BLOCK) ? SurfField.GRASS : 0;
                     break;
                 }
                 // a dry hole or a hull below the water's level is not the sea
                 if (!water && g < 0) g = 0.1f;
                 int k = z * 16 + x;
-                if (c.ground[k] != g || c.bed[k] != bed) {
+                if (c.ground[k] != g || c.bed[k] != bed || c.rough[k] != rough) {
                     c.ground[k] = g;
                     c.bed[k] = bed;
+                    c.rough[k] = rough;
                     changed = true;
                 }
             }
@@ -112,8 +122,8 @@ final class Bathymetry {
         if (changed) version++;
     }
 
-    /** The window of {@link SurfField#N} blocks from (ox, oz); NaN where nothing is loaded. bed: gets the ground's colours. */
-    float[] window(int ox, int oz, byte[] bed) {
+    /** The window of {@link SurfField#N} blocks from (ox, oz); NaN where nothing is loaded. bed, rough: get the ground's colours and what grows on it. */
+    float[] window(int ox, int oz, byte[] bed, byte[] rough) {
         int n = SurfField.N;
         float[] out = new float[n * n];
         for (int bz = oz >> 4; bz <= oz + n - 1 >> 4; bz++) {
@@ -122,7 +132,9 @@ final class Bathymetry {
                 for (int z = Math.max(oz, bz << 4); z < Math.min(oz + n, (bz << 4) + 16); z++) {
                     for (int x = Math.max(ox, bx << 4); x < Math.min(ox + n, (bx << 4) + 16); x++) {
                         out[(z - oz) * n + x - ox] = c == null ? Float.NaN : c.ground[(z & 15) * 16 + (x & 15)];
-                        if (c != null) bed[(z - oz) * n + x - ox] = c.bed[(z & 15) * 16 + (x & 15)];
+                        if (c == null) continue;
+                        bed[(z - oz) * n + x - ox] = c.bed[(z & 15) * 16 + (x & 15)];
+                        rough[(z - oz) * n + x - ox] = c.rough[(z & 15) * 16 + (x & 15)];
                     }
                 }
             }

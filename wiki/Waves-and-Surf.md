@@ -175,13 +175,24 @@ metre of water each wave stirs up sand, in clouds that drift and thin out again;
 ## On the beach and on rocks
 
 - **Foam on the sand.** Dense behind the front, it breaks up into soft patches as it gets older. They slide up and back
-  with the water, which draws them out into streaks. The thin sheet of water that carries them mirrors the sky.
+  with the water, which draws them out into streaks. The thin sheet of water that carries them mirrors the sky. The foam that the
+  last waves left on the sea goes up the sand with the water too, here further, there less far (about a third of the way before
+  it has thinned out to a third; chosen by us), so that it does not end in a line where the sea does.
 - **Swash.** The front of each wave runs up the sand and back like something thrown up a slope (Shen and Meyer 1963), to
-  the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge. The sand it
-  leaves is wet: dark and shining, until the film has drained or the next wave comes. The water lies on the blocks themselves,
+  the run-up height of Stockdon and others (2006). It ends in a thin line of white froth, drawn out into rounded tongues some
+  blocks wide with smaller ones on them, and every wave's line is another one: broad and broken while the water runs up, a
+  thread when it comes to rest. Running back, the water leaves its edge last: it thins out into a wedge, and before it lies the wet sand, dark, and
+  shining only where the water has just left it. A new wave that comes up through what still runs back of the last one is seen
+  in it as a white front. The water lies on the blocks themselves,
   on their tops and on the sides of the steps it gets over: at each step it waits until it stands high enough, then runs on; a
   step too high for it ends it. The run starts when the foot of the white front reaches the shore line, some tenths of a second before
-  the crest; where the shore begins with a step the white water rises against it first and then shoots over its top. As far as a middling wave comes the sand stays wet from one wave to the next.
+  the crest; where the shore begins with a step the white water rises against it first, level with its top just as it runs over, and
+  only then does water lie on the step, thin at first. As far as a middling wave comes the sand stays wet from one wave to the next.
+  Between two waves the water still laps over the lowest sand: breaking waves hold the sea at the shore a little higher than
+  it is outside (the set-up). There sea and film are one surface, so that no edge of a block shows along the line.
+- **Grass on a flat shore** brakes the water, by Manning's friction with a roughness of 0.046 (Bretschneider 1980, measured
+  over a grassy knoll) against 0.020 for sand; plants that stand on the ground brake it more (0.1, chosen by us). What
+  would run 20 blocks up bare sand comes 7 blocks over grass and 2 through plants, for waves of a metre and more.
 - **Rocks and walls.** Where the shore stands up from the water the wave stands up against it. The water climbs the rock,
   here half the wave's height and there twice as high, but no higher than the rock itself, and drains back down it in white streaks; what is
   torn off flies up as spray, up to 2.6 times the wave's height. Foam lies along the whole foot, and each wave stirs it up
@@ -277,10 +288,17 @@ pixels the flat water covers, and a breaker stands above them against the sky an
   sun, so what lies below the face is not mirrored. **Other packs do not get it**: their shores stay as they are.
 - **Inland** nothing is worked out and nothing drawn.
 
-The sheet runs out into the still water over 16 blocks at its seaward end, at the edge of the surf's range and where chunks
-are not loaded, in height, colour and foam: with the patched Photon what is left of it there is the sea beside it, with the
-same waves, whitecaps and colour. In a sea of less than about 0.3 m it carries the less the lower the waves are, and
-under 0.08 m there is none. The wet sand's edge is worked out for each pixel from the distance to it.
+The sheet runs out into the still water at its seaward end and where chunks are not loaded, and over the last 24 blocks (Low: 16)
+of the surf's range, in height, colour and foam: with the patched Photon what is left of it there is the sea beside it, with the
+same waves, whitecaps and colour. The sea beside it shows the bed by the same reckoning: the light comes up through the water
+bent, so steeply that shallow water stays clear however flat you look over it, and what it comes up from is the bed the surf draws,
+evened out and in the colour of the real blocks: sand makes turquoise water, rock and mud dark water, a reef a chequered one. This drawn bed
+fades between 64 and 100 blocks from you, and with the depth between 5 and 12 blocks (chosen by us): beyond, you see the ground itself, as far as
+it can be seen, and where the water is deep nothing changes. Distant Horizons' water takes the light's bent way and mirrors
+the sky as the near sea does. Without all this the end of the surf's range stood out as a ring round you, turquoise inside and
+dark outside. Without a pack the sheet
+grows clearer from 20 to 56 blocks from you, until the ground shows through it as it does through the game's own water round it. In a sea of less than about 0.3 m it carries the less the lower the waves are, and
+under 0.08 m there is none. The wet sand's edge and the line of froth are worked out for each pixel from the distance to them.
 
 Two checks in the source code go over what no one could look at by hand: `SurfShoreCheck` (28 made-up shores, from inlets of 12
 blocks to a wild coast: no folded or doubled sheets) and `SurfSeasCheck` (seas from 0.2 to 10 m on three coasts: every mesh can be
@@ -321,6 +339,12 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 - Behind a rock that stands alone in the sea the waves close again by their spread of directions, not by true
   diffraction.
 - The sheet does not cast shadows, and Distant Horizons' water, further off than the surf reaches, stays flat.
+- With the patched Photon the bed drawn near you goes over into the ground seen through the water further out between 64 and 100 blocks
+  from you, and the two do not match to the last. Photon shows sand under water brighter than our reckoning, so sand is drawn 1.9 times as
+  bright (one number, measured in the game on one stretch of sea). What is left: in water one block deep the near part is 5 to 16 % darker
+  on the screen than the far one, at four blocks up to 15 % brighter; deeper it was not measured. Red sand goes without this number, as the
+  mesh cannot tell it from dirt.
+- A front of water that had to wait before a step runs on at up to three times its speed until it is where it would have been without it.
 
 ## Planned: the long waves as real hills
 
@@ -338,11 +362,14 @@ Crests above the horizon in a storm, and boats that ride the waves, need the sea
 
 ## Sources
 
-Of the papers below on breaking waves, run-up, foam and the sound of the surf, Gemmrich and others (2008), Leibovich (1983)
-and Zhao and Toba (2001) were looked up, as far as a web search shows them. These are quoted from memory, and neither their
-formulas nor their numbers have been compared with the papers: Battjes, Blum, Bolin and Abom, Carey and others, Loewen and
-Melville, Minnaert, Deane and Stokes, Means and Heitmeyer, Douglass and Weggel, Douglass, King and Baker, Feddersen and
-others, Longuet-Higgins (1970), Munk, Saville, Shen and Meyer, Stockdon and others, Whitlock and others.
+Of the papers below on breaking waves, run-up, foam and the sound of the surf, Gemmrich and others (2008), Leibovich
+(1983), Pitman (2014), Stockdon and others (2006) and Zhao and Toba (2001) were looked up, as far as a web search shows
+them; of Bretschneider (1980) only a search summary was read, the paper was not opened. For Stockdon that is what the
+set-up and the run-up depend on; the factors before them are from memory. How wide the tongues of the run-up are is our
+own choice. The following are quoted from memory, and neither their formulas nor their numbers have been compared with the
+papers: Battjes, Blum, Bolin and Abom, Carey and others, Loewen and Melville, Minnaert, Deane and Stokes, Means and
+Heitmeyer, Douglass and Weggel, Douglass, King and Baker, Feddersen and others, Longuet-Higgins (1970), Munk, Saville,
+Shen and Meyer, Whitlock and others.
 
 - Barber, N.F. and Ursell, F. (1948), *The generation and propagation of ocean waves and swell*, Philosophical Transactions
   of the Royal Society A 240, 527-560.
@@ -351,6 +378,9 @@ others, Longuet-Higgins (1970), Munk, Saville, Shen and Meyer, Stockdon and othe
   Visual Form, MIT Press, 362-380.
 - Bolin, K. and Abom, M. (2010), *Air-borne sound generated by sea waves*, Journal of the Acoustical Society of America
   127(5), 2771-2779.
+- Bretschneider, C.L. (1980), *Tsunami prone friction factors from wind measurements*, Proceedings of the 17th Coastal
+  Engineering Conference, chap. 42, 674-676 ([text](https://icce-ojs-tamu.tdl.org/icce/article/download/3465/3145/14743);
+  how rough grass is to water that runs over it; from a search summary, the paper was not opened).
 - Bruun, P. (1954), *Coast erosion and the development of beach profiles*, Beach Erosion Board Technical Memorandum 44;
   Dean, R.G. (1977), *Equilibrium beach profiles: U.S. Atlantic and Gulf coasts*, University of Delaware Ocean Engineering
   Report 12.
@@ -394,13 +424,16 @@ others, Longuet-Higgins (1970), Munk, Saville, Shen and Meyer, Stockdon and othe
   wind speed*, Journal of Physical Oceanography 10(12), 2094-2099.
 - Munk, W.H. (1949), *The solitary wave theory and its application to surf problems*, Annals of the New York Academy of
   Sciences 51, 376-424.
+- Pitman, S.J. (2014), *Methods for field measurement and remote sensing of the swash zone*, in: Geomorphological Techniques,
+  British Society for Geomorphology, chap. 3, sec. 2.6 ([text](https://eprints.soton.ac.uk/364270/1/3.2.6_swashdynamics.pdf);
+  how the edge of the water stays while the water behind it already runs back).
 - Saville, T. (1954), *The effect of fetch width on wave generation*, Beach Erosion Board, Technical Memorandum 70.
 - Shen, M.C. and Meyer, R.E. (1963), *Climb of a bore on a beach. Part 3: run-up*, Journal of Fluid Mechanics 16(1),
   113-125.
 - Snodgrass, F.E. and others (1966), *Propagation of ocean swell across the Pacific*, Philosophical Transactions of the
   Royal Society A 259, 431-497.
 - Stockdon, H.F., Holman, R.A., Howd, P.A. and Sallenger, A.H. (2006), *Empirical parameterization of setup, swash, and
-  runup*, Coastal Engineering 53(7), 573-588.
+  runup*, Coastal Engineering 53(7), 573-588 ([abstract](https://pubs.usgs.gov/publication/70030520)).
 - Whitlock, C.H., Bartlett, D.S. and Gurganus, E.A. (1982), *Sea foam reflectance and influence on optimum wavelength for
   remote sensing of ocean aerosols*, Geophysical Research Letters 9(6), 719-722 (how bright the foam is in Photon).
 - Zhao, H. (2005), *A fast sweeping method for eikonal equations*, Mathematics of Computation 74, 603-627.

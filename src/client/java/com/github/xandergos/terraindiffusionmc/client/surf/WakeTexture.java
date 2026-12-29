@@ -34,12 +34,14 @@ public final class WakeTexture {
     private static ShortBuffer buffer;
     /** The falls' part holds some. */
     private static boolean fallen;
+    /** The sea bed's part holds one. */
+    private static boolean bedded;
 
     private WakeTexture() {
     }
 
-    /** The river's own part, the sea's and the falls'; {@code fresh}: the texture is made anew, empty. */
-    public static void river(int texture, float[] texels, float[] sea, float[] lips, int n, boolean fresh) {
+    /** The river's own part, the sea's, the falls' and the sea bed's; {@code fresh}: the texture is made anew, empty. */
+    public static void river(int texture, float[] texels, float[] sea, float[] lips, short[] bed, int n, boolean fresh) {
         int[] was = begin(texture);
         try {
             if (fresh) {
@@ -76,6 +78,8 @@ public final class WakeTexture {
                 GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 1280, n, n, GL11.GL_RGBA, GL30.GL_HALF_FLOAT, b);
             }
             fallen = falls;
+            if (bed != null || bedded) part(bed, n, 256, 1280);
+            bedded = bed != null;
         } finally {
             end(was);
         }
@@ -87,7 +91,7 @@ public final class WakeTexture {
         java.util.Arrays.fill(TILE, null);
         java.util.Arrays.fill(SHOWN, 0);
         java.util.Arrays.fill(LEAVES, false);
-        any = fallen = false;
+        any = fallen = bedded = false;
     }
 
     /** Sends the squares that have been drawn since. */

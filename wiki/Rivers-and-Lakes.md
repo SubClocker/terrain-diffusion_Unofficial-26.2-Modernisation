@@ -706,16 +706,24 @@ this out again in the background, around each player and wherever frost would fr
   walls](#wakes-behind-rocks-piers-and-walls).
 - **Falling water.** Where the surface drops by one or more blocks, a sheet of water curves over the edge and falls, white
   as the river above it at first and whiter as it falls.
-  With Photon the upright sides of the falling water are a curtain too: clear at the lip, with a few white threads, closed
+  With Photon, from two blocks on, the upright sides of the falling water are a curtain too: clear at the lip, with a few white threads, closed
   but for gaps further down, all froth where it goes into the pool. What the river carries over the lip in one moment stays
   together on its way down, so the pattern falls as a body falls (after h blocks at the root of v0² + 2 g h, 7.7 blocks a
-  second below a three-block step) and is drawn out as it gets faster, for one block or for ten. It runs on round the
+  second below a three-block step) and is drawn out as it gets faster, for two blocks or for ten. It runs on round the
   corners of the blocks. Water poured from a bucket stays as the pack draws it.
   The blocks' corners are not seen: the sheet is drawn smooth, through the blocks of the curtain, rounded where the lip has a
   corner, and its threads run on round it. Where it turns away from the sun its light fades. From below, its upper edge is one level line; the river's small waves do not move
   it. In the gaps the ground behind the fall shows, dark under a film of water. At the lip itself, where the river's own deep
   water stands behind, the sheet is whole and has the river's colour. From the river above the lip the curtain is not seen:
   the water darkens over the last block, breaks white along the edge and runs over it out of sight.
+- **Steps of rapids.** Nothing falls free over a drop of one block. There the river slides, as over a ledge of its bed: with the
+  patched Photon its own surface bends down before the edge, smooth and dark, threads of white open on it, and it dives into
+  the white water below. The slide is as long as the river runs in 0.45 seconds, the time of a free fall of one metre, but
+  0.7 blocks at least and one at most. The corners of the blocks are not seen, and neither is the block of water the game lets
+  run out over the edge. Before, a step looked like a white box with a flat top. The water's height for a swimmer or a boat is
+  the game's own, as before.
+  The rounded sheets the mod lays over such steps itself are left out with it, whether *Wakes in Rivers* is on or off;
+  without a shader pack they are drawn as before.
 - With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
   shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
   *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.
@@ -811,6 +819,9 @@ versions 1 to 3 keep the mouths they have (`feature_versions` key `deltas`).
 - A river fix ("no single blocks standing out of the water") changed terrain version 4 rivers in place after version 4
   had shipped, so a version 4 world created with a build from the early hours (UTC) of 6 December 2026 can show seams
   along rivers.
+- Rapids, with a shader pack: the water on a low step can still show smooth grey-white bulges, arch-shaped rings where the step
+  turns a round corner, and a sill of bare ground under the step along the bank. All of it is in how the water is drawn, none
+  of it in the blocks.
 - The current is only applied where the terrain tile is already loaded, and only by a server running the mod.
 - The bed dressing, rocks, driftwood and plants are not versioned like the river courses: an update that changes them
   applies to new chunks of every terrain version 4 world.

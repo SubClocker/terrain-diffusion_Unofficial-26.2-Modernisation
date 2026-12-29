@@ -18,7 +18,7 @@ import java.nio.ByteBuffer;
  * mc_Entity      2 short   nothing (see {@link #MARK})
  * mc_midTexCoord 2 float   the middle of the water's sprite in the block atlas + how far the waves have carried the water (x, z), whole numbers, 1/64 block
  * at_tangent     4 byte    east; {@link #MARK}
- * at_midBlock    4 byte    the water's tint (0..127 a channel); the ground's colour (SurfMesh.bed)
+ * at_midBlock    4 byte    the water's tint (0..127 a channel); the ground's colour (SurfMesh.bed), below 0 in a thrown lip
  * </pre>
  */
 final class SurfVertices {
@@ -61,7 +61,7 @@ final class SurfVertices {
             // (on the sand it is the distance to the edge of the wet)
             MemoryUtil.memPutByte(p + 13, unit(kind == SurfMesh.SAND ? 0.5f + v[o + SurfMesh.AIR] / 8f : v[o + SurfMesh.AIR]));
             // (by its root: fine steps where the water is thin)
-            MemoryUtil.memPutByte(p + 14, unit((float) Math.sqrt(Math.max(0f, v[o + SurfMesh.THICK]) / SurfMesh.DEEP)));
+            MemoryUtil.memPutByte(p + 14, unit((float) Math.sqrt(Math.abs(v[o + SurfMesh.THICK]) / SurfMesh.DEEP)));
             MemoryUtil.memPutByte(p + 15, unit(kind == SurfMesh.RIVER ? 0.7f : kind == SurfMesh.SAND ? 0.55f : kind >= 1f ? 1f : 0.5f * kind));
             MemoryUtil.memPutFloat(p + 16, v[o + SurfMesh.U]);
             MemoryUtil.memPutFloat(p + 20, v[o + SurfMesh.V]);
@@ -82,7 +82,8 @@ final class SurfVertices {
             MemoryUtil.memPutFloat(p + 36, spriteU + steps(v[o + SurfMesh.DX]));
             MemoryUtil.memPutFloat(p + 40, spriteV + steps(v[o + SurfMesh.DZ]));
             MemoryUtil.memPutInt(p + 44, MARK << 24 | 0x7F);
-            MemoryUtil.memPutInt(p + 48, (kind == SurfMesh.RIVER ? river : colour) | m.bedAt(o) << 24);
+            int bed = m.bedAt(o);
+            MemoryUtil.memPutInt(p + 48, (kind == SurfMesh.RIVER ? river : colour) | (v[o + SurfMesh.THICK] < 0 ? -Math.max(1, bed) : bed) << 24);
         }
         long q = MemoryUtil.memAddress(indices);
         for (int i = 0; i < indexCount; i++) MemoryUtil.memPutInt(q + 4L * i, m.indices[i]);

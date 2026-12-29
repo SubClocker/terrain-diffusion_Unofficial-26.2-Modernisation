@@ -17,6 +17,8 @@ import java.util.Map;
  *       stand out over the smooth shore line, and between two parts of the sheet; and its border does not end at once.</li>
  *   <li>On a straight shore the waves lie at the breaking point as Snell's law says, from 0 to 80 degrees off the shore's
  *       normal at sea.</li>
+ *   <li>On a step at the shore line no water stands before the wave's front has run over it (it would be seen from the land as
+ *       a wall, for the front itself is cut off where it ends).</li>
  * </ul>
  * Its argument is a pattern for the shores' names, or "short": every shore under one sea only (Gradle's check).
  */
@@ -56,6 +58,9 @@ public class SurfShoreCheck {
                     ok ? "PASS" : "FAIL", e.getKey(), c.sheets, c.folds, c.two, c.once, c.points, 100 * c.down / Math.max(1, c.level), c.open[0] / seas, c.open[1] / seas, c.open[2] / seas);
         }
         planted(places[0]);
+        grass(places[0]);
+        step(places[0]);
+        lip(places[0]);
         if (args.length == 0) for (double[] p : places) turn(p);
         System.out.println(bad == 0 ? "PASS" : bad + " FAILED");
         System.exit(bad == 0 ? 0 : 1);
@@ -118,6 +123,85 @@ public class SurfShoreCheck {
         t.advance(20 - span[1], 63 - span[0], f.sea.hs(), f.sea.tp(), 0);
         for (double s = 58.5; s <= 60; s += 0.1) m.build(t, s, p[0], 20, p[1], 0f, 96, true);
         return m;
+    }
+
+    /** Water on the edge of a one-block step at the line while the front still waits there. */
+    private static void step(double[] p) {
+        SurfField f = field(shores().get("straight coast"), p, 1.4, 5.3, 0);
+        SurfMesh m = new SurfMesh();
+        m.setField(f);
+        SurfTrain t = new SurfTrain(5);
+        double[] span = f.span();
+        t.crests(f.sea.tp(), f.sea.g(), f.sea.spread());
+        t.advance(20 - span[1], 75 - span[0], f.sea.hs(), f.sea.tp(), 0);
+        double high = 0;
+        int waits = 0, over = 0;
+        for (double s = 58; s <= 72; s += 0.1) {
+            m.build(t, s, p[0] + 25, 3, p[1], 0f, 40, true);
+            // (only what is drawn: the paths' own points of the water on the sand stay behind in the list)
+            for (int i = 0; i < m.indexCount; i++) {
+                int v = m.indices[i] * SurfMesh.STRIDE;
+                double x = m.vertices[v + SurfMesh.X] + m.originX - p[0], y = m.vertices[v + SurfMesh.Y] + m.originY - SurfMesh.LIFT - 1.111;
+                if (m.vertices[v + SurfMesh.KIND] != SurfMesh.SAND || Math.abs(x - 30) > 0.05 || y < -0.1) continue;
+                float front = m.vertices[v + SurfMesh.DX];
+                if (front > 0.6) over++;
+                if (front < 0.02 || front > 0.25) continue;
+                waits++;
+                high = Math.max(high, y);
+            }
+        }
+        boolean ok = high < 0.05 && waits > 20 && over > 20;
+        if (!ok) bad++;
+        System.out.printf("%s water on a step at the line before the front runs over it: %.2f blocks high at %d points (over it at %d)%n", ok ? "PASS" : "FAIL", high, waits, over);
+    }
+
+    /** The mesh marks the thrown lip, so that no crest that fades out at the sheet's border is taken for one by its number. */
+    private static void lip(double[] p) {
+        SurfField f = field(shores().get("straight coast"), p, 3.4, 9.6, 0);
+        SurfMesh m = new SurfMesh();
+        m.setField(f);
+        SurfTrain t = new SurfTrain(5);
+        double[] span = f.span();
+        t.crests(f.sea.tp(), f.sea.g(), f.sea.spread());
+        t.advance(20 - span[1], 80 - span[0], f.sea.hs(), f.sea.tp(), 0);
+        int lips = 0, bare = 0, fading = 0;
+        for (double s = 58; s <= 76; s += 0.25) {
+            m.build(t, s, p[0] + 25, 3, p[1], 0f, 72, true);
+            for (int i = 0; i < m.indexCount; i++) {
+                int v = m.indices[i] * SurfMesh.STRIDE;
+                float kind = m.vertices[v + SurfMesh.KIND];
+                double y = m.vertices[v + SurfMesh.Y] + m.originY - SurfMesh.LIFT, off = Math.hypot(m.vertices[v + SurfMesh.X] + m.originX - p[0] - 25, m.vertices[v + SurfMesh.Z] + m.originZ - p[1]);
+                boolean marked = m.vertices[v + SurfMesh.THICK] < 0;
+                if (kind < 0.22f || kind > 0.345f || y < 0.25) continue;
+                if (off < 72 - 24) {
+                    lips++;
+                    if (!marked) bare++;
+                } else if (!marked) fading++;
+            }
+        }
+        boolean ok = lips > 1000 && bare == 0 && fading > 100;
+        if (!ok) bad++;
+        System.out.printf("%s the thrown lip is marked: %d of its points without the mark of %d; at the border %d points of other waves have its number, without the mark%n", ok ? "PASS" : "FAIL", bare, lips, fading);
+    }
+
+    /** Grass and plants shorten the run-up, the more the rougher they are; bare sand leaves it as it is, and more water always comes further. */
+    private static void grass(double[] p) {
+        SurfField f = field(shores().get("straight coast"), p, 1.4, 5.3, 0);
+        double[][] far = new double[3][31];
+        for (int kind = 0; kind < 3; kind++) {
+            SurfField g = kind == 0 ? f : field(shores().get("straight coast"), p, 1.4, 5.3, 0);
+            g.rough = new byte[SurfField.N * SurfField.N];
+            java.util.Arrays.fill(g.rough, kind == 0 ? 0 : kind == 1 ? SurfField.GRASS : SurfField.PLANTS);
+            SurfField.Ray r = g.chains.get(0).get(g.chains.get(0).size() / 2);
+            for (int k = 0; k < 31; k++) far[kind][k] = g.through(r, 0.8 * k, 0.2);
+        }
+        boolean ok = true;
+        for (int k = 1; k < 31; k++) {
+            ok &= Math.abs(far[0][k] - 0.8 * k) < 1e-6 && far[1][k] < far[0][k] && far[2][k] < far[1][k];
+            for (int kind = 0; kind < 3; kind++) ok &= far[kind][k] > far[kind][k - 1];
+        }
+        if (!ok) bad++;
+        System.out.printf("%s run-up of 24 blocks: %.1f over sand, %.1f over grass, %.1f through plants%n", ok ? "PASS" : "FAIL", far[0][30], far[1][30], far[2][30]);
     }
 
     /** The count must see it when faces are missing. */

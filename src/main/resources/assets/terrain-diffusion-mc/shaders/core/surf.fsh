@@ -15,9 +15,10 @@ in vec3 toEye;
 in vec2 world;
 in vec3 normal;
 in vec3 light;
-in vec2 drift;
+in vec2 drift;   // (on the sand: how far the line the running water ends in lies ahead, blocks, and which wave's line it is)
 in vec3 tint;
 in vec3 bed;
+in float thrown;
 
 out vec4 fragColor;
 
@@ -42,6 +43,13 @@ float noise(vec2 q) {
     vec2 i = floor(q), f = q - i;
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// Water runs out over sand in rounded tongues that meet in notches (0 there, up to 1 between them), no two alike.
+float tongues(float u, float salt) {
+    u += 0.9 * noise(vec2(0.8 * u, salt));
+    float i = floor(u), p = 2.0 * (u - i) - 1.0;
+    return (1.0 - p * p) * mix(0.35, 1.0, hash(vec2(i, salt + 5.0)));
 }
 
 float lod;     // the level of the patterns whose texels are a pixel's size
@@ -153,13 +161,16 @@ void main() {
         vec3 n = normalize(normal), v = normalize(toEye);
         if (dot(n, v) < 0.0) n = -n;
         bool sand = surf.a > 0.52;
-        float fresh, drawn = 0.0, wet = 1.0;
+        float fresh, drawn = 0.0, wet = 1.0, front = 8.0;
         if (sand) {
             // the edge of what is wet, in small tongues between the paths that tell it; the sand dries from there
             vec2 q = floor(across * 16.0) / 16.0;
             wet = 8.0 * surf.g - 4.0 + 0.55 * (noise(vec2(q.x * 0.8, 3.0)) - 0.5) + 0.30 * (noise(q * vec2(2.3, 1.1) + 20.0) - 0.5);
             if (wet < 0.0) discard;
-            wet = smoothstep(0.0, 1.2, wet);
+            wet = smoothstep(0.0, 0.9, wet);
+            // the line the water itself ends in, the large tongues told by the mesh, the smaller ones on them drawn here (td_photon_surf.glsl)
+            float u = q.x + 23.0 * drift.y;
+            front = drift.x + 0.40 * (tongues(0.62 * u, 121.0) - 0.42) + 0.15 * (tongues(2.1 * u, 122.0) - 0.42) + 0.05 * (tongues(6.7 * u, 123.0) - 0.42);
             fresh = smoothstep(0.35, 0.85, surf.r);
         } else {
             fresh = smoothstep(0.30, 0.85, surf.g);
@@ -169,11 +180,12 @@ void main() {
         float own = sand ? 1.0 : smoothstep(0.0, 0.11, surf.a);
         vec4 water = still();
         // faces lean away from the sky's light and let the light behind them through where they are thin
-        float up = 1.0 - 0.5 * length(n.xz), thick = 4.0 * surf.b;
+        float up = 1.0 - 0.5 * length(n.xz), thick = 4.0 * surf.b * (sand ? 1.0 - exp(-3.0 * max(front, 0.0)) : 1.0);
         float steep = 1.0 - smoothstep(0.5, 0.95, n.y), shine = pow(1.0 - max(dot(n, v), 0.0), 4.0);
         float air = sand ? 0.0 : surf.g;
-        // (the thrown lip: thin, but clear water, with air under it and not the ground)
-        float lip = sand ? 0.0 : (1.0 - smoothstep(0.125, 0.17, surf.a)) * smoothstep(0.05, 0.11, surf.a);
+        // (the thrown lip: thin, but clear water, with air under it and not the ground; the mesh says where, for a wave that
+        // fades out at the sheet's border has the lip's number somewhere, too)
+        float lip = sand ? 0.0 : step(0.001, thrown) * (1.0 - smoothstep(0.125, 0.17, surf.a)) * smoothstep(0.05, 0.11, surf.a);
         vec3 lit = water.rgb * light * mix(1.0, up, 0.9);
         lit = mix(lit, light * vec3(0.30, 0.68, 0.62), max(0.55 * steep * clamp(1.0 - 0.25 * thick, 0.0, 1.0), 0.45 * (1.0 - steep) * (1.0 - 0.6 * lip) * (1.0 - smoothstep(0.3, 3.0, thick))));
         lit = mix(lit, light * vec3(0.52, 0.76, 0.74), 0.5 * air);
@@ -192,7 +204,8 @@ void main() {
         alpha = max(alpha, sandy);
         alpha = mix(alpha, 0.92, max(0.6 * air * deep, 0.7 * steep));
         // (the ground goes down in steps of a block, the water's colour evenly: the deeper, the less of the steps is seen)
-        if (!sand) alpha = max(alpha, 0.94 * smoothstep(0.6, 2.6, thick) * (1.0 - 0.6 * lip));
+        // (and less and less of that further off: the game's own water round the sheet shows its ground)
+        if (!sand) alpha = max(alpha, 0.94 * smoothstep(0.6, 2.6, thick) * (1.0 - 0.6 * lip) * max(1.0 - smoothstep(20.0, 56.0, length(toEye)), step(0.001, thrown)));
         alpha *= wet;
         lit = mix(water.rgb * light, lit, own);
         alpha = mix(water.a, alpha, own);
@@ -202,7 +215,9 @@ void main() {
             vec2 q = floor(across * 16.0) / 16.0;
             float ripple = noise(q * vec2(1.1, 2.9) + 30.0) * 0.6 + noise(q * vec2(3.1, 6.3) + 70.0) * 0.4;
             float sheen = wet * (0.10 + 0.60 * shine + runs * (0.06 + 0.30 * smoothstep(0.50, 0.80, ripple)));
-            vec4 film = vec4(vec3(0.03, 0.04, 0.05) * light, 1.0) * 0.22 * wet;
+            // (it shines where the water has just left it; then it drinks the film, and is only dark)
+            sheen *= 0.12 + 0.88 * exp(0.8 * min(front, 0.0));
+            vec4 film = vec4(vec3(0.03, 0.04, 0.05) * light, 1.0) * 0.30 * wet;
             film = mix(film, vec4(water.rgb * light, 1.0), 0.28 * runs * wet);
             film = mix(film, vec4(mix(FogColor.rgb, vec3(0.82, 0.90, 0.98) * light, 0.4), 1.0), min(sheen, 0.85));
             lit = film.rgb / max(film.a, 1e-3);
@@ -223,6 +238,14 @@ void main() {
                 }
                 grain = mix(grain, smoothstep(0.1, 0.9, clot), roll);
                 c = mix(c, 1.0 - 0.7 * smoothstep(0.22, 0.05, clot) * (1.0 - 0.7 * smoothstep(0.9, 1.0, foam)), roll);
+            }
+            if (sand) {
+                // (a hand's breadth of froth along that line while it runs up, a thread when it comes to rest)
+                vec2 q = floor(across * 16.0) / 16.0;
+                float u = q.x + 23.0 * drift.y, inside = step(0.0, front);
+                float broad = max((0.03 + 0.34 * noise(vec2(1.3 * u, 2.0)) * noise(vec2(0.37 * u, 4.0))) * (0.3 + 1.2 * fresh), 0.045);
+                float bits = 0.6 * noise(q * 5.0 + 17.0) + 0.4 * hash(floor(across * 16.0) + 31.0);
+                c = max(c * mix(0.3 * (1.0 - smoothstep(0.15, 0.4, foam)), 1.0, inside), inside * step(front + 0.10 * (bits - 0.5), broad) * smoothstep(0.08, 0.45, foam) * (0.72 + 0.28 * bits));
             }
             lit = mix(lit, light * (0.74 + 0.24 * grain) * (0.84 + 0.16 * n.y), c);
             // (old foam is a thin veil)

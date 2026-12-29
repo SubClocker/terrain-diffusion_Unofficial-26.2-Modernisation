@@ -29,6 +29,18 @@ vec3 td_water_absorption() {
     return a;
 }
 
+// The way the light has come through still water (blocks) to the place that a straight look down through it meets after so many:
+// bent at the surface (index 1.33) it comes up steeply however flat the look is, so shallow water stays clear far out. Where
+// it is deep the straight way is kept: nothing of the ground comes up from there.
+float td_water_bent(float bent, float straight, float deep) {   // (the two ways; the change by their inverse: the straight one may have no end)
+    float t = smoothstep(5.0, 11.7, deep);
+    return t >= 1.0 ? straight : 1.0 / mix(1.0 / max(bent, 0.01), 1.0 / max(straight, 0.01), t);
+}
+float td_water_bent(float straight, float down) {
+    float deep = straight * down;
+    return td_water_bent(deep / sqrt(1.0 - 0.5625 * (1.0 - down * down)), straight, deep);
+}
+
 const float TD_WATER_WET = 0.2;   // how much darker the ground is under water than dry, beyond what the water takes
 
 float td_water_through = 1.0;   // the share of red light this pixel's water lets through (gbuffers_water)

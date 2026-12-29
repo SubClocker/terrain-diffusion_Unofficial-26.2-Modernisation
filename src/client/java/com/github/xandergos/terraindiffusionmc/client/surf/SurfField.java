@@ -75,6 +75,9 @@ public final class SurfField {
         public boolean cliff;
         /** Where its wall stands (samples from the start) and how high it is, worked out when first needed. */
         float wall = -1, wallTop;
+        /** How much of the front's speed squared each block past the shore line takes beyond what sand does (a share, 1 / block); null: nothing grows there. */
+        private float[] slows;
+        private volatile boolean told;
         /** 0 at the ends of a chain, 1 away from them: waves fade to nothing there. */
         public float edge = 1f;
         /** 0 where the drawn surf ends (its seaward border, chunks not loaded), 1 {@link #BLEND} blocks from there. */
@@ -137,6 +140,15 @@ public final class SurfField {
     private double crest;
     /** The ground's colour under each block of the window ({@link SurfMesh#bed}); null: not told. */
     public byte[] bed;
+    /**
+     * What the water that runs up the shore has to get through on each block of the window, thousandths of Manning's roughness; 0 bare
+     * ground, null: not told. Grass as measured over a grassy knoll (Bretschneider 1980: 0.046, from wind profiles); plants that stand on the
+     * ground are rougher, by how much is our own choice.
+     */
+    public byte[] rough;
+    static final byte GRASS = 46, PLANTS = 100;
+    /** Manning's roughness of the sand, which the run-up measured on beaches has in it already. */
+    private static final double SAND = 0.020;
     public final Sea sea;
     public final List<List<Ray>> chains = new ArrayList<>();
     /** Ground over the water's surface (blocks), distance to the shore (blocks, positive in the water), depth felt. */
@@ -596,9 +608,88 @@ public final class SurfField {
         return shelter[j * M + i];
     }
 
+    /**
+     * The water's depth in each block of the window as the surf shows it: the steps of the ground evened out, running out to the shore,
+     * at most {@link Bathymetry#DOWN}. As deep as that, too, is what is not loaded, and by degrees the {@link #UNSEEN} blocks before it and
+     * before the window's border: the ground sinks out of sight there. 0 on land; null: nothing is known of its colour, or all is deep.
+     */
+    float[] shown() {
+        if (bed == null) return null;
+        float[] deep = new float[N * N], wet = new float[N * N];
+        boolean some = false;
+        for (int k = 0; k < deep.length; k++) {
+            boolean water = !(ground[k] >= 0);
+            wet[k] = water ? 1 : 0;
+            deep[k] = !water ? 0 : Float.isNaN(ground[k]) ? Bathymetry.DOWN : Math.min(Bathymetry.DOWN, -ground[k]);
+            some |= water && deep[k] < Bathymetry.DOWN;
+        }
+        if (!some) return null;
+        // (only the water's own blocks: a quay or a cliff makes the water before it no shallower)
+        float[] sum = blur(blur(deep, 2), 2), of = blur(blur(wet, 2), 2);
+        for (int j = 0; j < N; j++) {
+            for (int i = 0; i < N; i++) {
+                int k = j * N + i;
+                if (wet[k] == 0) continue;
+                float even = sum[k] / Math.max(of[k], 1e-3f), way = Math.max(0, dist[k]), out = (0.3f + 0.12f * way) * way;
+                if (even > out) even += (out - even) * (1 - (float) SurfMesh.smooth01((deep[k] - out - 1.2) / 1.5));
+                double rim = Math.min(Math.min(i, N - 1 - i), Math.min(j, N - 1 - j));
+                if (loaded != null) rim = Math.min(rim, Math.sqrt(loaded[k]) - 1);
+                deep[k] = Bathymetry.DOWN - (Bathymetry.DOWN - even) * (float) SurfMesh.smooth01(rim / UNSEEN);
+            }
+        }
+        // (a shader reads it between the blocks' middles: the last half of a block before the land goes by the water beside it)
+        for (int k = N + 1; k < deep.length - N - 1; k++) {
+            if (wet[k] != 0) continue;
+            float s = 0, w = 0;
+            for (int d = 0; d < 9; d++) {
+                int q = k + (d / 3 - 1) * N + d % 3 - 1;
+                s += wet[q] * deep[q];
+                w += wet[q];
+            }
+            if (w > 0) deep[k] = s / w;
+        }
+        return deep;
+    }
+
+    private static final double UNSEEN = 20;
+
     float groundAt(double x, double z) {
         int i = (int) Math.floor(x) - ox, j = (int) Math.floor(z) - oz;
         return i < 0 || j < 0 || i >= N || j >= N ? UNKNOWN : ground[j * N + i];
+    }
+
+    /**
+     * How far water comes over ground with plants that would run up {@code reach} blocks of bare sand. The slope takes from the square of its speed
+     * the same on every block, what grows there a share of it: 2 g n2 / h^(4/3), Manning's friction for water {@code deep} blocks deep.
+     */
+    double through(Ray r, double reach, double deep) {
+        if (rough == null || reach <= 0) return reach;
+        if (!r.told) {
+            float[] slows = new float[r.n - r.shore];
+            boolean any = false;
+            for (int k = 0; k < slows.length; k++) {
+                int i = (int) Math.floor(r.x[r.shore + k]) - ox, j = (int) Math.floor(r.z[r.shore + k]) - oz;
+                double n = i < 0 || j < 0 || i >= N || j >= N ? 0 : rough[j * N + i] / 1000.0;
+                slows[k] = (float) (2 * 9.81 * Math.max(0, n * n - SAND * SAND));
+                any |= slows[k] > 0;
+            }
+            r.slows = any ? slows : null;
+            r.told = true;
+        }
+        if (r.slows == null) return reach;
+        double left = reach, thin = Math.pow(deep, -4 / 3.0);
+        for (int k = 0; k < r.slows.length; k++) {
+            double share = r.slows[k] * thin;
+            if (share < 1e-4) {
+                if (left <= 1) return k + left;
+                left -= 1;
+            } else {
+                double after = (left + 1 / share) * Math.exp(-share) - 1 / share;
+                if (after <= 0) return k + Math.log(1 + left * share) / share;
+                left = after;
+            }
+        }
+        return r.slows.length;
     }
 
     // --- paths ----------------------------------------------------------------------------------
