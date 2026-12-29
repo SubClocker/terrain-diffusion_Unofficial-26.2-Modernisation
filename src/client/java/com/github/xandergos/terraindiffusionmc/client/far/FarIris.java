@@ -82,6 +82,9 @@ public final class FarIris {
     private static final int MOST_BLOCKS = 4 * FarBlocks.ACROSS * FarBlocks.DOWN;
     /** Whether the ground of this picture is drawn as blocks: the sea goes with it. */
     private static boolean asBlocks;
+    /** When they were wanted last; so long (nanoseconds) what is known of them is kept for a change of mind. */
+    private static long wantedAt;
+    private static final long KEPT = 60_000_000_000L;
     private static boolean seaDue;
     private static int width, height;
     private static int depthTex, solidTex, heightTex, colourTex, grid, patches;
@@ -217,6 +220,7 @@ public final class FarIris {
         seaDue = false;
         for (Matrix4f g : GAPS) g.zero();
         gap = new FarGap();
+        BLOCKS.forget();
         if (!filled) return;
         width = 0;   // (made anew, and so empty, with the next question)
         depth();
@@ -244,7 +248,10 @@ public final class FarIris {
             depth();
             hold(rings);
             gaps(eye);
-            boolean blocks = asBlocks = list(eye, ClientSettings.farBlocks() && blocks(pipeline));
+            boolean want = ClientSettings.farBlocks() && blocks(pipeline);
+            if (want) wantedAt = System.nanoTime();
+            else if (System.nanoTime() - wantedAt > KEPT) BLOCKS.forget();
+            boolean blocks = asBlocks = list(eye, want);
             if (target == null) {
                 target = pipeline.createDHFramebuffer(program.source, false);
                 target.addDepthAttachmentBypass(depthTex);

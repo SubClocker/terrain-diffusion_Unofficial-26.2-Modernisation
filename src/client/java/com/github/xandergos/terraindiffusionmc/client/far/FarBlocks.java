@@ -140,12 +140,19 @@ final class FarBlocks {
         bx = (int) Math.floor(x);
         bz = (int) Math.floor(z);
         picture++;
-        long begun = System.nanoTime(), until = begun + Math.max(LEAST, Math.min(1_000_000_000L, (long) (PART * (begun - before))));
-        before = begun;
+        long now = System.nanoTime(), time = Math.max(LEAST, Math.min(1_000_000_000L, (long) (PART * (now - before))));
+        before = now;
         if (coming == null && (land == null || !land.of(rings))) coming = new FarTops(rings, land);
         if (coming != null && !coming.more()) {
             int n = look(coming, others), k = 0;
-            while (k < n && (has(others, seen[k]) || System.nanoTime() < until)) take(coming, others, seen[k++], card);
+            long until = System.nanoTime() + time;
+            // (one at least, however slow the computer is)
+            for (boolean made = false; k < n; k++) {
+                boolean there = has(others, seen[k]);
+                if (!there && made && System.nanoTime() >= until) break;
+                take(coming, others, seen[k], card);
+                made |= !there;
+            }
             if (k == n) {
                 for (Patch p : patches.values()) free[rooms++] = p.room;
                 patches.clear();
