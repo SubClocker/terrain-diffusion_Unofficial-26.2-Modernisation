@@ -82,8 +82,13 @@ Bogs carry pine, birch, black spruce and larch, which live on rain alone; alder 
 have ground water. Prairies have oaks, cottonwoods and willows and no pines.
 
 A wood is the same whichever way you come to it. Where the stilts, roots or boughs of two trees want the same place, the thicker
-wood takes it, not the tree that was made first, and the lowest blocks of every trunk stay its own. This holds for land that
-is being made; a tree that a player plants, and every tree that grows, still goes round the wood that stands there already.
+wood takes it, not the tree that was made first, and the lowest blocks of every trunk stay its own. Lianas and beards of moss
+hang from one crown only in every column, give way to the wood and leaves of other trees and end two to three blocks above the
+ground. Grass, flowers, canes, bamboo and small shrubs make room for the wood and leaves of a tree as well; a cane of bamboo ends
+under the lowest leaves over it. Loose stones and sticks take their place by the map, not by what a neighbour's roots have
+covered. This holds for land that is being made; a tree that a player plants, and every tree that grows, still goes round the
+wood that stands there already. One thing still depends on the way you come: the game's own patches of sand, clay and gravel
+under water, where one of them reaches over the border of a chunk.
 
 **Height follows the place.** Trees reach their full height where the summer brings about 1,200 degree days over 5 °C, about
 two thirds of it in the far north and less than half at the tree line. Trees of dry ground stay low on bogs (two fifths of

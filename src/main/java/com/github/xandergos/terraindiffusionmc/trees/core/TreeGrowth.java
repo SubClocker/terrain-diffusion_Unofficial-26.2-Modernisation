@@ -153,6 +153,11 @@ public final class TreeGrowth {
         return ((y - Y0) * W + z + RX) * W + x + RX;
     }
 
+    /** Whether a place has leaves of this tree, once it is finished. */
+    public boolean leafy(int x, int y, int z) {
+        return inside(x, y, z) && leaf[cell(x, y, z)] > 2;
+    }
+
     private static boolean inside(int x, int y, int z) {
         return x >= -RX && x <= RX && z >= -RX && z <= RX && y >= Y0 && y <= Y1;
     }

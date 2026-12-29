@@ -5,16 +5,25 @@ import com.github.xandergos.terraindiffusionmc.trees.core.Neighbours;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import com.github.xandergos.terraindiffusionmc.village.GrowthCheck;
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -36,6 +45,7 @@ public final class TreesMeetCheck {
         GrowthCheck.prepare(args[0]);
         GrowthCheck.country(2);
         NearChunksCheck.register();
+        tags();
         LevelAccessor level = level();
         List<TreeForm> forms = List.copyOf(new TreeMap<>(TreeForm.all()).values());
         boolean bad = false;
@@ -50,12 +60,16 @@ public final class TreesMeetCheck {
                 int n = 0;
                 Set<Long> all = new HashSet<>(one.keySet());
                 all.addAll(other.keySet());
-                for (long p : all) if (!java.util.Objects.equals(one.get(p), other.get(p))) n++;
+                for (long p : all) if (!Objects.equals(one.get(p), other.get(p))) n++;
                 if (n > 0) apart++;
                 blocks += n;
-                for (Map<Long, BlockState> m : List.of(one, other)) for (LivingTreePlacer.Plan p : two)
-                    if (!(m.getOrDefault(p.foot.asLong(), Blocks.AIR.defaultBlockState()).getBlock() instanceof LivingWoodBlock)) lost++;
-                if (one.size() < alone(level, two[0]) + alone(level, two[1])) met++;
+                int sum = 0;
+                for (LivingTreePlacer.Plan p : two) {
+                    Map<Long, BlockState> alone = made(level, p);
+                    sum += alone.size();
+                    if (stands(alone, p)) for (Map<Long, BlockState> m : List.of(one, other)) if (!stands(m, p)) lost++;
+                }
+                if (one.size() < sum) met++;
                 if (n > 0 && !first && apart <= 5) System.out.println("    " + two[0].form.id + " and " + two[1].form.id + ", " + two[1].foot.toShortString() + ": " + n + " blocks differ");
             }
             System.out.println("  " + (first ? "the first one keeps its place: " : "") + pairs + " pairs of trees, " + met + " of them run into one another: " + apart + " pairs differ between the two orders, in " + blocks + " blocks; trees without a foot " + lost);
@@ -63,6 +77,13 @@ public final class TreesMeetCheck {
         }
         System.out.println(bad ? "FAILED" : "passed: two trees give the same land whichever comes first, and this test sees it where they do not");
         if (bad) System.exit(1);
+    }
+
+    /** Without a game the tags of the blocks are empty: leaves get theirs, all others none. */
+    private static void tags() throws ReflectiveOperationException {
+        Method bind = Holder.Reference.class.getDeclaredMethod("bindTags", Collection.class);
+        bind.setAccessible(true);
+        for (Block b : BuiltInRegistries.BLOCK) bind.invoke(b.builtInRegistryHolder(), b instanceof LeavesBlock ? List.of(BlockTags.LEAVES) : List.of());
     }
 
     private static LivingTreePlacer.Plan plan(TreeForm form, long seed, int x, int z) {
@@ -82,13 +103,33 @@ public final class TreesMeetCheck {
         for (LivingTreePlacer.Plan p : trees) {
             Neighbours none = new Neighbours();
             none.begin(p.height, Math.max(1f, p.form.crown(p.height, p.form.radiusOpen)));
+            p.beards = true;
+            p.hangs = (x, z) -> {
+                for (LivingTreePlacer.Plan o : trees) {
+                    float d = out(o, x, z) - out(p, x, z);
+                    if (o != p && hung(o.form) && (d < 0 || d == 0 && o.foot.getX() < p.foot.getX())) return false;
+                }
+                return true;
+            };
             if (LivingTreePlacer.place(level, p, none)) for (int y = 0; y < 4; y++) FEET.add(p.foot.above(y).asLong());
         }
-        return new HashMap<>(SET);
+        Map<Long, BlockState> all = new HashMap<>(SET);
+        all.values().removeIf(BlockState::isAir);
+        return all;
     }
 
-    private static int alone(LevelAccessor level, LivingTreePlacer.Plan p) {
-        return made(level, p).size();
+    private static float out(LivingTreePlacer.Plan p, int x, int z) {
+        int dx = x - p.foot.getX(), dz = z - p.foot.getZ();
+        return (dx * dx + dz * dz) / Hangings.reach(p.form, p.height);
+    }
+
+    private static boolean hung(TreeForm f) {
+        return f.flag("vine") + f.flag("moss") > 0f;
+    }
+
+    private static boolean stands(Map<Long, BlockState> all, LivingTreePlacer.Plan p) {
+        BlockState foot = all.get(p.foot.asLong());
+        return foot != null && foot.getBlock() instanceof LivingWoodBlock;
     }
 
     /** Air over the ground, and what has been set. */
@@ -104,6 +145,7 @@ public final class TreesMeetCheck {
                 yield true;
             }
             case "getMinY" -> -64;
+            case "getRandom" -> RandomSource.create(1);
             case "getHeight" -> 384;
             default -> {
                 if (m.isDefault()) yield InvocationHandler.invokeDefault(o, m, a);

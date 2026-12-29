@@ -189,6 +189,17 @@ public enum CrownKind {
         return leaf == Leaf.BUSH || leaf == Leaf.WANDS || leaf == Leaf.PADS || leaf == Leaf.JOINTS;
     }
 
+    /**
+     * Whether it also grows among the plants of the ground ({@code crown:} in species_v1.txt), which give way to the trees round them
+     * while land is made.
+     */
+    public boolean low() {
+        return switch (this) {
+            case HEATHER, BILBERRY, CUSHION, TUFT_HEATH, COTTONGRASS, CROWBERRY, CLOUDBERRY, REINDEER_LICHEN -> true;
+            default -> false;
+        };
+    }
+
     public static CrownKind of(String id) {
         for (CrownKind k : values()) if (k.id.equals(id)) return k;
         return null;

@@ -59,8 +59,8 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
         ).apply(i, Config::new));
     }
 
-    /** The pools of our biomes by their numbers; null for most. */
-    private record Pools(Registry<Biome> of, Config[][] byId) {
+    /** The pools of our biomes by their numbers, null for most, and the pattern of each in the world of this seed. */
+    private record Pools(Registry<Biome> of, long seed, Config[][] byId, FastNoiseLite[][] noise) {
     }
 
     private static volatile Pools pools;
@@ -79,9 +79,9 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
         LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.peekTile(qx, qz);
         if (d == null || d.biomeIds == null) return false;
         int id = d.biomeIds[Math.min(d.height - 1, Math.floorMod(qz, size))][Math.min(d.width - 1, Math.floorMod(qx, size))];
-        Config[][] all = pools(level.registryAccess().lookupOrThrow(Registries.BIOME));
-        if (id < 0 || id >= all.length || all[id] == null) return false;
-        for (Config c : all[id]) if (deep(noise(level, c), c, x, z)) return true;
+        Pools all = pools(level);
+        if (id < 0 || id >= all.byId.length || all.byId[id] == null) return false;
+        for (int i = 0; i < all.byId[id].length; i++) if (deep(all.noise[id][i], all.byId[id][i], x, z)) return true;
         return false;
     }
 
@@ -95,9 +95,10 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
         return ColumnFeatureUtil.mapGround(x, z, none);
     }
 
-    private static Config[][] pools(Registry<Biome> of) {
+    private static Pools pools(WorldGenLevel level) {
+        Registry<Biome> of = level.registryAccess().lookupOrThrow(Registries.BIOME);
         Pools p = pools;
-        if (p != null && p.of == of) return p.byId;
+        if (p != null && p.of == of && p.seed == level.getSeed()) return p;
         TDBiome[] ours = TDBiome.values();
         Config[][] byId = new Config[ours.length + 1][];
         for (TDBiome t : ours) {
@@ -112,8 +113,15 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
             if (t.id() >= byId.length) byId = java.util.Arrays.copyOf(byId, t.id() + 1);
             byId[t.id()] = l.toArray(new Config[0]);
         }
-        pools = new Pools(of, byId);
-        return byId;
+        FastNoiseLite[][] noise = new FastNoiseLite[byId.length][];
+        for (int i = 0; i < byId.length; i++) {
+            if (byId[i] == null) continue;
+            noise[i] = new FastNoiseLite[byId[i].length];
+            for (int k = 0; k < noise[i].length; k++) noise[i][k] = noise(level, byId[i][k]);
+        }
+        p = new Pools(of, level.getSeed(), byId, noise);
+        pools = p;
+        return p;
     }
 
     /** periglacial: the model-made bog pools, flarks and polygon ponds replace these noise pools */
@@ -235,7 +243,7 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
     }
 
     /** The same for a column of the next chunk, by the map: dry ground, and none of the four beside it lies lower. */
-    private static boolean flat(int x, int z, int h) {
+    static boolean flat(int x, int z, int h) {
         return ColumnFeatureUtil.mapGround(x, z, h + 1) == h + 1
                 && ColumnFeatureUtil.mapSurface(x + 1, z, h + 1) > h && ColumnFeatureUtil.mapSurface(x - 1, z, h + 1) > h
                 && ColumnFeatureUtil.mapSurface(x, z + 1, h + 1) > h && ColumnFeatureUtil.mapSurface(x, z - 1, h + 1) > h;

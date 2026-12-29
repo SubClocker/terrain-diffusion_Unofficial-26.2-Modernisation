@@ -4,23 +4,32 @@ import com.github.xandergos.terraindiffusionmc.trees.block.CrownBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
+import com.github.xandergos.terraindiffusionmc.trees.block.SeedlingBlock;
 import com.github.xandergos.terraindiffusionmc.trees.core.CrownKind;
 import com.github.xandergos.terraindiffusionmc.trees.core.FallenStem;
 import com.github.xandergos.terraindiffusionmc.trees.core.Neighbours;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeGrowth;
 import com.github.xandergos.terraindiffusionmc.trees.core.Wood;
+import com.github.xandergos.terraindiffusionmc.worldgen.decor.GroundDecorBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.BigDripleafBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.LeafLitterBlock;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.SugarCaneBlock;
+import net.minecraft.world.level.block.VegetationBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BambooLeaves;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,6 +48,11 @@ public final class LivingTreePlacer {
 
         /** Whether roots may show there. */
         boolean soil(int x, int z);
+    }
+
+    /** Columns of the world. */
+    public interface Columns {
+        boolean at(int x, int z);
     }
 
     /** One tree to be placed. */
@@ -69,6 +83,13 @@ public final class LivingTreePlacer {
         public int minX = Integer.MIN_VALUE, minZ = Integer.MIN_VALUE, maxX = Integer.MAX_VALUE, maxZ = Integer.MAX_VALUE;
         /** Blocks of lianas, moss and pods that came with the tree placed last. */
         public int hung;
+        /**
+         * New land: the columns in which lianas and beards of this tree may hang; null: all. Where crowns overlap each column belongs
+         * to one tree, else the first one made would have it.
+         */
+        public Columns hangs;
+        /** New land: whether trees round it wear beards of moss, which end above its leaves. */
+        public boolean beards;
         /** Set while a wild tree is placed: the air over the ways round it. A kept tree has its {@link #limits} for that. */
         WayRoom ways;
 
@@ -95,6 +116,7 @@ public final class LivingTreePlacer {
             broken = 999f;
             bark = girth = 1f;
             limits = null;
+            hangs = null;
         }
     }
 
@@ -196,7 +218,7 @@ public final class LivingTreePlacer {
             if (plan.limits != null || g.wx[i] != 0 || g.wz[i] != 0 || g.wy[i] > 3 || g.wy[i] < 0) continue;
             BlockState there = level.getBlockState(p.set(fx, fy + g.wy[i], fz));
             // in new land the stilts and boughs of a tree that came first are no hindrance: the wood of the two is sorted out below
-            if (!replaceable(there) && !(making && there.getBlock() instanceof LivingWoodBlock)) return false;
+            if (!replaceable(there) && !(making && (there.getBlock() instanceof LivingWoodBlock || yields(level, p, there)))) return false;
         }
         LivingWood own = LivingWood.get(plan.form.wood), bare = LivingWood.get("weathered");
         LivingWood wood = plan.charred ? LivingWood.get("charred") : own;
@@ -214,15 +236,16 @@ public final class LivingTreePlacer {
             if (making && old.getBlock() instanceof LivingWoodBlock && !mid) {
                 boolean foot = !plan.dead && g.wx[i] == 0 && g.wz[i] == 0 && g.wy[i] >= 0 && g.wy[i] <= 3;
                 if (!foot && !stronger(now, old, level, p)) continue;
-            } else if (!ground && !replaceable(old) && !(old.is(Blocks.BAMBOO) && lop(level, p))) continue;
+            } else if (!ground && !replaceable(old) && !(making && yields(level, p, old))) continue;
             if (!mid && planted(old)) continue;
             // a pool of the next chunk, dug already or not: the wood stands in its water where it would stand in the soil, and nowhere else
             if (making && old.is(Blocks.WATER) && (g.wy[i] > 0 || Wood.kind(g.w[i]) == Wood.BRANCH)) {
                 int soil = site.ground(g.wx[i], g.wz[i]);
                 if (soil != NONE && g.wy[i] < soil) continue;
             }
-            if (old.is(BlockTags.LEAVES) || Hangings.hangs(old)) s.changed.add(p.asLong());
+            if (!making && (old.is(BlockTags.LEAVES) || Hangings.hangs(old))) s.changed.add(p.asLong());
             level.setBlock(p, now, FLAGS);
+            if (making) taken(level, plan::within, p, old);
         }
         CrownKind crown = CrownKind.of(plan.form.crown);
         for (int i = 0; crown != null && i < g.crownCount; i++) {
@@ -230,9 +253,12 @@ public final class LivingTreePlacer {
             BlockState old = level.getBlockState(p);
             if (level.isOutsideBuildHeight(p) || planted(old) || plan.low(p.getX(), p.getY(), p.getZ())) continue;
             BlockState st = LivingBlocks.crown(crown, g.ks[i], old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER));
-            if (making && old.getBlock() instanceof LivingWoodBlock ? !stronger(st, old, level, p) : !replaceable(old)) continue;
-            if (old.is(BlockTags.LEAVES) || Hangings.hangs(old)) s.changed.add(p.asLong());
+            boolean foot = making && !plan.dead && g.kx[i] == 0 && g.kz[i] == 0 && g.ky[i] >= 0 && g.ky[i] <= 3;
+            if (making && old.getBlock() instanceof LivingWoodBlock ? !foot && !stronger(st, old, level, p) : !replaceable(old) && !(making && yields(level, p, old))) continue;
+            if (making && !foot && crown.low() && old.is(BlockTags.LEAVES)) continue;
+            if (!making && (old.is(BlockTags.LEAVES) || Hangings.hangs(old))) s.changed.add(p.asLong());
             level.setBlock(p, st, FLAGS);
+            if (making) taken(level, plan::within, p, old);
         }
         if (g.leavesCount > 0) {
             BlockState a = leaves(plan.form.leaves), b = plan.form.leaves2.isEmpty() ? a : leaves(plan.form.leaves2);
@@ -241,20 +267,22 @@ public final class LivingTreePlacer {
                     p.set(fx + g.lx[i], fy + g.ly[i], fz + g.lz[i]);
                     if (level.isOutsideBuildHeight(p)) continue;
                     BlockState old = level.getBlockState(p);
-                    if (!replaceable(old) || plan.low(p.getX(), p.getY(), p.getZ())) continue;
+                    if (!replaceable(old) && !(making && yields(level, p, old)) || plan.low(p.getX(), p.getY(), p.getZ())) continue;
                     int l = g.l[i];
                     // a sick crown keeps leaves on the twigs only
                     if (plan.thin > 0f && ((l & 7) > 1 || speck(plan.seed, i + 67000) > plan.thin)) continue;
-                    if (Hangings.hangs(old)) s.changed.add(p.asLong());
+                    if (!making && Hangings.hangs(old)) s.changed.add(p.asLong());
                     BlockState st = ((l & 8) != 0 ? b : a).setValue(LeavesBlock.DISTANCE, Math.max(1, l & 7));
                     if (!old.getFluidState().isEmpty()) st = st.setValue(BlockStateProperties.WATERLOGGED, true);
                     if (old.getBlock() instanceof LeavesBlock && !nearer(st, old)) continue;
                     level.setBlock(p, st, FLAGS);
+                    if (making && !(old.getBlock() instanceof LeavesBlock)) taken(level, plan::within, p, old);
                 }
             }
         }
         if (!s.changed.isEmpty()) Hangings.settle(level, s.changed);
-        if (!plan.dead && plan.thin == 0f && plan.limits == null) plan.hung = Hangings.add(level, plan, g);
+        if (making && plan.beards) Hangings.trim(level, plan, g);
+        if (!plan.dead && plan.thin == 0f && plan.limits == null) plan.hung = Hangings.add(level, plan, g, making ? site : null);
         return true;
     }
 
@@ -312,20 +340,22 @@ public final class LivingTreePlacer {
             return g == Integer.MIN_VALUE ? FallenStem.Ground.NONE : g - fy;
         };
         s.ways.begin(fx, fz);
+        boolean fresh = !(level instanceof net.minecraft.server.level.ServerLevel);
         boolean laid = false;
         for (int t = 0; t < 4 && !laid; t++) {
             laid = f.lay(under, angle + (t + 1) / 2 * (t % 2 == 0 ? 0.45f : -0.45f), length, radius, rot, roots, seed);
             for (int i = 0; i < f.stem && laid; i++) {
                 BlockState old = level.getBlockState(p.set(fx + f.x[i], fy + f.y[i], fz + f.z[i]));
-                laid = !level.isOutsideBuildHeight(p) && !old.is(BlockTags.LEAVES) && old.getFluidState().isEmpty() && replaceable(old) && !s.ways.way(p.getX(), p.getZ());
+                laid = !level.isOutsideBuildHeight(p) && !old.is(BlockTags.LEAVES) && old.getFluidState().isEmpty() && (replaceable(old) || fresh && yields(level, p, old)) && !s.ways.way(p.getX(), p.getZ());
             }
         }
         if (!laid) return false;
         for (int i = 0; i < f.count; i++) {
             BlockState old = level.getBlockState(p.set(fx + f.x[i], fy + f.y[i], fz + f.z[i]));
-            if (level.isOutsideBuildHeight(p) || !replaceable(old)) continue;
-            clear(level, p, old);
+            if (level.isOutsideBuildHeight(p) || !replaceable(old) && !(fresh && yields(level, p, old))) continue;
+            if (!fresh) clear(level, p, old);
             level.setBlock(p, LivingBlocks.state(wood, f.w[i], old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER)), FLAGS);
+            if (fresh) taken(level, (x, z) -> ground.at(x, z) != Integer.MIN_VALUE, p, old);
         }
         for (int i = 0; mossy && i < f.stem; i++) {
             if (com.github.xandergos.terraindiffusionmc.trees.core.Wood.radius(f.w[i]) < 8 || speck(seed, i + 40) > 0.55f) continue;
@@ -352,19 +382,66 @@ public final class LivingTreePlacer {
         return g == Integer.MIN_VALUE ? NONE : g - fy;
     }
 
-    /** New land only: a limb stops the bamboo stem that would stand in its way, which else would cut the limb in two. */
-    private static boolean lop(LevelAccessor level, BlockPos.MutableBlockPos p) {
-        if (level instanceof net.minecraft.server.level.ServerLevel) return false;
-        int x = p.getX(), y = p.getY(), z = p.getZ(), top = y;
-        while (level.getBlockState(p.set(x, top + 1, z)).is(Blocks.BAMBOO)) top++;
-        for (int i = top; i >= y; i--) level.setBlock(p.set(x, i, z), Blocks.AIR.defaultBlockState(), FLAGS);
-        for (int i = 1; i <= 3; i++) {
-            BlockState s = level.getBlockState(p.set(x, y - i, z));
-            if (!s.is(Blocks.BAMBOO)) break;
-            level.setBlock(p, s.setValue(BlockStateProperties.BAMBOO_LEAVES, i == 1 ? BambooLeaves.LARGE : BambooLeaves.SMALL), FLAGS);
+    /**
+     * What a tree takes the place of while land is made, as it always does with grass: where a limb or the leaves of a tree reach the
+     * ground, or a cane, it must not matter which of the two was there first. A shrub of its own stays, and so do crops.
+     */
+    private static boolean yields(LevelAccessor level, BlockPos p, BlockState s) {
+        Block b = s.getBlock();
+        if (b instanceof CrownBlock) return CrownBlock.kind(s).low() && !feet.test(level, p);
+        return b instanceof VegetationBlock && !(b instanceof CropBlock) || b instanceof SugarCaneBlock || b instanceof BigDripleafBlock || b == Blocks.BAMBOO || Hangings.loose(s);
+    }
+
+    /** While land is made: a tree has taken a place where {@code old} was; what hung from it or stood on it goes too, as if it had never been. */
+    private static void taken(LevelAccessor level, Columns within, BlockPos at, BlockState old) {
+        if (old.isAir()) return;
+        Hangings.cut(level, within, at, old);
+        if (old.is(BlockTags.SUBSTRATE_OVERWORLD)) {
+            // a root in the place of the soil: what grew on it finds none there, whichever came first (fallen leaves lie on anything)
+            BlockPos above = at.above();
+            BlockState on = level.getBlockState(above);
+            if (on.getBlock() instanceof GroundDecorBlock || !(on.getBlock() instanceof LeafLitterBlock) && !Hangings.loose(on) && yields(level, above, on)) {
+                gone(level, above);
+                taken(level, within, above, on);
+            }
+            return;
         }
-        p.set(x, y, z);
-        return true;
+        Block b = old.getBlock();
+        if (b instanceof SeedlingBlock) LivingTrees.forget(level, at);
+        boolean tall = b instanceof DoublePlantBlock;
+        if (!tall && !(b instanceof SugarCaneBlock) && !(b instanceof BigDripleafBlock) && b != Blocks.BAMBOO) return;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        if (tall && old.getValue(DoublePlantBlock.HALF) == DoubleBlockHalf.UPPER) gone(level, p.setWithOffset(at, 0, -1, 0));
+        else for (p.setWithOffset(at, 0, 1, 0); level.getBlockState(p).is(b); p.move(0, 1, 0)) gone(level, p);
+        if (b != Blocks.BAMBOO) return;
+        int n = 0;
+        while (level.getBlockState(p.setWithOffset(at, 0, -n - 1, 0)).is(b)) n++;
+        if (n > 0) cane(level, at.below(n), n);
+    }
+
+    private static void gone(LevelAccessor level, BlockPos p) {
+        level.setBlock(p, level.getFluidState(p).createLegacyBlock(), FLAGS);
+    }
+
+    /** While land is made: whether bamboo may grow through a place: nothing is there but what hangs from a tree. */
+    public static boolean caneRoom(BlockState s) {
+        return s.isAir() || Hangings.hangs(s);
+    }
+
+    /** While land is made: a cane of bamboo of this many blocks, its leaves at the top as in the game. */
+    public static void cane(LevelAccessor level, BlockPos foot, int n) {
+        BlockState stem = Blocks.BAMBOO.defaultBlockState().setValue(BlockStateProperties.AGE_1, 1);
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < n; i++) {
+            int top = n < 4 ? 9 : n - 1 - i;
+            BlockState now = top > 2 ? stem : stem.setValue(BlockStateProperties.BAMBOO_LEAVES, top < 2 ? BambooLeaves.LARGE : BambooLeaves.SMALL)
+                    .setValue(BlockStateProperties.STAGE, top == 0 ? 1 : 0);
+            BlockState old = level.getBlockState(p.setWithOffset(foot, 0, i, 0));
+            if (old == now) continue;
+            level.setBlock(p, now, FLAGS);
+            if (Hangings.hangs(old)) Hangings.under(level, p, old);
+        }
+        Hangings.trim(level, p.setWithOffset(foot, 0, n - 1, 0));
     }
 
     /** Leaves that people set: a hedge or a clipped bush. No tree grows through them. */
