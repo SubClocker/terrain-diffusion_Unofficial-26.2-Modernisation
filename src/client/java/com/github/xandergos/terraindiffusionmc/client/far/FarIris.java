@@ -83,6 +83,11 @@ public final class FarIris {
     private static final IntBuffer list = MemoryUtil.memAllocInt(2 * 3 * FarLand.RINGS * FarRing.PATCHES * FarRing.PATCHES);
     private static final IntBuffer SEA_LIST = MemoryUtil.memAllocInt(3 * FarLand.RINGS * FarRing.PATCHES * FarRing.PATCHES);
     private static final FrustumIntersection view = new FrustumIntersection();
+    /** Where ground is missing, by direction, as the programs take it, and how far the eye sees over the sea (blocks). */
+    private static final Matrix4f[] GAPS = {new Matrix4f().zero(), new Matrix4f().zero(), new Matrix4f().zero(), new Matrix4f().zero()};
+    private static FarGap gap = new FarGap();
+    private static long gapAt;
+    private static float horizon;
 
     private static int matricesAt = Integer.MIN_VALUE;
     private static final Matrix4f PROJECTION = new Matrix4f(), INVERSE = new Matrix4f(), BEFORE = new Matrix4f();
@@ -99,7 +104,12 @@ public final class FarIris {
                 .uniformMatrix(f, "uFarProjectionInv", () -> matrices(INVERSE))
                 .uniformMatrix(f, "uFarProjectionPrev", () -> matrices(BEFORE))
                 .uniform1i(f, "uFarDistance", FarIris::reach)
-                .uniform2f(f, "uFarJoin", FarIris::join);
+                .uniform2f(f, "uFarJoin", FarIris::join)
+                .uniform1f(f, "uFarHorizon", () -> horizon);
+        for (int k = 0; k < GAPS.length; k++) {
+            Matrix4f of = GAPS[k];
+            uniforms.uniformMatrix(f, "uFarGap" + k, () -> of);
+        }
     }
 
     public static void samplers(SamplerHolder samplers) {
@@ -186,6 +196,8 @@ public final class FarIris {
     /** No land in this picture (another dimension, a world that has just begun): what the last one left must go. */
     static void none() {
         seaDue = false;
+        for (Matrix4f g : GAPS) g.zero();
+        gap = new FarGap();
         if (!filled) return;
         width = 0;   // (made anew, and so empty, with the next question)
         depth();
@@ -212,6 +224,7 @@ public final class FarIris {
         try {
             depth();
             hold(rings);
+            gaps(eye);
             list(eye);
             if (target == null) {
                 target = pipeline.createDHFramebuffer(program.source, false);
@@ -372,6 +385,16 @@ public final class FarIris {
     /** Height of the sea and metres of a block, as every other part of the picture takes them. */
     private static double metres() {
         return com.github.xandergos.terraindiffusionmc.client.shader.WeatherShaderBridge.metresPerBlock();
+    }
+
+    /** Looks where the ground that is drawn now has gaps; the pack's own programs hear of it with their next picture. */
+    private static void gaps(Vec3 eye) {
+        long now = System.nanoTime();
+        float[] g = gap.look(held, eye.x, eye.z, Math.min(1, (now - gapAt) / 1e9));
+        gapAt = now;
+        for (int k = 0; k < GAPS.length; k++) GAPS[k].set(g, 16 * k);
+        double over = eye.y - com.github.xandergos.terraindiffusionmc.client.shader.WeatherShaderBridge.seaLevelY();
+        horizon = (float) Math.sqrt(Math.max(1, over) * WorldCurvature.TWICE_RADIUS / metres());
     }
 
     /**

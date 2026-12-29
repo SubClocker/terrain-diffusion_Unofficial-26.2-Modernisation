@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.far;
 
 import com.github.xandergos.terraindiffusionmc.mixin.client.SpriteImageAccessor;
+import com.github.xandergos.terraindiffusionmc.worldgen.SnowSlope;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.util.ArrayList;
@@ -48,9 +49,11 @@ final class FarColours {
     private static final float CROWNS = 0.6f;
     /** Snow, until its texture was looked at. */
     static final int SNOW = 0xE6EBF0;
+    /** Bare rock, until some was looked at. */
+    static final int ROCK = 0x7E7E7E;
 
-    /** The colours to draw with: of each biome (sRGB, -1 not measured), and by how much satellite colours are off (linear light). */
-    record Paint(int[] measured, float[] off, int snow) {
+    /** The colours to draw with: of each biome (sRGB, -1 not measured), by how much satellite colours are off (linear light), of snow and of bare rock on steep ground. */
+    record Paint(int[] measured, float[] off, int snow, int rock) {
         int of(int biome, int satellite) {
             if (biome >= 0 && biome < measured.length && measured[biome] >= 0) return measured[biome];
             return satellite < 0 ? satellite : pack(linear(satellite >> 16) * off[0], linear(satellite >> 8) * off[1], linear(satellite) * off[2]);
@@ -60,7 +63,7 @@ final class FarColours {
         boolean like(Paint o) {
             for (int k = 0; k < measured.length; k++) if (far(measured[k], o.measured[k])) return false;
             for (int c = 0; c < 3; c++) if (Math.abs(off[c] / o.off[c] - 1) > 0.05) return false;
-            return !far(snow, o.snow);
+            return !far(snow, o.snow) && !far(rock, o.rock);
         }
 
         private static boolean far(int a, int b) {
@@ -77,6 +80,8 @@ final class FarColours {
     private final int[] satellite;
     /** Red, green, blue (linear, summed) and the number of columns. */
     private final double[][] sums;
+    /** The same of bare rock on steep ground, of whatever biome. */
+    private final double[] rock = new double[4];
     private final Map<SpriteContents, Texture> textures = new WeakHashMap<>();
     private final RandomSource random = RandomSource.create();
 
@@ -108,6 +113,7 @@ final class FarColours {
         Integer id = level.getBiome(at).unwrapKey().map(ids::get).orElse(null);
         if (id == null || satellite[id] < 0) return;
         float r = 0, g = 0, b = 0, through = 1;
+        boolean steep = steep(chunk, at), bare = false;
         for (int d = 0; d < DEEP && through > DARK && at.getY() >= level.getMinY(); d++, at.move(Direction.DOWN)) {
             BlockState s = chunk.getBlockState(at);
             if (s.isAir()) continue;
@@ -115,6 +121,7 @@ final class FarColours {
             // snow is no colour of the biome's ground, but where the ground is ice and snow for good
             if ((s.is(Blocks.SNOW) || s.is(Blocks.SNOW_BLOCK) || s.is(Blocks.POWDER_SNOW)) && !bright(satellite[id])) return;
             boolean crown = s.is(BlockTags.LEAVES);
+            if (d == 0) bare = steep && s.is(BlockTags.MINEABLE_WITH_PICKAXE) && !s.is(BlockTags.ICE);
             Texture t = null;
             int tint = -1;
             BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(s);
@@ -142,12 +149,20 @@ final class FarColours {
         }
         random.setSeed(System.nanoTime());
         if (through > 0.5f) return;
-        double[] sum = sums[id];
+        double[] sum = bare ? rock : sums[id];
         double keep = sum[3] < MEMORY ? 1 : 1 - 1.0 / MEMORY, share = 1 / Math.max(1 - through, 0.01);
         sum[0] = sum[0] * keep + r * share;
         sum[1] = sum[1] * keep + g * share;
         sum[2] = sum[2] * keep + b * share;
         sum[3] = sum[3] * keep + 1;
+    }
+
+    /** Whether the ground is so steep that the blocks have bare rock there: from the heights two blocks to the sides, within the chunk. */
+    private static boolean steep(LevelChunk chunk, BlockPos at) {
+        int x = at.getX() & 15, z = at.getZ() & 15, x0 = Math.max(0, x - 2), x1 = Math.min(15, x + 2), z0 = Math.max(0, z - 2), z1 = Math.min(15, z + 2);
+        Heightmap.Types top = Heightmap.Types.WORLD_SURFACE;
+        double dx = (chunk.getHeight(top, x1, z) - chunk.getHeight(top, x0, z)) / (double) (x1 - x0), dz = (chunk.getHeight(top, x, z1) - chunk.getHeight(top, x, z0)) / (double) (z1 - z0);
+        return Math.hypot(dx, dz) >= SnowSlope.SHED_SLOPE;
     }
 
     private static int tint(ClientLevel level, BlockState s, BlockPos at, int index) {
@@ -190,7 +205,9 @@ final class FarColours {
         }
         float[] off = {1, 1, 1};
         for (int c = 0; c < 3; c++) if (was[c] > 0) off[c] = (float) Math.max(0.3, Math.min(2, (is[c] + 0.02) / (was[c] + 0.02)));
-        Paint general = new Paint(new int[0], off, SNOW);
+        Paint general = new Paint(new int[0], off, SNOW, ROCK);
+        double sure = rock[3] / (rock[3] + HALF), n = Math.max(rock[3], 1);
+        int stone = pack((float) (sure * rock[0] / n + (1 - sure) * linear(ROCK >> 16)), (float) (sure * rock[1] / n + (1 - sure) * linear(ROCK >> 8)), (float) (sure * rock[2] / n + (1 - sure) * linear(ROCK)));
         for (int id = 0; id < sums.length; id++) {
             double[] s = sums[id];
             if (s[3] == 0) {
@@ -204,7 +221,7 @@ final class FarColours {
                     (float) (share * s[2] / s[3] + (1 - share) * linear(guess)));
         }
         Texture white = texture(Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(Blocks.SNOW_BLOCK.defaultBlockState()).particleMaterial().sprite());
-        return new Paint(measured, off, white.cover == 0 ? SNOW : pack(white.r, white.g, white.b));
+        return new Paint(measured, off, white.cover == 0 ? SNOW : pack(white.r, white.g, white.b), stone);
     }
 
     private static boolean bright(int rgb) {

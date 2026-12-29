@@ -8,7 +8,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
-import java.util.ArrayDeque;
+import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashSet;
@@ -951,18 +951,18 @@ final class RoadWorks {
         for (Things.Planting p : l.trees) if (t.in(p.x(), p.z())) trunks.set(t.i(p.x(), p.z()));
         byte[] off = new byte[n];
         java.util.Arrays.fill(off, (byte) OPEN);
-        ArrayDeque<Integer> q = new ArrayDeque<>();
+        IntArrayFIFOQueue q = new IntArrayFIFOQueue();
         for (int i = 0; i < n; i++) if (Layout.walk(l.kind[i])) {
             off[i] = 0;
-            q.add(i);
+            q.enqueue(i);
         }
         while (!q.isEmpty()) {
-            int i = q.poll();
+            int i = q.dequeueInt();
             for (int k = 0; k < 8; k++) {
                 int j = beside(i, k);
                 if (j < 0 || off[j] <= off[i] + 1) continue;
                 off[j] = (byte) (off[i] + 1);
-                q.add(j);
+                q.enqueue(j);
             }
         }
         stand = new double[n];
@@ -975,7 +975,7 @@ final class RoadWorks {
             stand[i] = stand(i, trunks);
             if (stand[i] < 1e6 && (off[i] == 0 || off[i] == OPEN)) {
                 way[i] = 0;
-                q.add(i);
+                q.enqueue(i);
             }
         }
         lead(q);
@@ -998,14 +998,14 @@ final class RoadWorks {
     }
 
     /** Carries the ways on from the columns in the queue. */
-    private void lead(ArrayDeque<Integer> q) {
+    private void lead(IntArrayFIFOQueue q) {
         while (!q.isEmpty()) {
-            int i = q.poll();
+            int i = q.dequeueInt();
             for (int k = 0; k < 4; k++) {
                 int j = beside(i, k);
                 if (j < 0 || way[j] <= way[i] + 1 || stand[j] > 1e6 || !climbs(j, stand[j], stand[i])) continue;
                 way[j] = way[i] + 1;
-                q.add(j);
+                q.enqueue(j);
             }
         }
     }
@@ -1013,12 +1013,12 @@ final class RoadWorks {
     /** Leaves out the piece of the lining that gives the shortest way out of a column, if there is one. */
     private void gap(int from, byte[] off) {
         java.util.Map<Integer, Integer> at = new java.util.HashMap<>();
-        ArrayDeque<Integer> q = new ArrayDeque<>();
+        IntArrayFIFOQueue q = new IntArrayFIFOQueue();
         at.put(from, 0);
-        q.add(from);
+        q.enqueue(from);
         int best = -1, least = way[from] == Integer.MAX_VALUE ? Integer.MAX_VALUE : WAY + 1, beyond = 0;
         while (!q.isEmpty()) {
-            int i = q.poll(), d = at.get(i) + 1;
+            int i = q.dequeueInt(), d = at.get(i) + 1;
             if (d >= WAY || d >= least) break;
             for (int k = 0; k < 4; k++) {
                 int j = beside(i, k);
@@ -1026,7 +1026,7 @@ final class RoadWorks {
                 if (stand[j] < 1e6) {
                     if (!climbs(i, stand[i], stand[j])) continue;
                     at.put(j, d);
-                    q.add(j);
+                    q.enqueue(j);
                 } else if (lined.get(j) && climbs(i, stand[i], t.g[j])) {
                     for (int o = 0; o < 4; o++) {
                         int b = beside(j, o);
@@ -1047,7 +1047,7 @@ final class RoadWorks {
         stand[best] = t.g[best];
         way[best] = beyond;
         q.clear();
-        q.add(best);
+        q.enqueue(best);
         lead(q);
     }
 

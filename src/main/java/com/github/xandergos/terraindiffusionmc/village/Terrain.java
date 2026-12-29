@@ -176,6 +176,9 @@ final class Terrain {
         return dsea;
     }
 
+    /** A distance to water where there is none. */
+    private static final short FAR = 16000;
+
     private short[] fresh;
 
     /** Per column the first block of air above the river or lake nearest to it, {@link #DRY} where there is none on this ground. */
@@ -184,14 +187,17 @@ final class Terrain {
         short[] d = freshDistance(), v = new short[w * h];
         // the nearest water of a column is that of a neighbour one step closer
         for (int i = 0; i < v.length; i++) v[i] = d[i] == 0 ? wy[i] : DRY;
+        if (d[0] == FAR) return fresh = v;   // no fresh water at all (the ground is never thousands of columns wide)
+        int[] by = {-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1}, far = {3, 2, 3, 2, 2, 3, 2, 3};
         for (int turn = 0; turn < 2; turn++)
             for (int k = 0; k < v.length; k++) {
-                int i = turn == 0 ? k : v.length - 1 - k;
-                if (d[i] == 0) continue;
+                int i = turn == 0 ? k : v.length - 1 - k, own = d[i];
+                if (own == 0) continue;
                 int x = i % w, z = i / w;
-                for (int e = 0; e < 9; e++) {
-                    int a = x + e % 3 - 1, b = z + e / 3 - 1, j = b * w + a;
-                    if (e == 4 || a < 0 || b < 0 || a >= w || b >= h || v[j] == DRY || d[j] + (e % 2 == 0 ? 3 : 2) != d[i]) continue;
+                for (int e = 0; e < 8; e++) {
+                    int j = i + by[e];
+                    if (z == 0 && e < 3 || z == h - 1 && e > 4 || x == 0 && (e == 0 || e == 3 || e == 5) || x == w - 1 && (e == 2 || e == 4 || e == 7)) continue;
+                    if (d[j] + far[e] != own || v[j] == DRY) continue;
                     v[i] = v[j];
                     break;
                 }
@@ -201,30 +207,49 @@ final class Terrain {
 
     private short[] chamfer(boolean fresh, boolean salt) {
         short[] d = new short[w * h];
-        for (int i = 0; i < d.length; i++) d[i] = wy[i] != DRY && (sea[i] ? salt : fresh) ? 0 : (short) 16000;
-        for (int z = 0; z < h; z++)
+        int wet = 0, others = 0;
+        for (int i = 0; i < d.length; i++) {
+            if (wy[i] == DRY) d[i] = FAR;
+            else if (sea[i] ? salt : fresh) wet++;
+            else {
+                d[i] = FAR;
+                others++;
+            }
+        }
+        if (wet == 0) return d;
+        // where all water is of one kind, the way to that kind is the way to any
+        if (fresh && salt) {
+            for (short[] one : new short[][]{dfresh, dsea}) if (one != null && count(one) == wet) return one;
+        } else if (others == 0 && dw != null) return dw;
+        // two passes over the ground; what lies left, and above to the left and straight, is carried along
+        for (int z = 0; z < h; z++) {
+            int row = z * w, left = FAR, before = FAR, over = z > 0 ? d[row - w] : FAR;
             for (int x = 0; x < w; x++) {
-                int i = z * w + x, v = d[i];
-                if (x > 0) v = Math.min(v, d[i - 1] + 2);
-                if (z > 0) {
-                    v = Math.min(v, d[i - w] + 2);
-                    if (x > 0) v = Math.min(v, d[i - w - 1] + 3);
-                    if (x < w - 1) v = Math.min(v, d[i - w + 1] + 3);
-                }
-                d[i] = (short) v;
+                int next = z > 0 && x < w - 1 ? d[row - w + x + 1] : FAR;
+                left = Math.min(d[row + x], Math.min(Math.min(left, over) + 2, Math.min(before, next) + 3));
+                d[row + x] = (short) left;
+                before = over;
+                over = next;
             }
-        for (int z = h - 1; z >= 0; z--)
+        }
+        for (int z = h - 1; z >= 0; z--) {
+            int row = z * w, right = FAR, before = FAR, under = z < h - 1 ? d[row + w + w - 1] : FAR;
             for (int x = w - 1; x >= 0; x--) {
-                int i = z * w + x, v = d[i];
-                if (x < w - 1) v = Math.min(v, d[i + 1] + 2);
-                if (z < h - 1) {
-                    v = Math.min(v, d[i + w] + 2);
-                    if (x < w - 1) v = Math.min(v, d[i + w + 1] + 3);
-                    if (x > 0) v = Math.min(v, d[i + w - 1] + 3);
-                }
-                d[i] = (short) v;
+                int next = z < h - 1 && x > 0 ? d[row + w + x - 1] : FAR;
+                right = Math.min(d[row + x], Math.min(Math.min(right, under) + 2, Math.min(before, next) + 3));
+                d[row + x] = (short) right;
+                before = under;
+                under = next;
             }
+        }
         return d;
+    }
+
+    /** Of a distance: how much water it was measured to. */
+    private static int count(short[] d) {
+        int n = 0;
+        for (short v : d) if (v == 0) n++;
+        return n;
     }
 
     /** Mean ground within r columns (a square); banks only where the middle is dry. */

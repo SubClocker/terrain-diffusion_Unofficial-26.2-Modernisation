@@ -144,12 +144,8 @@ public final class SettlementIndex {
     private record Key(Home world, long region) {
     }
 
-    /** A region being made, and whether it is made ahead of time ({@link LocalTerrainProvider.Behind}). */
-    private record Making(Shared<Region> region, boolean early) {
-    }
-
     /** Regions being made: who comes second waits for the first. */
-    private static final ConcurrentHashMap<Key, Making> MAKING = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Key, Shared<Region>> MAKING = new ConcurrentHashMap<>();
     /** Regions looked for in the world's folder in vain. */
     private static final ConcurrentHashMap<Long, Boolean> ABSENT = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final ConcurrentHashMap<Long, Boolean> KEPT = WorldCaches.kept(new ConcurrentHashMap<>());
@@ -378,13 +374,12 @@ public final class SettlementIndex {
         }
         // making a region asks for no other one, so nobody can wait here for somebody who waits for him
         Key mk = new Key(h, k);
-        Making mine = new Making(new Shared<>(), LocalTerrainProvider.Behind.isCurrent()), other = MAKING.putIfAbsent(mk, mine);
+        Shared<Region> mine = new Shared<>(), other = MAKING.putIfAbsent(mk, mine);
         if (other != null) {
-            if (other.early) LocalTerrainProvider.Behind.hurry();
-            r = other.region.join();
+            r = other.join();
             // (work ahead of time, and what a chunk needs that is not begun, ends when the world is closed; who still needs the
             // region, for a chunk that is finished and saved, makes it himself then)
-            if (r == null && (other.early || other.region.again()) && h.still()) return region(cx, cz, true);
+            if (r == null && other.again() && h.still()) return region(cx, cz, true);
             if (r == null) MISSED.get()[0] = true;
             return r;
         }
@@ -408,7 +403,7 @@ public final class SettlementIndex {
             MISSED.get()[0] = true;
         } finally {
             MAKING.remove(mk, mine);
-            mine.region.done(r, r == null);
+            mine.done(r, r == null);
         }
         return r;
     }
@@ -907,22 +902,24 @@ public final class SettlementIndex {
      */
     static final class Turn {
         private final java.util.concurrent.locks.ReentrantLock lock = new java.util.concurrent.locks.ReentrantLock();
-        private volatile boolean early;
+        /** Who has it, if he works ahead of time. */
+        private volatile LocalTerrainProvider.Behind early;
 
         void take() {
             boolean interrupted = false;
             while (true) try {
                 if (lock.tryLock(20, java.util.concurrent.TimeUnit.MILLISECONDS)) break;
-                if (early) LocalTerrainProvider.Behind.hurry();
+                LocalTerrainProvider.Behind b = early;
+                if (b != null) b.hurry();
             } catch (InterruptedException e) {
                 interrupted = true;
             }
             if (interrupted) Thread.currentThread().interrupt();
-            early = LocalTerrainProvider.Behind.isCurrent();
+            early = LocalTerrainProvider.Behind.mine();
         }
 
         void leave() {
-            early = false;
+            early = null;
             lock.unlock();
         }
     }

@@ -15,6 +15,8 @@ uniform mat4 uFarProjectionInv;
 uniform mat4 uFarProjectionPrev;
 uniform int uFarDistance;
 
+#include "/include/td/td_photon_far_haze.glsl"
+
 float combined_near = near;
 float combined_far = float(uFarDistance);
 

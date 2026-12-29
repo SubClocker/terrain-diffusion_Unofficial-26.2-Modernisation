@@ -140,6 +140,15 @@ public final class RecreatedWorldCheck {
         FeatureVersions.applyNew();
         FeatureVersions.storeNew(made);
         rows.forEach((key, row) -> check(!row.old.equals(row.now.get()), key + ": the choice for a world that was not created is gone (" + row.now.get() + ")"));
+
+        // waterfalls are no choice: every new world has them, an old one what it was made with
+        check(WorldFalls.version() == WorldFalls.CURRENT && made.getFeatureVersion(WorldFalls.KEY) == WorldFalls.CURRENT, "a new world has waterfalls, and says so");
+        FeatureVersions.applySaved(s);
+        check(WorldFalls.version() == WorldFalls.NONE, "a world from before the waterfalls has none");
+        FeatureVersions.applySaved(made);
+        check(WorldFalls.version() == WorldFalls.CURRENT, "one made with them keeps them");
+        FeatureVersions.storeClassic(made);
+        check(made.getFeatureVersion(WorldFalls.KEY) == WorldFalls.NONE, "a played world without settings gets none");
         System.out.println(failed == 0 ? "ALL CHOICES COME OVER" : failed + " WRONG");
         System.exit(failed == 0 ? 0 : 1);
     }

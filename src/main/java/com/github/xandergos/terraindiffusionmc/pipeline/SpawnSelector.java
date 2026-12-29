@@ -41,6 +41,7 @@ public final class SpawnSelector {
 
         // a planet: start from temperate land (40-50 degrees) near longitude 0 instead of the equator
         int oi = 0, oj = 0;
+        Frost frost = null;
         PlanetMap planet = LocalTerrainProvider.planetMap();
         if (planet != null) {
             int[] cell = planet.temperateLandCell();
@@ -48,6 +49,18 @@ public final class SpawnSelector {
                 oi = cell[0];
                 oj = cell[1];
                 LOG.info("SpawnSelector: planet world, searching from temperate land at coarse ({}, {})", oi, oj);
+            }
+            if (scale == WorldScaleManager.METRE) {
+                SpawnClimate.Planet known = SpawnClimate.of(planet);
+                double doy = SpawnClimate.startMonth();
+                int[] mild = SpawnClimate.find(known, doy);
+                if (mild != null) {
+                    LOG.info("SpawnSelector: the start month has {} degrees there, {} at coarse ({}, {}): searching from here", cell == null ? "?" : SpawnClimate.month(known, oi, oj, 0, doy),
+                            SpawnClimate.month(known, mild[0], mild[1], 0, doy), mild[0], mild[1]);
+                    oi = mild[0];
+                    oj = mild[1];
+                    frost = (row, col, metres) -> SpawnClimate.month(known, row, col, metres, doy) < SpawnClimate.LEAST;
+                }
             }
         }
         for (int regionSize = initialSize; regionSize <= maxSize; regionSize += 8) {
@@ -72,7 +85,9 @@ public final class SpawnSelector {
             int H = ci1 - ci0;
             int W = cj1 - cj0;
 
-            BlockPos candidate = findNearestLandPixel(coarse, H, W, ci0, cj0, scale);
+            // (where it freezes at the height the land really has, only if there is nothing else around)
+            BlockPos candidate = frost == null ? null : findNearestLandPixel(coarse, H, W, ci0, cj0, scale, frost);
+            if (candidate == null) candidate = findNearestLandPixel(coarse, H, W, ci0, cj0, scale, null);
             if (candidate != null) {
                 LOG.info("SpawnSelector: found land spawn at {} (coarse region {}x{})", candidate, regionSize, regionSize);
                 return candidate;
@@ -102,6 +117,22 @@ public final class SpawnSelector {
         }
     }
 
+    /** In worlds of 1 block = 1 metre: level ground with few trees near the column; null elsewhere and when there is none. */
+    private static SpawnGround.Place level(int blockX, int blockZ) {
+        if (WorldScaleManager.getCurrentScale() != WorldScaleManager.METRE) return null;
+        long t = System.nanoTime();
+        try {
+            SpawnGround.Place p = SpawnGround.near(LocalTerrainProvider.getInstance(), blockX, blockZ, LocalTerrainProvider.wish());
+            LOG.info("SpawnSelector: {} near ({}, {}), looked for in {} s", p == null ? "no level ground" : p, blockX, blockZ, (System.nanoTime() - t) / 1_000_000_000L);
+            return p;
+        } catch (LocalTerrainProvider.Unwanted e) {
+            throw e;
+        } catch (Exception e) {
+            LOG.error("SpawnSelector: failed to look for level ground near ({}, {})", blockX, blockZ, e);
+            return null;
+        }
+    }
+
     /**
      * Returns a spawn position at block (0, 0) using the heightmap Y, clamped to at least one block above sea level.
      */
@@ -121,10 +152,11 @@ public final class SpawnSelector {
      * @param ci0    coarse row offset of the top-left corner
      * @param cj0    coarse col offset of the top-left corner
      * @param scale  current world scale (blocks per native pixel)
+     * @param frost  where nobody wants to begin; null: anywhere will do
      * @return block-space position, or null if no valid pixel found
      */
     private static BlockPos findNearestLandPixel(FloatTensor coarse, int H, int W,
-                                                  int ci0, int cj0, int scale) {
+                                                  int ci0, int cj0, int scale, Frost frost) {
         // Center of the queried region in local (row, col) indices
         int centerRow = H / 2;
         int centerCol = W / 2;
@@ -148,9 +180,15 @@ public final class SpawnSelector {
                         // Convert local coarse index to absolute coarse coords
                         int ci = ci0 + row;
                         int cj = cj0 + col;
+                        if (frost != null && frost.at(ci, cj, metres(coarse, row, col, H, W))) continue;
                         // Coarse -> native -> block (j=X axis, i=Z axis)
                         int blockX = cj * COARSE_TO_NATIVE * scale;
                         int blockZ = ci * COARSE_TO_NATIVE * scale;
+                        SpawnGround.Place place = level(blockX, blockZ);
+                        if (place != null) {
+                            blockX = place.x();
+                            blockZ = place.z();
+                        }
                         int blockY = heightmapY(blockX, blockZ);
                         return new BlockPos(blockX, blockY, blockZ);
                     }
@@ -158,6 +196,18 @@ public final class SpawnSelector {
             }
         }
         return null;
+    }
+
+    /** Whether the month a world starts in is a cold one in a coarse cell, at that height (m). */
+    private interface Frost {
+        boolean at(int row, int col, double metres);
+    }
+
+    /** The mean height (m) of a coarse cell. */
+    private static double metres(FloatTensor coarse, int row, int col, int H, int W) {
+        int px = row * W + col;
+        double root = coarse.data[px] / coarse.data[6 * H * W + px];
+        return Math.signum(root) * root * root;
     }
 
     /**
