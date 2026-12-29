@@ -123,7 +123,9 @@ United States in Waring's tables; on 172 others the spread is 6.2 °C off.
 
 **The exact spot.** The lowest ground that fits: for deep water along a fault, near a volcano within 2 km of its field, in quiet
 land anywhere in the square. It is never in or beside water, never in a delta or on a glacier or ice sheet, at least 3 m
-above the sea and never on more than 15 % slope. Where nothing fits, the spring is left out. The pool takes its colour from the water: pale calcite where it carries
+above the sea and never on more than 15 % slope. Where nothing fits, the spring is left out. (Tried on recorded output of the
+terrain models for two planets, 32 squares with 1,116 springs: none had to be left out. High mountains and glacier country are
+not among them.) The pool takes its colour from the water: pale calcite where it carries
 lime, brown where it carries iron, grey and yellow near volcanoes. It does not freeze.
 
 **Against Earth.** Limits were set from Waring's countries before counting:
