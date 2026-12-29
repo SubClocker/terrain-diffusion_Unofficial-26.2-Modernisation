@@ -4,7 +4,7 @@
  * of the language has may be used here: the text is compiled as it stands. With TD_FAR_SEA it is the water: a sheet through the
  * same corners, under the ground where there is none.
  *
- * With TD_FAR_LOOK 1 the same ground is drawn as blocks: flat tops, upright sides, one colour each. A patch is a square of
+ * With TD_FAR_LOOK 1 the same ground is drawn as blocks: flat tops, upright sides, one colour each. A piece is a square of
  * blocks of one size (client/far/FarBlocks), each block four corners at the height of its top; between two neighbours
  * stands a side from one top to the other. The sizes double with the distance from the eye: each block of the world has a
  * distance of its own, near that of the others, from which on it is drawn whole instead of in four, so there is no line where
@@ -49,51 +49,20 @@ float td_far_height(ivec2 c, int column) {
 }
 
 #ifndef TD_FAR_SEA
-const int TD_FAR_BLOCKS = 32;       // blocks a side of a patch (FarBlocks.SIDE)
+const int TD_FAR_BLOCKS = 16;       // blocks a side of a piece (FarBlocks.PIECE)
+const int TD_FAR_NONE = -32768;     // no ground there (FarTops.NONE)
 const float TD_FAR_FROM = 2.0;      // the land's own slope begins to count where blocks grow four wide, and counts for half where they are sixteen
-const float TD_FAR_STEEP = 8.0;     // land that rises by one in so many or more goes up in steps as high as the blocks are wide
 
-layout(location = 1) in ivec4 td_far_block;   // the patch's first block (x, z) from the one the eye is over, the blocks' size as a power of two, the first ring to look in
+layout(location = 1) in ivec4 td_far_block;   // the piece's first block (x, z) from the one the eye is over, the blocks' size as a power of two, its place in the textures (x, over it y)
 
 uniform ivec2 uFarOver;             // the block of the world the eye is over
 uniform vec2 uFarIn;                // the eye's place in it
-uniform ivec4 uFarCorner[TD_FAR_RINGS];       // a ring's first corner (x, z) from there, its cells' width, all in blocks; its first column in the textures
-uniform uvec4 uFarShown[2 * TD_FAR_RINGS];    // which patches of a ring show ground, a bit each
 uniform vec2 uFarTwo;               // from about this distance on blocks are two wide, from twice as far four, and so on; but four only from so far along the ground
-uniform sampler2D uFarColourTex;
-
-struct TdBlock {
-    bool known, here;               // whether there is ground; whether it is this block that is drawn there
-    float top;                      // where its corners lie, over the sea
-    ivec2 cell;                     // the ring's cell its middle is in, where in it, how wide it is, the ring's first column
-    vec2 part;
-    ivec2 ring;
-};
-
-/** The ground shown at a place, given as twice its blocks from the eye's: the cell of the finest ring that has some there. */
-bool td_far_find(ivec2 twice, out ivec2 cell, out vec2 part, out ivec2 ring) {
-    for (int k = td_far_block.w; k < TD_FAR_RINGS; k++) {
-        ivec4 r = uFarCorner[k];
-        ivec2 from = twice - 2 * r.xy;
-        int w = 2 * r.z;
-        if (w == 0 || from.x < 0 || from.y < 0) continue;
-        cell = from / w;
-        if (cell.x >= 16 * TD_FAR_PATCH || cell.y >= 16 * TD_FAR_PATCH) continue;
-        int n = cell.y / TD_FAR_PATCH * 16 + cell.x / TD_FAR_PATCH;
-        if ((uFarShown[2 * k + (n >> 7)][n >> 5 & 3] >> uint(n & 31) & 1u) == 0u) continue;
-        part = vec2(from - cell * w) / float(w);
-        cell.x += r.w;
-        ring = r.zw;
-        return true;
-    }
-    cell = ivec2(0);
-    part = vec2(0.0);
-    ring = ivec2(1, 0);
-    return false;
-}
+uniform isampler2D uFarTopTex;      // a block's top over the sea, its height while it is not drawn itself, the top of the one of the next size, the land's slope (FarTops)
+uniform sampler2D uFarLookTex;      // its colour, and what lies there
 
 /** Whether a block lies far enough away to be drawn whole: the same answer for the block itself, its quarters and its neighbours. */
-bool td_far_whole(ivec2 first, int size, ivec2 cell, vec2 part) {
+bool td_far_whole(ivec2 first, int size, int top) {
     if (size == 0) return true;
     ivec2 of = (uFarOver + first) >> size;    // (its number in the world)
     uint h = uint(of.x) * 0x9E3779B1u ^ uint(of.y) * 0x85EBCA77u ^ uint(size) * 0xC2B2AE3Du;
@@ -101,67 +70,15 @@ bool td_far_whole(ivec2 first, int size, ivec2 cell, vec2 part) {
     h = (h ^ h >> 12) * 0x297A2D39u;
     precise float own = 0.88 + 0.24 * float((h ^ h >> 15) >> 8) / 16777216.0, edge = uFarTwo.x * float(1 << size - 1) * own;
     precise float along = size < 2 ? 0.0 : uFarTwo.y * float(1 << (size - 2 >> 1)) * ((size & 1) == 0 ? 1.0 : 1.41421356) * own;
-    precise vec3 way = vec3(vec2(2 * first + (1 << size)) * 0.5, uFarFrame.x + texelFetch(uFarHeightTex, cell + ivec2(part + 0.5), 0).x);
+    precise vec3 way = vec3(vec2(2 * first + (1 << size)) * 0.5, uFarFrame.x + float(top));
     precise float square = dot(way, way), flat_square = dot(way.xy, way.xy);
     return square >= edge * edge && flat_square >= along * along;
 }
 
-TdBlock td_far_one_block(ivec2 first, int size) {
-    TdBlock b;
-    int s = 1 << size;
-    b.known = td_far_find(2 * first + s, b.cell, b.part, b.ring);
-    b.here = b.known;
-    b.top = 0.0;
-    if (!b.known) return b;
-    // ground and water in the middle, on the triangles of the smooth land
-    vec2 x = texelFetch(uFarHeightTex, b.cell + ivec2(1, 0), 0).xy, z = texelFetch(uFarHeightTex, b.cell + ivec2(0, 1), 0).xy;
-    bool first_half = b.part.x + b.part.y <= 1.0;
-    vec2 o = texelFetch(uFarHeightTex, first_half ? b.cell : b.cell + 1, 0).xy;
-    precise vec2 g = first_half ? o + b.part.x * (x - o) + b.part.y * (z - o) : o + (1.0 - b.part.x) * (z - o) + (1.0 - b.part.y) * (x - o);
-
-    ivec2 four = (uFarOver + first >> size + 1 << size + 1) - uFarOver, cell;
-    vec2 part;
-    ivec2 ring;
-    if (!td_far_whole(first, size, b.cell, b.part) || td_far_find(2 * four + 2 * s, cell, part, ring) && td_far_whole(four, size + 1, cell, part)) {
-        // (as deep as whatever may be drawn beside it, and no deeper: from the lowest ground around, a step of the next size)
-        b.here = false;
-        int wide = 1 + s / b.ring.x;
-        float low = min(o.x, min(x.x, z.x)), high = max(o.x, max(x.x, z.x));
-        for (int k = 0; k < 4; k++) {
-            ivec2 at = clamp(b.cell + ivec2((k & 1) == 0 ? -wide : 1 + wide, (k & 2) == 0 ? -wide : 1 + wide), ivec2(b.ring.y, 0), ivec2(b.ring.y, 0) + 16 * TD_FAR_PATCH);
-            float h = texelFetch(uFarHeightTex, at, 0).x;
-            low = min(low, h);
-            high = max(high, h);
-        }
-        b.top = floor(low) - 1.0 - 2.0 * float(s) * min(1.0, TD_FAR_STEEP * (high - low) / float(b.ring.x));
-        return b;
-    }
-    // whole steps from the sea's level, as high as the blocks are wide on a slope, down to a single block on level ground: there the
-    // land would else jump up or down where the size doubles. Land at least the first block over the water beside it, a bed at least one under it
-    precise vec2 slope = vec2(x.x - o.x, z.x - o.x) / float(b.ring.x);
-    float rise = float(1 << findMSB(int(ceil(float(s) * min(1.0, TD_FAR_STEEP * length(slope)))) - 1) + 1);
-    b.top = floor(g.x / rise + 0.5) * rise;
-    b.top = g.x > g.y ? max(b.top, floor(g.y) + 1.0) : min(b.top, ceil(g.y) - 1.0);
-    return b;
-}
-
-vec4 td_far_colour(ivec2 c, vec2 f) {
-    vec3 colour = mix(
-        mix(texelFetch(uFarColourTex, c, 0).rgb, texelFetch(uFarColourTex, c + ivec2(1, 0), 0).rgb, f.x),
-        mix(texelFetch(uFarColourTex, c + ivec2(0, 1), 0).rgb, texelFetch(uFarColourTex, c + ivec2(1, 1), 0).rgb, f.x), f.y);
-    return vec4(colour, texelFetch(uFarColourTex, c + ivec2(f + 0.5), 0).a);
-}
-
-/** The slope of the land (its rise in x and z), smoothly over the nine corners around. */
-vec2 td_far_slope(ivec2 c, vec2 f, ivec2 ring) {
-    ivec2 n = c + ivec2(f + 0.5), low = ivec2(ring.y, 0);
-    vec2 t = c + f - n, slope = vec2(0.0);
-    mat3x2 share = mat3x2(0.5 * (0.5 - t) * (0.5 - t), 0.75 - t * t, 0.5 * (0.5 + t) * (0.5 + t)), rise = mat3x2(t - 0.5, -2.0 * t, t + 0.5);
-    for (int k = 0; k < 9; k++) {
-        ivec2 d = ivec2(k % 3, k / 3);
-        slope += texelFetch(uFarHeightTex, clamp(n + d - 1, low, low + 16 * TD_FAR_PATCH), 0).x * vec2(rise[d.x].x * share[d.y].y, share[d.x].x * rise[d.y].y);
-    }
-    return slope / float(ring.x);
+/** Whether it is this block that is drawn there, not its quarters nor the one it is a quarter of. */
+bool td_far_here(ivec2 first, int size, ivec4 block) {
+    return block.x != TD_FAR_NONE && td_far_whole(first, size, block.x)
+        && (block.z == TD_FAR_NONE || !td_far_whole((uFarOver + first >> size + 1 << size + 1) - uFarOver, size + 1, block.z));
 }
 
 /**
@@ -170,30 +87,39 @@ vec2 td_far_slope(ivec2 c, vec2 f, ivec2 ring) {
  */
 void td_far_corner() {
     int corner = gl_VertexID & 3, n = gl_VertexID >> 2, size = td_far_block.z, s = 1 << size;
-    ivec2 first = td_far_block.xy + (ivec2(n % (TD_FAR_BLOCKS + 1), n / (TD_FAR_BLOCKS + 1)) << size);
-    TdBlock own = td_far_one_block(first, size), high = own;
+    ivec2 place = ivec2(n % (TD_FAR_BLOCKS + 1), n / (TD_FAR_BLOCKS + 1)), first = td_far_block.xy + (place << size);
+    place += ivec2(td_far_block.w & 0xffff, td_far_block.w >> 16);
+    ivec4 own = texelFetch(uFarTopTex, place, 0);
+    bool here = td_far_here(first, size, own);
+    int top = here ? own.x : own.y;
+    td_far_scene = vec3(vec2(first + ivec2(corner & 1, corner >> 1) * s) - uFarIn, uFarFrame.x + float(top)).xzy;
     td_far_face = vec3(0.0, 1.0, 0.0);
-    bool shown = own.here;
-    if (corner == 1 || corner == 2) {
-        TdBlock other = td_far_one_block(first + (corner == 1 ? ivec2(s, 0) : ivec2(0, s)), size);
-        td_far_face = corner == 1 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
-        shown = own.known && other.known;
-        if (other.top > own.top) {
-            high = other;
+    td_far_one = vec4(-1.0);
+    if (corner == 3) return;
+    if (corner > 0) {
+        ivec2 next = ivec2(corner & 1, corner >> 1);
+        ivec4 other = texelFetch(uFarTopTex, place + next, 0);
+        bool there = td_far_here(first + next * s, size, other);
+        bool known = own.x != TD_FAR_NONE && other.x != TD_FAR_NONE;
+        td_far_face = vec3(next, 0.0).xzy;
+        if ((there ? other.x : other.y) > top) {
+            here = there;
+            own = other;
+            place += next;
             td_far_face = -td_far_face;
         }
-        shown = shown && high.here;
+        here = here && known;
     }
-    td_far_one = shown && corner < 3 ? td_far_colour(high.cell, high.part) : vec4(-1.0);
-    td_far_scene = vec3(vec2(first + ivec2(corner & 1, corner >> 1) * s) - uFarIn, uFarFrame.x + own.top).xzy;
+    if (!here) return;
+    td_far_one = texelFetch(uFarLookTex, place, 0);
     // Near the eye each face has the light of its own direction, as a block of the world. Farther off, where the steps grow small, the
     // big shapes of the land would be lost so: there half of it is that of the land's own slope. (The faces of a slope that are seen
     // together are in the mean as bright as the slope is.)
     float part = 0.25 * log2(max(length(td_far_scene) / (uFarTwo.x * TD_FAR_FROM), 1.0));
-    if (part > 0.0 && td_far_one.a >= 0.0) {
-        vec2 slope = td_far_slope(high.cell, high.part, high.ring);
-        vec3 land = normalize(vec3(-slope.x, 1.0, -slope.y)), seen = max(-land * td_far_scene, vec3(0.0));
-        vec3 mean = seen * sign(land) / max(seen.x + seen.y + seen.z, 1e-6);
+    if (part > 0.0) {
+        vec3 land = vec3(own.w >> 8, 0.0, own.w << 24 >> 24) / 127.0;
+        land.y = sqrt(max(1.0 - dot(land, land), 0.0));
+        vec3 seen = max(-land * td_far_scene, vec3(0.0)), mean = seen * sign(land) / max(seen.x + seen.y + seen.z, 1e-6);
         td_far_face = normalize(mix(td_far_face, land + 0.5 * (td_far_face - mean), min(2.0 * part, 1.0)));
     }
 }
