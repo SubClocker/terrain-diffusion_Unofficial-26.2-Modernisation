@@ -112,15 +112,17 @@ final class Live {
 
     /** The program's memory as the system counts it, now and at most so far. */
     static String memory() {
-        StringBuilder b = new StringBuilder();
+        long now = -1, most = -1;
         try {
-            for (String l : java.nio.file.Files.readAllLines(java.nio.file.Path.of("/proc/self/status")))
-                if (l.startsWith("VmRSS") || l.startsWith("VmHWM")) b.append(l.startsWith("VmRSS") ? "memory of the program " : ", at most so far ").append(Long.parseLong(l.replaceAll("\\D", "")) >> 10).append(" MB");
+            for (String l : java.nio.file.Files.readAllLines(java.nio.file.Path.of("/proc/self/status"))) {
+                if (l.startsWith("VmRSS")) now = Long.parseLong(l.replaceAll("\\D", "")) >> 10;
+                if (l.startsWith("VmHWM")) most = Long.parseLong(l.replaceAll("\\D", "")) >> 10;
+            }
         } catch (java.io.IOException e) {
-            b.append("memory unknown");
+            // (stays -1)
         }
         long heap = Runtime.getRuntime().totalMemory();
-        return b + String.format(", Java's heap %d MB taken, %d in use", heap >> 20, heap - Runtime.getRuntime().freeMemory() >> 20);
+        return String.format("memory of the program %d MB, at most so far %d, Java's heap %d MB taken, %d in use", now, most, heap >> 20, heap - Runtime.getRuntime().freeMemory() >> 20);
     }
 
     /** The nine tiles round the place, as they are kept in memory; those that nobody asked for yet are asked for. */
@@ -186,7 +188,7 @@ final class Live {
         Real.must(differ == 0, String.format(Locale.ROOT, "windows as the kept ones: %.0f of %.0f values differ", differ, values));
     }
 
-    /** From four blocks over the ground at twelve places: the player has to come to rest on it, for the server and for the window. */
+    /** From four blocks over the ground at twelve places: the player has to come to rest on it, for the server and for the window (on snow he stands up to a block higher: its layers are no ground in the game's list). */
     private static void falls(ClientGameTestContext ctx, TestSingleplayerContext sp, int x, int z) {
         sp.getServer().runCommand("gamemode creative @a");
         StringBuilder no = new StringBuilder();
@@ -226,7 +228,7 @@ final class Live {
                 }
                 return new int[]{lo, hi};
             });
-            if (!down || here.distanceTo(there) > 0.3 || there.y > now[1] + 0.01 || there.y < now[0] - 1.01) no.append(String.format(Locale.ROOT, "; at %d %d: %s, server y %.2f, window y %.2f, ground %d to %d", px, pz, down ? "on the ground" : "never came to rest", there.y, here.y, now[0], now[1]));
+            if (!down || here.distanceTo(there) > 0.3 || there.y > now[1] + 1.01 || there.y < now[0] - 1.01) no.append(String.format(Locale.ROOT, "; at %d %d: %s, server y %.2f, window y %.2f, ground %d to %d", px, pz, down ? "on the ground" : "never came to rest", there.y, here.y, now[0], now[1]));
         }
         Proof.compared(tried, FALLS, "places to fall on");
         Real.must(no.isEmpty(), "falling through nothing: at " + tried + " places from 4 blocks over the ground" + (no.isEmpty() ? " the player came to rest on it, server and window alike" : no) + "; " + powder + " places with loose snow left out");
