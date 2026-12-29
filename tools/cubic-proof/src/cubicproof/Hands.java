@@ -69,7 +69,11 @@ final class Hands {
         var server = sp.getServer();
         server.runCommand("gamemode creative @a");
         server.runCommand(String.format(Locale.ROOT, "tp @a %d.5 %d %d.5 0 0", p.getX(), p.getY(), p.getZ()));
-        flying(ctx, false);
+        // (a server that is behind tells the window late that the player is no spectator any more: told only once, he hung in the air for good)
+        for (int i = 0; i < 60 && !ctx.computeOnClient(mc -> mc.player.onGround() && Math.abs(mc.player.getX() - p.getX() - 0.5) < 1 && !mc.player.isSpectator()); i++) {
+            flying(ctx, false);
+            ctx.waitTicks(20);
+        }
         ctx.waitFor(mc -> mc.player.onGround(), 200);
         // walking: along the most even of eight ways, two seconds of the key
         float turn = server.computeOnServer(s -> {

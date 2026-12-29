@@ -406,7 +406,7 @@ final class Real {
     static Map<String, Long> count(TestSingleplayerContext sp, int x, int z, String name) {
         Map<String, Long> sums = new TreeMap<>();
         String text = sp.getServer().computeOnServer(s -> {
-            int own = 0, lo = 99_999, hi = -99_999, wrong = 0, wet = 0, all = 0, deep = 0, taken = 0;
+            int own = 0, lo = 99_999, hi = -99_999, wrong = 0, wet = 0, all = 0, deep = 0, taken = 0, loose = 0;
             var land = new TerrainDiffusionDensityFunction();
             StringBuilder where = new StringBuilder();
             int[] rows = new int[3];
@@ -430,6 +430,7 @@ final class Real {
                     // the ground block that the tile names: solid, whatever grows on it, unless a cliff or a landform has taken it away (its rule
                     // says so for this very block); and far below it rock
                     if (rows[1] <= rows[2] && land.compute(new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(bx, rows[0] - 1, bz)) <= 0) taken++;
+                    else if (c.getBlockState(new BlockPos(bx, rows[0] - 1, bz)).isAir() && cutUnder(c, land, bx, rows[0] - 1, bz)) loose++;
                     else if (c.getBlockState(new BlockPos(bx, rows[0] - 1, bz)).isAir() && wrong++ < 12) where.append("; ").append(bx).append(' ').append(rows[0] - 1).append(' ').append(bz);
                     if (c.getBlockState(new BlockPos(bx, rows[0] - 300, bz)).isAir() || c.getBlockState(new BlockPos(bx, c.getMinY(), bz)) != Blocks.BEDROCK.defaultBlockState()) deep++;
                     if (RiverWater.surface(bx, bz) != Integer.MIN_VALUE) wet++;
@@ -437,8 +438,8 @@ final class Real {
                 }
                 sums.put(cx + " " + cz, sum);
             }
-            return String.format("%d columns: ground from %d to %d m; %.1f sections of their own each; %d of %d places without ground where the tile has it (%d more where a cliff or a landform took it away), %d without rock 300 m deeper or without the world's floor; %d with river or lake",
-                    sums.size(), lo, hi, own / (double) sums.size(), wrong, all, taken, deep, wet) + where;
+            return String.format("%d columns: ground from %d to %d m; %.1f sections of their own each; %d of %d places without ground where the tile has it (%d more where a cliff or a landform took it away, %d where a piece of the edge hung loose over such a cut and was cleared), %d without rock 300 m deeper or without the world's floor; %d with river or lake",
+                    sums.size(), lo, hi, own / (double) sums.size(), wrong, all, taken, loose, deep, wet) + where;
         });
         Proof.say(name + ": " + text);
         must(text.contains("; 0 of ") && text.contains(" 0 without rock"), "ground and rock, " + name + ": ground where the terrain has it, rock down to the world's floor everywhere");
@@ -806,12 +807,29 @@ final class Real {
     }
 
     /** Waits until so many columns are in the window, but only as long as something still comes: five minutes without a new one are the end. */
+    /**
+     * The ground is missing here, and right over the ground that is there the terrain is open by its own rule: what stood above that cut hung loose, and the mod clears such pieces
+     * (LooseBlocks). Without a cut under it the ground is missing for no reason.
+     */
+    private static boolean cutUnder(LevelChunk c, TerrainDiffusionDensityFunction land, int x, int y, int z) {
+        int t = y;
+        while (t > y - 49 && c.getBlockState(new BlockPos(x, t, z)).isAir()) t--;
+        return t > y - 49 && land.compute(new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(x, t + 1, z)) <= 0;
+    }
+
+    /** The columns the window has round the player within its view; not all it holds: after a flight those behind are still among them. */
+    private static int around(net.minecraft.client.Minecraft mc) {
+        int n = 0, r = mc.options.getEffectiveRenderDistance() + 1, x = mc.player.chunkPosition().x(), z = mc.player.chunkPosition().z();
+        for (int i = -r; i <= r; i++) for (int j = -r; j <= r; j++) if (mc.level.getChunkSource().getChunkNow(x + i, z + j) != null) n++;
+        return n;
+    }
+
     static int await(ClientGameTestContext ctx, TestSingleplayerContext sp, int want) {
         long t = System.nanoTime(), last = t, said = t;
         int have = 0;
         while (true) {
             Proof.meanwhile(ctx);
-            int now = ctx.computeOnClient(mc -> mc.level.getChunkSource().getLoadedChunksCount());
+            int now = ctx.computeOnClient(Real::around);
             long n = System.nanoTime();
             if (now > have) last = n;
             have = now;

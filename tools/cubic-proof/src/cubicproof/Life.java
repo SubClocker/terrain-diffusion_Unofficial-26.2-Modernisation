@@ -52,7 +52,27 @@ final class Life {
             others = Math.max(others, all - m);
             now = sp.getServer().computeOnServer(s -> s.overworld().getGameTime());
         }
-        Real.must(monsters > 0 && (others > 0 || !animals), String.format(Locale.ROOT, (animals ? "monsters and animals come" : "monsters come (animals are not asked for on rock and snow)") + ", %s: in the darkest hour there is (tick %d, sky darkened by %d) within %d ticks at most %d monsters and %d other animals at once; %s", name, night, dark, now - start, monsters, others, kinds));
+        // which places in the ring where the game lets animals come would take one, by its own rules (the biome's list, the ground, the light)
+        int[] may = sp.getServer().computeOnServer(s -> {
+            var l = s.overworld();
+            int yes = 0, listed = 0, all = 0;
+            for (int i = -100; i <= 100; i += 2) for (int j = -100; j <= 100; j += 2) {
+                if (i * i + j * j < 576 || i * i + j * j > 10_000) continue;
+                BlockPos p = l.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.offset(i, 0, j));
+                all++;
+                var kinds_ = l.getBiome(p).value().getMobSettings().getMobs(MobCategory.CREATURE).unwrap();
+                if (!kinds_.isEmpty()) listed++;
+                if (kinds_.stream().anyMatch(k -> net.minecraft.world.entity.SpawnPlacements.isSpawnPositionOk(k.value().type(), l, p)
+                        && net.minecraft.world.entity.SpawnPlacements.checkSpawnRules(k.value().type(), l, net.minecraft.world.entity.EntitySpawnReason.NATURAL, p, l.getRandom()))) yes++;
+            }
+            return new int[]{yes, listed, all};
+        });
+        Proof.say(String.format(Locale.ROOT, "animals, %s: at %d of %d places between 24 and 100 m the biome has animals on its list; at %d of them one may come by the game's rules for ground and light", name, may[1], may[2], may[0]));
+        if (animals && may[0] * 20 < may[2]) { // (under one place in twenty the few tries of two minutes say nothing)
+            Proof.say("NOT COMPARED: too few places for animals round " + name);
+            animals = false;
+        }
+        Real.must(monsters > 0 && (others > 0 || !animals), String.format(Locale.ROOT, (animals ? "monsters and animals come" : "monsters come (animals are not asked for here)") + ", %s: in the darkest hour there is (tick %d, sky darkened by %d) within %d ticks at most %d monsters and %d other animals at once; %s", name, night, dark, now - start, monsters, others, kinds));
         for (String c : new String[]{"gamerule spawn_mobs false", "gamemode spectator @a", "kill @e[type=!player]", "time set 6000"}) sp.getServer().runCommand(c);
     }
 

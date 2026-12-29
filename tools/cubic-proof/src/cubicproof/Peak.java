@@ -34,11 +34,13 @@ final class Peak {
     private static final String CHECKS = "scale; summit and the model's point; ground and rock at every stop; drawn at every stop; clouds at three places; temperature with height; snow line; drawn, the pictures; walking, flying, digging, building in the valley and on the summit; monsters and animals; none of the game's buildings; memory and files; after loading, all columns; shaft, pillar and torch after loading";
     /** Only the summit: no way down, no valley, no hard end. */
     private static final boolean SHORT = Boolean.getBoolean("td.short");
+    /** Without the way down: summit, valley, animals where there is grass (-Dtd.meadow=x,z), the summit again, hands, opened again, the hard end. */
+    private static final boolean HANDS = Boolean.getBoolean("td.hands");
     private static volatile int came;
     private static volatile double nearest;
 
     /** One stop: the height, the year's mean, the warmest month, what covers the ground (shares), the snow line and the tree line for this climate. */
-    private record Stop(String name, int height, double year, double warmest, double white, double rock, double green, double wood, double snowline, double treeline) {
+    private record Stop(String name, int height, double year, double warmest, double white, double rock, double green, double wood, double flat, double flatWhite, double snowline, double treeline) {
     }
 
     static void run(ClientGameTestContext ctx) {
@@ -80,7 +82,7 @@ final class Peak {
                         {high[0] - 90 * ridge[0], high[2] + 28, high[1] - 90 * ridge[1], Real.turn(ridge[0], ridge[1]), 18},
                         {high[0] - 90 * ridge[0], sheet + 40, high[1] - 90 * ridge[1], Real.turn(ridge[0], ridge[1]), Math.toDegrees(Math.atan2(sheet + 40 - high[2], 90))},
                         {bx, below + 1, bz, Real.turn(-ux, -uz), -0.8 * Math.toDegrees(Math.atan2(high[2] - below, 130))}}), new String[]{"summit_towards_the_valley", "summit_the_other_way", "over_the_summit", "from_40_over_the_clouds", "from_below_up"}, VIEW);
-            } else Real.views(ctx, sp, Real.lit(ctx, new double[][]{{high[0], high[2] + 1, high[1], Real.turn(down[0], down[1]), 14},
+            } else if (!HANDS) Real.views(ctx, sp, Real.lit(ctx, new double[][]{{high[0], high[2] + 1, high[1], Real.turn(down[0], down[1]), 14},
                     {high[0] - 70 * ridge[0], Math.max(high[2], ground(sp, high[0] - 70 * ridge[0], high[1] - 70 * ridge[1])) + 14, high[1] - 70 * ridge[1], Real.turn(ridge[0], ridge[1]), 12},
                     {high[0] - 90 * ridge[0], sheet + 40, high[1] - 90 * ridge[1], Real.turn(ridge[0], ridge[1]), Math.toDegrees(Math.atan2(sheet + 40 - high[2], 90))}}), new String[]{"summit", "along_the_ridge", "from_40_over_the_clouds"}, VIEW);
             // once down the slope: from stop to stop at a steady pace, 40 m over the ground
@@ -88,7 +90,7 @@ final class Peak {
             sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(5));
             double flown = 0, seconds = 0;
             int columns = 0;
-            for (int k = 1; k <= (SHORT ? 0 : STOPS); k++) {
+            for (int k = 1; k <= (SHORT || HANDS ? 0 : STOPS); k++) {
                 double x0 = high[0] + down[0] * (k - 1) / STOPS, z0 = high[1] + down[1] * (k - 1) / STOPS;
                 int c = came;
                 long s = System.nanoTime();
@@ -101,20 +103,34 @@ final class Peak {
                 at(ctx, sp, (int) Math.round(high[0] + down[0] * k / STOPS), (int) Math.round(high[1] + down[1] * k / STOPS), k == STOPS ? "valley" : "slope " + k, stops);
                 if (k == STOPS / 2) clouds(ctx, sp, "half way down");
             }
+            if (HANDS) at(ctx, sp, valley[0], valley[1], "valley", stops);
             if (!SHORT) {
-            Proof.say(String.format(Locale.ROOT, "SLOPE: %.0f m along, %d m down, %d columns in %.0f s, %.3f s a column in this run (no measure of speed: %s)", flown, stops.get(0).height - stops.get(stops.size() - 1).height, columns, seconds, seconds / Math.max(1, columns), Arrived.load()));
+            if (!HANDS) Proof.say(String.format(Locale.ROOT, "SLOPE: %.0f m along, %d m down, %d columns in %.0f s, %.3f s a column in this run (no measure of speed: %s)", flown, stops.get(0).height - stops.get(stops.size() - 1).height, columns, seconds, seconds / Math.max(1, columns), Arrived.load()));
             clouds(ctx, sp, "valley");
             // from the valley up: at eye height, to the middle between the foot and what can be seen of the slope
-            double ex = valley[0] - down[0] / n * 30, ez = valley[1] - down[1] / n * 30;
-            int foot = ground(sp, ex, ez), far = ground(sp, ex - down[0] / n * 16 * VIEW * 0.8, ez - down[1] / n * 16 * VIEW * 0.8);
-            Real.views(ctx, sp, Real.lit(ctx, new double[][]{{ex, foot, ez, Real.turn(-down[0], -down[1]), -0.6 * Math.toDegrees(Math.atan2(far - foot, 16 * VIEW * 0.8))}}), new String[]{"from_the_valley_up"}, VIEW);
+            double[] eye = bare(sp, valley);
+            Proof.say(String.format(Locale.ROOT, "VALLEY PICTURE: from the ground at %.0f m, %.0f plants within 6 m; the land rises %.0f m within %.0f m that way", eye[1], eye[5], eye[6], eye[7]));
+            Real.views(ctx, sp, Real.lit(ctx, new double[][]{{eye[0], eye[1], eye[2], eye[3], eye[4]}}), new String[]{"from_the_valley_up"}, VIEW);
             judge(stops);
             // with keys and hands, and what comes by itself; the valley first, the player is there
             }
             low = SHORT ? null : Hands.work(ctx, sp, valley[0], valley[1], "valley");
             if (!SHORT) {
-                Life.come(ctx, sp, "valley");
+                if (System.getProperty("td.meadow") != null) {
+                    int[] m = place("td.meadow");
+                    Real.stand(ctx, sp, m[0], m[1]);
+                    Life.come(ctx, sp, "on the grass " + ground(sp, m[0], m[1]) + " m high");
+                } else Life.come(ctx, sp, "valley");
                 Real.stand(ctx, sp, high[0], high[1]);
+                // back at the first place: all columns of the view have to come again
+                long back = System.nanoTime();
+                int want = (int) (Math.PI * VIEW * VIEW * 0.95);
+                Proof.distance(ctx, VIEW);
+                sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(VIEW));
+                int have = Real.await(ctx, sp, want);
+                Real.must(have >= want, String.format(Locale.ROOT, "back at the first place: %d columns stand round the player, %d are asked for, after %.0f s", have, want, (System.nanoTime() - back) / 1e9));
+                Proof.distance(ctx, 5);
+                sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(5));
             }
             up = Hands.work(ctx, sp, high[0], high[1], "summit");
             if (SHORT) Life.come(ctx, sp, "summit", false);
@@ -154,6 +170,39 @@ final class Peak {
     static int[] place(String key) {
         String[] p = System.getProperty(key).split(",");
         return new int[]{Integer.parseInt(p[0]), Integer.parseInt(p[1])};
+    }
+
+    /** A bare, level and dry spot within 64 m with something to look up at: x, y, z, turn, tilt, plants round it, how much the land rises that way and within what distance. */
+    private static double[] bare(TestSingleplayerContext sp, int[] v) {
+        return sp.getServer().computeOnServer(s -> {
+            var l = s.overworld();
+            double[] best = null;
+            double most = -1e9;
+            for (int x = v[0] - 64; x <= v[0] + 64; x += 4) for (int z = v[1] - 64; z <= v[1] + 64; z += 4) {
+                BlockPos g = l.getHeightmapPos(Heightmap.Types.OCEAN_FLOOR, new BlockPos(x, 0, z));
+                if (!l.getBlockState(g).getFluidState().isEmpty()) continue;
+                int plants = 0;
+                for (int i = -6; i <= 6; i++) for (int j = -6; j <= 6; j++) for (int k = 1; k <= 4; k++) if (!l.getBlockState(g.offset(i, k - 1 + (Math.abs(i) + Math.abs(j) > 3 ? 1 : 0), j)).isAir()) plants++;
+                for (int a = 0; a < 360; a += 10) {
+                    double dx = Math.cos(Math.toRadians(a)), dz = Math.sin(Math.toRadians(a)), up = 0, at = 40;
+                    boolean open = true;
+                    for (int d = 4; d <= 150; d += 4) {
+                        double r = Real.top((int) Math.floor(x + dx * d), (int) Math.floor(z + dz * d)) - g.getY();
+                        if (d <= 24 && r > 2) open = false;
+                        if (d >= 40 && r / d > up / at) {
+                            up = r;
+                            at = d;
+                        }
+                    }
+                    double tilt = Math.toDegrees(Math.atan2(up, at)), worth = tilt - plants * 0.5 - (open ? 0 : 30);
+                    if (worth > most) {
+                        most = worth;
+                        best = new double[]{x + 0.5, g.getY(), z + 0.5, Real.turn(dx, dz), -0.6 * tilt, plants, up, at};
+                    }
+                }
+            }
+            return best;
+        });
     }
 
     static int ground(TestSingleplayerContext sp, double x, double z) {
@@ -214,12 +263,15 @@ final class Peak {
         Real.must(stop != null, "the climate of " + name + " is known");
         if (stop != null) {
             stops.add(stop);
-            Proof.say(String.format(Locale.ROOT, "STOP %s: ground %d m, year's mean %.1f degrees, warmest month %.1f; ground white %.0f %%, bare rock %.0f %%, green %.0f %%, trees %.1f %%; the snow line of this climate lies at %.0f m, the tree line at %.0f m; %s",
-                    name, stop.height, stop.year, stop.warmest, 100 * stop.white, 100 * stop.rock, 100 * stop.green, 100 * stop.wood, stop.snowline, stop.treeline,
+            Proof.say(String.format(Locale.ROOT, "STOP %s: ground %d m, year's mean %.1f degrees, warmest month %.1f; ground white %.0f %%, bare rock %.0f %%, green %.0f %%, trees %.1f %%; %.0f %% of it is less steep than 40 degrees, and of that %.0f %% white; the snow line of this climate lies at %.0f m, the tree line at %.0f m; %s",
+                    name, stop.height, stop.year, stop.warmest, 100 * stop.white, 100 * stop.rock, 100 * stop.green, 100 * stop.wood, 100 * stop.flat, 100 * stop.flatWhite, stop.snowline, stop.treeline,
                     sp.getServer().computeOnServer(s -> {
                         BlockPos p = new BlockPos(x, Real.top(x, z), z);
                         return String.format(Locale.ROOT, "air now %.1f, today's mean %.1f; biome %s", WeatherService.temperatureAt(p), WeatherService.dayMeanTemperatureAt(p), s.overworld().getBiome(p).unwrapKey().map(k -> k.identifier().toString()).orElse("?"));
                     })));
+            // (before 29 December the wind brought lowland air up here unchanged: 12.7 degrees on a summit whose warmest month has -1.9)
+            double mean = sp.getServer().computeOnServer(s -> (double) WeatherService.dayMeanTemperatureAt(new BlockPos(x, Real.top(x, z), z))), half = stop.warmest - stop.year;
+            Real.must(mean < stop.warmest + 8 && mean > stop.year - half - 8, String.format(Locale.ROOT, "air, %s: today's mean %.1f degrees; between the coldest month's %.1f and the warmest month's %.1f, 8 degrees of weather allowed on either side", name, mean, stop.year - half, stop.warmest));
         }
     }
 
@@ -227,18 +279,26 @@ final class Peak {
         BlockPos here = new BlockPos(x, Real.top(x, z), z);
         float[] c = WeatherService.normalsAt(here);
         if (c == null) return null;
-        int all = 0, white = 0, rock = 0, green = 0, wood = 0;
+        int all = 0, white = 0, rock = 0, green = 0, wood = 0, flat = 0, flatWhite = 0;
         for (int i = -64; i < 64; i++) for (int j = -64; j < 64; j++) {
             BlockPos p = l.getHeightmapPos(Heightmap.Types.WORLD_SURFACE, new BlockPos(x + i, 0, z + j)).below();
             BlockState b = l.getBlockState(p);
             all++;
             if (b.is(BlockTags.LEAVES) || b.is(BlockTags.LOGS)) wood++;
-            if (b.is(BlockTags.SNOW) || b.is(BlockTags.ICE) || b.is(Blocks.POWDER_SNOW)) white++;
-            else if (b.is(BlockTags.DIRT) || b.is(Blocks.GRASS_BLOCK) || !b.canOcclude() && b.getFluidState().isEmpty()) green++;
+            boolean snow = b.is(BlockTags.SNOW) || b.is(BlockTags.ICE) || b.is(Blocks.POWDER_SNOW);
+            // (the tile's ground over 16 m: on what is steeper than 40 degrees no snow stays)
+            if (Math.hypot(Real.top(x + i + 8, z + j) - Real.top(x + i - 8, z + j), Real.top(x + i, z + j + 8) - Real.top(x + i, z + j - 8)) / 16 < 0.84) {
+                flat++;
+                if (snow) flatWhite++;
+            }
+            // (the mod's pebbles, stones and boulders let light through as plants do: until 29 December they were counted as green)
+            boolean stone = b.getBlock().builtInRegistryHolder().key().identifier().getPath().matches(".*_(pebbles|rock|boulder)");
+            if (snow) white++;
+            else if (b.is(BlockTags.DIRT) || b.is(Blocks.GRASS_BLOCK) || !stone && !b.canOcclude() && b.getFluidState().isEmpty()) green++;
             else if (b.getFluidState().isEmpty()) rock++;
         }
         double precip = Math.max(50, c[1]), melt = (-296 + Math.sqrt(Math.max(0, 296 * 296 - 36 * (645 - precip)))) / 18; // Ohmura and others 1992, as on the mod's map
-        return new Stop(name, here.getY(), c[0], c[0] + c[2], white / (double) all, rock / (double) all, green / (double) all, wood / (double) all,
+        return new Stop(name, here.getY(), c[0], c[0] + c[2], white / (double) all, rock / (double) all, green / (double) all, wood / (double) all, flat / (double) all, flatWhite / (double) Math.max(1, flat),
                 here.getY() + (c[0] + 0.9 * c[2] - melt) / 0.0065, here.getY() + (c[0] + c[2] - 10) / 0.0065);
     }
 
@@ -253,7 +313,7 @@ final class Peak {
             if (s.height > s.snowline + 300) { // far over the snow line: snow, ice or rock too steep for it
                 judged++;
                 if (s.green > 0.02) wrong.append(String.format("; %s, %.0f m over the snow line, is %.0f %% green", s.name, s.height - s.snowline, 100 * s.green));
-                if (s.white < 0.3) wrong.append(String.format("; %s, %.0f m over the snow line, is only %.0f %% white", s.name, s.height - s.snowline, 100 * s.white));
+                if (s.flat > 0.02 && s.flatWhite < 0.5) wrong.append(String.format("; %s, %.0f m over the snow line, is only %.0f %% white where it is less steep than 40 degrees", s.name, s.height - s.snowline, 100 * s.flatWhite));
             }
             if (s.height > s.treeline + 300) {
                 judged++;
