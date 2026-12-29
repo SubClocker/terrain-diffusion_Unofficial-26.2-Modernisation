@@ -9,6 +9,7 @@ How Terrain Diffusion makes caves that water has shaped: where they are, how the
 Contents:
 - [Where there are caves](#where-there-are-caves)
 - [How a network is made](#how-a-network-is-made)
+- [Caves that fall](#caves-that-fall)
 - [What is inside](#what-is-inside)
 - [Clefts in hard rock](#clefts-in-hard-rock)
 - [Ways in](#ways-in)
@@ -62,6 +63,32 @@ In granite, gneiss, sandstone, quartzite and lava, which do not dissolve, there 
 
 The caves of a cell of the river network (7.68 km) follow from the seed and the place alone, so they are the same whichever
 chunk is made first.
+
+## Caves that fall
+
+Where a plateau stands more than 100 blocks over the water in it, and limestone goes down at least 60 blocks there without a break, up
+to three caves of a region lead down from the plateau: short and deep, where all others are long and level.
+
+- **Water sinks in** at a hole on the plateau that one can walk into, cuts narrow canyons along the two sets of joints, one or two
+  blocks down on every twelve, and drops 9 to 24 blocks down a shaft where wide joints cross, at a fault, and rarely elsewhere. It
+  takes the easiest way: along wide joints and through broken rock rather than across them.
+- **The way ends** in a pool at the height of the water, in another such cave, or too narrow to follow where rock that does not dissolve
+  lies below. A bed of that kind up to 20 blocks thick is crossed through a narrow winding crack.
+- **Nobody is caught in one.** Past every shaft deeper than five blocks a small side canyon leads down on foot, a block at a time.
+- Each is at least 300 blocks long and 60 deep. Its depth is at least 0.06 of its length.
+
+| nine regions of real model ground, dug block by block | |
+|---|---|
+| canyons reached on foot from the plateau | 1,075 of 1,077; the other two are a way in that stays shut because another opens beside it |
+| shafts over 8 blocks with a way past them on foot | 62 of 62 |
+| more open blocks than without these caves | 1 to 3 %; 11 % in a region with few other caves |
+
+(The ground's surface was made up there: the plan's, up to about five blocks higher or lower.)
+
+Of 25 regions of real model ground with more than 100 blocks between plateau and water 21 have such caves. The other four have too
+little limestone in one piece (three of them) or too few blocks down to the water (103).
+
+How often shafts come, how deep they are and how steeply canyons run was chosen by eye.
 
 ## What is inside
 
@@ -177,10 +204,11 @@ radius: Frantz and others 2021, *Geomorphology* 377 (49 caves), here from the du
 
 - **No passage crosses the edge of a cell of the river network**, every 7.68 km. Inside a cell, passages go from region to region.
 - **No river sinks into a cave.** Shafts and sinks are dry.
-- **Clouds inside.** The game draws its clouds as one flat layer, 129 to 133 blocks above the sea, and draws it in every
-  hollow of a mountain as well. A passage at that height has sheets of cloud in it.
-- **Cliffs are drawn after the caves are planned.** On steep rock the ground of the finished world can lie up to 4 blocks lower than the
-  caves reckon with, mostly 1 (seen on one mountainside), so a roof there can be thinner by as much.
+- **Clouds inside** are left out where the whole piece of cloud lies in a mountain. Up to about 24 blocks behind a slope sheets of cloud
+  can still hang in a passage 129 to 133 blocks above the sea.
+- **Cliffs are drawn after the caves are planned.** On steep rock the ground of the finished world can lie lower than the caves reckon
+  with, over passages by up to 12 blocks. In eight mountain regions of real model ground at most 0.6 % of the columns over passages were
+  lower, no passage was opened by it, and the least roof left away from mouths was 6 blocks.
 - **No springs in the walls.** The game puts single blocks of flowing water and lava into the walls of caves; these caves have none.
   Lava is found in the game's underground lava lakes, at the same depths as before ([[Terrain and Scales]]).
 - **The biome *Lava Tubes* has no caves of its own** in such a world, only its tubes at the surface.

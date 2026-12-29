@@ -94,6 +94,7 @@ final class CaveSolver {
         wander();
         sides();
         bends();
+        if (tops.length > 0) falls();
         return finish(tops);
     }
 
@@ -1023,6 +1024,81 @@ final class CaveSolver {
         return true;
     }
 
+    // ------------------------------------------------------------------
+    // Caves that fall
+    // ------------------------------------------------------------------
+
+    /** For checks: without them. */
+    boolean flat;
+
+    /** Adds the caves that fall from high ground: past all there is already, down to the water. */
+    private void falls() {
+        if (flat) return;
+        java.util.Map<Integer, List<Integer>> near = new java.util.HashMap<>();
+        int before = nodes;
+        for (int i = 0; i < before; i++) if (to[i] >= 0) near.computeIfAbsent(square(nx[i], nz[i]), q -> new ArrayList<>()).add(i);
+        double[] across = across();
+        CaveFalls f = new CaveFalls(plan, region, new double[]{-across[1], across[0], -across[3], across[2]}, new CaveFalls.Rock() {
+            @Override
+            public boolean soluble(double x, double y, double z) {
+                return CaveSolver.this.soluble(x, y, z);
+            }
+
+            @Override
+            public boolean under(double x, double y, double z) {
+                int cx = (int) Math.floor(x / GRID) - x0, cz = (int) Math.floor(z / GRID) - z0;
+                return cx >= 1 && cz >= 1 && cx < g - 1 && cz < g - 1 && y <= roof[cz * g + cx];
+            }
+
+            @Override
+            public boolean fault(double x, double y, double z) {
+                plan.dissolves(x, y, z);
+                return plan.fault() < 8 * plan.mpb;
+            }
+
+            @Override
+            public int joints(double x, double z) {
+                int n = 0;
+                for (int s = 0; s + 2 < joints.length; s += 3) {
+                    double apart = 44 + 20 * s / 3.0, u = (x * joints[s] + z * joints[s + 1]) / apart;
+                    if (Math.abs(u - Math.rint(u)) * apart < 9 && CavePlan.unit(seed + 131 * (long) Math.rint(u) + s) < 0.6) n++;
+                }
+                return n;
+            }
+
+            @Override
+            public boolean taken(double x, double y, double z) {
+                int c = square(x, z);
+                for (int dz = -1; dz <= 1; dz++)
+                    for (int dx = -1; dx <= 1; dx++)
+                        for (int n : near.getOrDefault(c + dz * g + dx, List.of()))
+                            if (CaveFalls.near(nx[n], ny[n], nz[n], nx[to[n]], ny[to[n]], nz[to[n]], x, y, z)) return true;
+                return false;
+            }
+        });
+        f.find();
+        for (CaveFalls.Place p : f.places) {
+            boolean deep = p.by == CaveFalls.SUMP;
+            int n = node(p.x, p.y, p.z, deep ? Kind.TUBE : p.by == CaveFalls.SHAFT ? Kind.SHAFT : p.by == CaveFalls.CRACK ? Kind.CLEFT : Kind.CANYON, 0, deep ? water : Double.NaN);
+            if (p.small) side[n] = SMALL;
+            if (p.half > 0) sizes.put(n, p);
+            if (p.to < 0) out(n, End.SUMP, 0);
+        }
+        for (int i = 0; i < f.places.size(); i++) if (f.places.get(i).to >= 0) fallsTo(before + i, before + f.places.get(i).to);
+        for (int s : f.sinks) marks.add(new Mark(End.SINK, 0, nx[before + s], ny[before + s], nz[before + s], before + s));
+    }
+
+    /** Leads a place on; what goes through rock that does not dissolve is narrow. */
+    private void fallsTo(int a, int b) {
+        if (kind[a] == Kind.SHAFT) to[a] = b;
+        else join(a, b);
+    }
+
+    /** What {@link #side} says of a way in, round a shaft or winding down that is to be no larger than one can walk in. */
+    private static final float SMALL = 0.01f;
+    /** The places of caves that fall, which bring their sizes with them, by their nodes. */
+    private final java.util.Map<Integer, CaveFalls.Place> sizes = new java.util.HashMap<>();
+
     /**
      * Passages wander: no bed and no joint is the same all the way, so a whole passage strays from the easiest line and comes back, over 50
      * to 200 blocks. What lies over each other strays alike. Ends, shafts and all that is fixed to the ground or to a neighbour stay.
@@ -1194,6 +1270,8 @@ final class CaveSolver {
         double wide = 1.5 + 0.55 * Math.sqrt(flow[a]) + 0.8 * CavePlan.unit(h);
         Kind k = kind[a];
         double half, high, slot = 0;
+        CaveFalls.Place falls = sizes.get(a);
+        if (falls != null) return new Piece(k, of[a], nx[a], ny[a], nz[a], nx[b], ny[b], nz[b], falls.half, falls.high, 0, lift[a], pool[a]);
         if (side[a] > 0) {   // (as wide as one can walk, lower towards the end)
             half = 1.3 + 0.7 * CavePlan.unit(h) - 0.2 * side[a];
             high = 1.5 + 0.7 * CavePlan.unit(h + 1) - 0.3 * side[a];

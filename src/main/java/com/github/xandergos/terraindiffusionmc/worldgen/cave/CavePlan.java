@@ -219,6 +219,11 @@ public final class CavePlan {
         return p.dissolves;
     }
 
+    /** Distance (m) to the nearest fault from where {@link #dissolves} was asked last. */
+    float fault() {
+        return p.faultDistance;
+    }
+
     private boolean inside(int region, double x, double z) {
         return Math.floor(x / blocks) == region % n && Math.floor(z / blocks) == region / n;
     }

@@ -30,9 +30,10 @@ public final class CaveNet {
     /**
      * Where a passage begins, and where the water of a level comes out. An {@link #OLD_SPRING} is a mouth on a hillside, a
      * {@link #MOUTH} a passage cut open by one, a {@link #CONTACT} a mouth where a hillside cuts the foot of a soluble bed. A
-     * {@link #CLEFT} is where one walks into an open joint of hard rock; no water ever came out of it.
+     * {@link #CLEFT} is where one walks into an open joint of hard rock; no water ever came out of it. At a {@link #SUMP} a cave that
+     * falls ({@link CaveFalls}) goes under water; the way on is too narrow.
      */
-    public enum End { SINK, CHOKE, DRAIN, GATE, SPRING, OLD_SPRING, MOUTH, CONTACT, CLEFT }
+    public enum End { SINK, CHOKE, DRAIN, GATE, SPRING, OLD_SPRING, MOUTH, CONTACT, CLEFT, SUMP }
 
     /** Pieces and marks of this level and higher ones belong to no water level: they run on top of beds, a number for each bed. */
     public static final int BEDS = 100;

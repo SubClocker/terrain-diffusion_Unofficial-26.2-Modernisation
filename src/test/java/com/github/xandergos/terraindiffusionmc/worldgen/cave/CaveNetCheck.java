@@ -436,7 +436,7 @@ public final class CaveNetCheck {
                     break;
                 }
                 if (m.next() < 0) {
-                    if (m.end() != End.SPRING && m.end() != End.OLD_SPRING && m.end() != End.GATE && m.end() != End.CONTACT) bad.add(in + m.end() + " " + i + " ends at a " + m.end());
+                    if (m.end() != End.SPRING && m.end() != End.OLD_SPRING && m.end() != End.GATE && m.end() != End.CONTACT && m.end() != End.SUMP) bad.add(in + m.end() + " " + i + " ends at a " + m.end());
                     continue;
                 }
                 int at = m.next(), steps = 0;
@@ -444,7 +444,7 @@ public final class CaveNetCheck {
                 if (at >= 0) bad.add(in + m.end() + " " + i + " goes round");
                 else {
                     End e = net.marks.get(-1 - at).end();
-                    if (e != End.SPRING && e != End.OLD_SPRING && e != End.GATE && e != End.CONTACT) bad.add(in + m.end() + " " + i + " ends at a " + e);
+                    if (e != End.SPRING && e != End.OLD_SPRING && e != End.GATE && e != End.CONTACT && e != End.SUMP) bad.add(in + m.end() + " " + i + " ends at a " + e);
                 }
             }
             for (int i = 0; i < net.pieces.size(); i++) {
@@ -535,7 +535,7 @@ public final class CaveNetCheck {
     private static boolean reaches(CavePlan plan, CaveNet[] nets, int r) {
         for (int steps = 0; steps <= nets.length; steps++) {
             Mark out = null;
-            for (Mark m : nets[r].marks) if (m.next() < 0 && m.level() == 0) out = m;
+            for (Mark m : nets[r].marks) if (m.next() < 0 && m.level() == 0 && m.end() != End.SUMP) out = m;
             if (out == null) return false;
             if (out.end() == End.SPRING) return true;
             // in at the same gate on the other side, and on to where that water comes out

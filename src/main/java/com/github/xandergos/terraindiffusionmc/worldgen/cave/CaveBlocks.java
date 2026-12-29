@@ -89,6 +89,8 @@ public final class CaveBlocks {
     private static final int HEAP = 7, STONES = 1 << 20;
     /** How far (blocks) round a shaft the ground may be open. */
     private static final int ROUND = 16;
+    /** How many canyons one after the other make a way in that one walks down: they are led to the ground together. */
+    private static final int WAY_IN = 3;
 
     /** A piece as it is dug: it may come up to the surface within {@code open} blocks of a place, the mouth or shaft. */
     private record Way(Piece piece, double open, double x, double z) {
@@ -215,15 +217,14 @@ public final class CaveBlocks {
         private boolean atWater;
 
         /** The ground round an opening: what is loose slides. False where no roof of rock is near enough, it would reach another region, or water would run in. */
-        private boolean frame(List<Piece> pieces, double x, double z, List<double[]> way) {
+        private boolean frame(List<Piece> pieces, double x, double z, List<double[]> way, double round) {
             atWater = false;
             if (without == 7) return true;
             boolean mouth = way != null;
             double[] b = {x, z, x, z};
             if (mouth) for (double[] q : way) b = new double[]{Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])};
-            double round = mouth ? reach(way) : ROUND;
             // (all that may be open, and as far as soil slides beside it)
-            double wide = mouth ? pieces.get(0).half() + SLIDE + 2 : ROUND + SLIDE + 1;
+            double wide = mouth ? pieces.get(0).half() + SLIDE + 2 : round + SLIDE + 1;
             int xa = (int) Math.floor(b[0] - wide), za = (int) Math.floor(b[1] - wide), w = (int) Math.ceil(b[2] + wide) - xa, n = (int) Math.ceil(b[3] + wide) - za;
             int[] top = new int[w * n], lo = new int[w * n], hi = new int[w * n];
             Arrays.fill(lo, Integer.MAX_VALUE);
@@ -365,20 +366,32 @@ public final class CaveBlocks {
                 if (n > 0 && land.top((int) Math.floor(q.ax()), (int) Math.floor(q.az())) - q.ay() - 2 * q.high() > CavePlan.ROOF + 2) break;
                 reach(box, q);
             }
+            // (a canyon one walks down is open to the sky until there is a full roof over it)
+            boolean walked = p.kind() == Kind.CANYON;
+            double open = ROUND;
+            if (walked) {
+                int i = first;
+                for (int k = 0; k < n; k++, i = net.next[i]) {
+                    Piece q = net.pieces.get(i);
+                    open = Math.max(open, 1 + Math.sqrt((q.bx() - p.ax()) * (q.bx() - p.ax()) + (q.bz() - p.az()) * (q.bz() - p.az())));
+                }
+            }
             double slid = Math.min(SLIDE, land.soil(x, z));
             if (without != 3 && land.built(box[0] - slid, box[1] - slid, box[2] + slid, box[3] + slid)) shut = 2;
-            Piece up = top > p.ay() && without != 6 ? new Piece(p.kind(), p.level(), p.ax(), top, p.az(), p.bx(), p.by(), p.bz(), p.half(), p.high(), p.slot(), p.lift(), p.pool()) : p;
-            if (shut < 0) {
-                List<Piece> open = new ArrayList<>(List.of(up));
-                for (int i = net.next[first], k = 1; k < n; i = net.next[i], k++) open.add(net.pieces.get(i));
-                if (!frame(open, p.ax(), p.az(), null)) shut = atWater ? 1 : 3;
+            // the pieces near the ground, led up to where it is found
+            Piece[] near = new Piece[n];
+            double higher = without == 6 ? 0 : top - p.ay();
+            for (int i = first, k = 0; k < n; i = net.next[i], k++) {
+                Piece q = net.pieces.get(i);
+                double a = walked && k < WAY_IN ? higher * (WAY_IN - k) / WAY_IN : k == 0 ? Math.max(0, higher) : 0, b = walked && k < WAY_IN ? higher * (WAY_IN - 1 - k) / WAY_IN : 0;
+                near[k] = a == 0 && b == 0 ? q : new Piece(q.kind(), q.level(), q.ax(), q.ay() + a, q.az(), q.bx(), q.by() + b, q.bz(), q.half(), q.high(), q.slot(), q.lift(), q.pool());
             }
+            if (shut < 0 && !frame(List.of(near), p.ax(), p.az(), null, open)) shut = atWater ? 1 : 3;
             if (shut >= 0) {
                 this.shut[shut]++;
                 return;
             }
-            for (int i = first; n-- > 0; i = net.next[i]) all[i] = new Way(net.pieces.get(i), ROUND, p.ax(), p.az());
-            all[first] = new Way(up, ROUND, p.ax(), p.az());
+            for (int i = first, k = 0; k < n; i = net.next[i], k++) all[i] = new Way(near[k], open, p.ax(), p.az());
         }
 
         /**
@@ -445,7 +458,7 @@ public final class CaveBlocks {
             List<Piece> open = new ArrayList<>(List.of(q));
             open.addAll(on);
             double r = p.half() + 4 + Math.min(SLIDE, land.soil((int) Math.floor(ox), (int) Math.floor(oz)));
-            int why = shut ? wet ? 1 : 0 : without != 3 && land.built(box[0] - r, box[1] - r, box[2] + r, box[3] + r) ? 2 : frame(open, ex, ez, way) ? -1 : atWater ? 1 : 3;
+            int why = shut ? wet ? 1 : 0 : without != 3 && land.built(box[0] - r, box[1] - r, box[2] + r, box[3] + r) ? 2 : frame(open, ex, ez, way, reach(way)) ? -1 : atWater ? 1 : 3;
             if (why < 0) return new Way(q, reach(way), ex, ez);
             this.shut[why]++;
             return new Way(p);

@@ -4,6 +4,9 @@ import com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveNet.Piece;
 
 /** Which points a piece of passage leaves open. */
 final class CaveShape {
+    /** How steep the floor rises from the ends of a narrow passage to its walls: as steep as the steepest that come down to it. */
+    private static final double RISES = 0.8;
+
     private CaveShape() {
     }
 
@@ -63,7 +66,20 @@ final class CaveShape {
             default -> {
                 double flat = dx * dx + dz * dz, t = flat == 0 ? 0 : Math.max(0, Math.min(1, (ex * dx + ez * dz) / flat));
                 double hx = ex - t * dx, hz = ez - t * dz, h2 = hx * hx + hz * hz, v = y - p.ay() - t * dy;
-                if (p.kind() == CaveNet.Kind.CANYON || p.kind() == CaveNet.Kind.CLEFT) return h2 < p.half() * p.half() && v > -1.2 && v < 2 * p.high() - 1.2;
+                if (p.kind() == CaveNet.Kind.CANYON || p.kind() == CaveNet.Kind.CLEFT) {
+                    if (h2 >= p.half() * p.half() || v <= -1.2 || v >= 2 * p.high() - 1.2) return false;
+                    // where it begins and ends its floor rises to the walls: another one that comes down there from any side would end at a step
+                    double l = Math.sqrt(flat), in = Math.min(t, 1 - t) * l, u = in / p.half();
+                    if (u >= 1) return true;
+                    double h = Math.sqrt(h2), up = RISES * h * (1 - u);
+                    // (more so away from its middle where it sets out downwards: the one that comes down there may come from nearly the same
+                    // side; of made-up windings with a canyon before and behind them 1 in 75 was shut without it, 1 in 400 with it)
+                    if (h > 0.7 && t < 0.5 == dy < 0 && dy != 0) {
+                        double steep = Math.min(1, Math.abs(dy) / l);
+                        up = Math.min(up + 2 * steep * (h - 0.7) * (1 - u) * (1 + steep * u), RISES * (in + Math.sqrt(h2 + in * in)));
+                    }
+                    return v > -1.2 + up;
+                }
                 if (p.kind() == CaveNet.Kind.MOUTH || p.kind() == CaveNet.Kind.STREAM) return v > -1.2 && h2 / (p.half() * p.half()) + v * v / (p.high() * p.high()) < 1;
                 if (h2 / (p.half() * p.half()) + v * v / (p.high() * p.high()) < 1) return true;
                 double s = Math.max(0.8, 0.35 * p.half());
