@@ -118,6 +118,16 @@ There is more passage here than in nature, on purpose: a cave that nobody finds 
 
 (For our own figures a square kilometre is a million blocks.)
 
+How much is open, counted from the dug blocks under a chunk of 16 x 16 blocks, "many":
+
+| | air | water |
+|---|---|---|
+| one region of real model ground, in the mountains | 84 blocks | 21 blocks |
+| worst case known: made-up thick limestone from the plateau down to the river | 271 blocks | 69 blocks |
+
+Passages stray and wind, which makes them longer. So that they take no more rock for it they are 5.5 % narrower and lower than their water alone would
+make them.
+
 One number decides how much of a network is made. It is 1 for "many", the normal case, and 0.1 for "as in nature". There is no
 setting for it yet.
 
@@ -138,8 +148,8 @@ smallest and the largest value among the real caves. One block counts as one met
 | length between crossings | 8 to 332 m | 59 to 97 blocks | 45 to 57 blocks | 9 of 9 |
 | spread of directions (1 = all alike) | 0.75 to 1.00 | 0.94 to 0.99 | 0.88 to 0.97 | 9 of 9 |
 | crossings beside crossings (correlation) | -0.56 to -0.15 | -0.52 to -0.05 | -0.45 to -0.27 | 9 of 9 |
-| width by height, mean | 0.25 to 2.77 | 1.30 | 1.58 | 1 of 1 |
-| radius, median | 0.4 to 4.8 m | 2.6 blocks | 2.6 blocks | 1 of 1 |
+| width by height, mean | 0.25 to 2.77 | 1.30 | 1.47 | 1 of 1 |
+| radius, median | 0.4 to 4.8 m | 2.6 blocks | 2.5 blocks | 1 of 1 |
 
 **The numbers of the side passages and bends are fitted on 31 caves and tried on 12 pieces of others, which is little.** For winding and for how much
 lengths differ the table above is therefore no test. The 12 pieces come from 8 caves of a third study, which measures winding the same way:
@@ -176,6 +186,9 @@ radius: Frantz and others 2021, *Geomorphology* 377 (49 caves), here from the du
 - **Spaces under fallen blocks, lava tubes and sea caves** are planned, not made. Clefts follow joints alone: the rock of today's worlds
   has no faults yet.
 - **No cleft comes nearer than 28 blocks to the edge of a region**, and none is made where the hillside is gentle.
+- **Not every way can be walked.** On made-up land 98 of 100 ways from one passage to the next can be walked both ways, a block up or down at a
+  time or swimming. The others are blocked somewhere, for example by a step of two blocks or a hole where another passage cuts in. Shafts and canyons are not
+  counted.
 - The water in a network stands at one level. It does not flow.
 - How fast water passes each kind of rock, how many passages there are and how wide they are was chosen by eye, not measured.
 - The method is that of stochastic karst simulation (Borghi, Renard and Jenni 2012), known here from its published abstract and

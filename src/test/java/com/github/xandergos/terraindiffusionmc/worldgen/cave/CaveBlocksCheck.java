@@ -48,6 +48,22 @@ public final class CaveBlocksCheck {
                 edges(look);
                 continue;
             }
+            int[] ways = all.ways(nets);
+            say(ways[1] >= 0.975 * ways[0], look + ": a body two blocks high comes along " + ways[1] + " of " + ways[0] + " ways from passage to passage, both ways, one block up or down at a time or swimming");
+            if (look == PlantedLand.Look.KARST) {
+                // every tenth passage three blocks too high
+                CaveNet[] steps = new CaveNet[nets.length];
+                for (int n = 0; n < nets.length; n++) {
+                    List<Piece> pieces = new ArrayList<>(nets[n].pieces);
+                    for (int i = 0; i < pieces.size(); i += 10) {
+                        Piece p = pieces.get(i);
+                        if (p.kind() == Kind.TUBE) pieces.set(i, new Piece(p.kind(), p.level(), p.ax(), p.ay() + 3, p.az(), p.bx(), p.by() + 3, p.bz(), p.half(), p.high(), p.slot(), p.lift(), p.pool()));
+                    }
+                    steps[n] = new CaveNet(nets[n].water, nets[n].levels, pieces, nets[n].next, nets[n].marks);
+                }
+                int[] bad = new Dug(plan, new CaveBlocks(plan, r -> steps[r], ground), ground, null, 0).ways(steps);
+                say(bad[1] < 0.975 * bad[0], look + ": planted fault, steps of three blocks: a body comes along " + bad[1] + " of " + bad[0] + " ways");
+            }
             if (heaps[0] >= 4) {
                 CaveBlocks wrong = new CaveBlocks(plan, r -> nets[r], ground);
                 wrong.without = 10;
@@ -256,7 +272,7 @@ public final class CaveBlocksCheck {
     private static final byte OUTSIDE = 100, RIVER = 101;
 
     /** All blocks of a cell. */
-    private static final class Dug {
+    static final class Dug {
         final Map<Long, byte[]> sections = new HashMap<>();
         final Map<Long, int[]> names = new HashMap<>();
         final CavePlan plan;
@@ -447,6 +463,67 @@ public final class CaveBlocksCheck {
                 }
             }
             return out;
+        }
+
+        /** {ways from the middle of a passage to the middle of the next one, those along which a body can walk}. */
+        int[] ways(CaveNet[] nets) {
+            int[] out = new int[2];
+            for (CaveNet net : nets)
+                for (int i = 0; i < net.pieces.size(); i++) {
+                    Piece p = net.pieces.get(i), q = net.next[i] < 0 ? p : net.pieces.get(net.next[i]);
+                    if (p == q || p.kind() != Kind.TUBE && p.kind() != Kind.STREAM || q.kind() != Kind.TUBE && q.kind() != Kind.STREAM) continue;
+                    out[0]++;
+                    if (walks(p, q, 1)) out[1]++;
+                }
+            return out;
+        }
+
+        /** Whether a body two blocks high and one wide has room, and ground or water under or about its feet. */
+        private boolean stands(int x, int y, int z) {
+            return !rock(at(x, y, z)) && !rock(at(x, y + 1, z)) && (rock(at(x, y - 1, z)) || at(x, y, z) == CaveBlocks.WATER);
+        }
+
+        /** Whether one comes from the middle of a passage to the middle of the next one, up or down so many blocks at a time or swimming, and so back again. */
+        boolean walks(Piece p, Piece q, int step) {
+            List<int[]> todo = feet(p), goal = feet(q);
+            java.util.Set<Long> seen = new java.util.HashSet<>(), there = new java.util.HashSet<>();
+            for (int[] c : todo) seen.add(cell(c[0], c[1], c[2]));
+            for (int[] c : goal) there.add(cell(c[0], c[1], c[2]));
+            for (int k = 0; k < todo.size(); k++) {
+                int x = todo.get(k)[0], y = todo.get(k)[1], z = todo.get(k)[2];
+                if (there.contains(cell(x, y, z))) return true;
+                for (int d = 0; d < 6; d++) {
+                    int X = x + (d == 0 ? 1 : d == 1 ? -1 : 0), Z = z + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                    if (CaveShape.aside(p, X + 0.5, Z + 0.5) > p.half() + 1 && CaveShape.aside(q, X + 0.5, Z + 0.5) > q.half() + 1) continue;
+                    for (int Y = d < 4 ? y - step : d == 4 ? y + 1 : y - 1; Y <= (d < 4 ? y + step : d == 4 ? y + 1 : y - 1); Y++) {
+                        if (!stands(X, Y, Z)) continue;
+                        // (over the lower of the two places there must be room to step up)
+                        boolean room = true;
+                        for (int up = Math.min(y, Y) + 2; up < Math.max(y, Y) + 2 && room; up++) room = !rock(at(Y > y ? x : X, up, Y > y ? z : Z));
+                        if (!room) continue;
+                        if (seen.add(cell(X, Y, Z))) todo.add(new int[]{X, Y, Z});
+                    }
+                }
+            }
+            return false;
+        }
+
+        /** Where one comes to stand who lets go in the middle of a passage: on its own floor, or on that of another one that crosses under it. */
+        private List<int[]> feet(Piece p) {
+            List<int[]> out = new ArrayList<>();
+            double mx = (p.ax() + p.bx()) / 2, my = (p.ay() + p.by()) / 2, mz = (p.az() + p.bz()) / 2;
+            for (int x = (int) Math.floor(mx) - 1; x <= mx + 1; x++)
+                for (int z = (int) Math.floor(mz) - 1; z <= mz + 1; z++) {
+                    int y = (int) Math.floor(my);
+                    if (rock(at(x, y, z)) || !CaveShape.open(p, x + 0.5, y + 0.5, z + 0.5)) continue;
+                    while (y > my - 40 && !stands(x, y, z) && !rock(at(x, y - 1, z))) y--;
+                    if (stands(x, y, z)) out.add(new int[]{x, y, z});
+                }
+            return out;
+        }
+
+        private static long cell(int x, int y, int z) {
+            return (long) (y + 65536) << 40 | (long) (z + 65536) << 20 | x + 65536;
         }
 
         private static boolean loose(byte b) {

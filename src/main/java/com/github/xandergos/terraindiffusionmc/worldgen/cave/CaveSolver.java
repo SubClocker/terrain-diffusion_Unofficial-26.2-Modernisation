@@ -49,6 +49,8 @@ final class CaveSolver {
     private final List<Mark> marks = new ArrayList<>();
     /** For checks: passages come apart where they meet when they wander. */
     boolean torn;
+    /** For checks: other widths than {@link #SLIM}. */
+    double slim = SLIM;
 
     /** One level: a slab of rock whose highest cells have their middle at {@code z}. */
     private final class Level {
@@ -1184,6 +1186,9 @@ final class CaveSolver {
         return true;
     }
 
+    /** How wide and high tubes and streams are against what their water makes of them: they got longer by straying and winding, and should take no more rock for it. Fitted. */
+    private static final double SLIM = 0.945;
+
     private Piece piece(int a, int b) {
         long h = seed + a * 0x5DEECE66DL;
         double wide = 1.5 + 0.55 * Math.sqrt(flow[a]) + 0.8 * CavePlan.unit(h);
@@ -1212,16 +1217,16 @@ final class CaveSolver {
                 high = 2.6 + 1.6 * CavePlan.unit(h + 1);
             }
             case STREAM -> {
-                half = Math.min(6, wide + 0.3);
-                high = Math.min(4.5, 1.9 + 0.3 * Math.sqrt(flow[a]) + 0.8 * CavePlan.unit(h + 1));
+                half = slim * Math.min(6, wide + 0.3);
+                high = slim * Math.min(4.5, 1.9 + 0.3 * Math.sqrt(flow[a]) + 0.8 * CavePlan.unit(h + 1));
             }
             case GATE -> {
                 half = 1.8;
                 high = 1.8;
             }
             default -> {
-                half = Math.min(5, wide);
-                high = Math.min(3.6, half * (0.62 + 0.35 * CavePlan.unit(h + 1)));
+                half = slim * Math.min(5, wide);
+                high = Math.min(slim * 3.6, half * (0.62 + 0.35 * CavePlan.unit(h + 1)));
                 high = Math.max(1.5, high);
                 // an older level: the stream went on cutting before it left
                 if (of[a] > 0) slot = Math.max(0, 1.4 * Math.sqrt(flow[a]) * (CavePlan.unit(seed + of[a]) + 0.2) - 1);
