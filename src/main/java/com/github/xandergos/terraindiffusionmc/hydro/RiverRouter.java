@@ -2270,8 +2270,9 @@ public final class RiverRouter {
         int backed = LongProfile.backwater(reaches, fg);
         if (backed > 0) res.notes.append(" [backed up ").append(backed).append("]");
         java.util.function.Predicate<Reach> later = r -> laterMouth(ci, cj, r.discharge == null ? 0f : r.discharge[r.n - 1]);
-        if (WorldBrooks.steepWater() && !ExactPlaces.on()) stepDown(ci, cj, reaches, res, fg, later);
+        Reach[] steep = WorldBrooks.steepWater() && !ExactPlaces.on() ? stepDown(ci, cj, reaches, res, fg, later) : null;
         ValleyShape.apply(reaches, fg, in(ci), in(cj), later);
+        if (steep != null) for (int k = 0; k < steep.length; k++) if (steep[k] != null) reaches.set(k, steep[k]);
         if (WorldBrooks.throughPonds()) {
             int ways = PondWays.lay(ci, cj, reaches, lakes, fg, this::hash01);
             if (ways > 0) res.notes.append(" [through ponds ").append(ways).append("]");
@@ -2279,19 +2280,29 @@ public final class RiverRouter {
         return res;
     }
 
-    /** Lets the cell's steep water of some width fall from pool to pool ({@link SteepWater}) wherever no waterfall ({@link Waterfalls}) takes its drop. */
-    private void stepDown(int ci, int cj, List<Reach> reaches, CellRivers res, FineGround fg, java.util.function.Predicate<Reach> later) {
+    /**
+     * Lets the cell's steep water of some width fall from pool to pool ({@link SteepWater}) wherever no waterfall ({@link Waterfalls})
+     * takes its drop, and what joins it come down to the pools.
+     *
+     * @return those rivers in the valleys they had before, by their number among the reaches (null: none): only the land beside the
+     * water knows of the pools ({@link SteepWater.Sides}). Shaped by them, a valley changed its depth and its width at every drop
+     */
+    private Reach[] stepDown(int ci, int cj, List<Reach> reaches, CellRivers res, FineGround fg, java.util.function.Predicate<Reach> later) {
         float bm = RES / WorldScaleManager.getCurrentScale();
         List<SteepWater.Stretch> steep = SteepWater.stretches(reaches, bm);
-        if (steep.isEmpty()) return;
+        if (steep.isEmpty()) return null;
         // (the falls are chosen among the courses as they lie in their valleys)
         CellRivers as = new CellRivers(ci, cj, new ArrayList<>(reaches), res.lakes, res.pondRise, res.info);
         ValleyShape.apply(as.reaches, fg, in(ci), in(cj), later);
         for (SteepWater.Stretch f : Waterfalls.zones(as, bm)) steep.removeIf(s -> s.reach() == f.reach() && s.a() < f.b() && f.a() < s.b());
         List<Reach> made = SteepWater.lay(reaches, steep, res.oi, res.oj, bm);
-        if (made.isEmpty()) return;
+        if (made.isEmpty()) return null;
         res.notes.append(" [steep water ").append(made.size()).append("]");
+        Reach[] laid = reaches.toArray(new Reach[0]), out = new Reach[laid.length];
         meetRivers(reaches, made);
+        // (one that came down to another's pool in turn takes its valley from its new levels, as any stream does)
+        for (int k = 0; k < laid.length; k++) if (made.contains(laid[k]) && reaches.get(k) == laid[k]) out[k] = SteepWater.in(as.reaches.get(k), laid[k]);
+        return out;
     }
 
     /** Relief version 7: steepest (m/m) a stream comes down to the river it hangs over. */

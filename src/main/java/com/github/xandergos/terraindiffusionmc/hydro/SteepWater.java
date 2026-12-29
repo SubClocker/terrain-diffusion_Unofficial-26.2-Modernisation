@@ -179,6 +179,15 @@ public final class SteepWater {
         return with(x, end);
     }
 
+    /** River {@code valley} with the levels of {@code laid}, the same course with drops, or null where its course is another by now. */
+    static RiverRouter.Reach in(RiverRouter.Reach valley, RiverRouter.Reach laid) {
+        RiverRouter.Reach x = Waterfalls.copy(valley);
+        for (int k = 0; k < laid.n; k++) x = with(x, laid.along[k]);
+        if (!Arrays.equals(x.along, laid.along)) return null;
+        System.arraycopy(laid.level, 0, x.level, 0, laid.n);
+        return x;
+    }
+
     /** A copy of the reach with a vertex at s (m along it), or itself where it has one. */
     private static RiverRouter.Reach with(RiverRouter.Reach r, float s) {
         int k = 0;

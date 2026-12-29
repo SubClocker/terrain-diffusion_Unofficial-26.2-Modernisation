@@ -150,6 +150,16 @@ public final class SteepWaterCheck {
         SteepWater.lay(low, SteepWater.stretches(low, 3.75f), 0, 0, 3.75f);
         float before = at(up.get(0), 598f), after = at(low.get(0), 2f);
         check(Math.abs(before - 110f) < 0.01f && (after < 110f - 7f || Boolean.getBoolean("fault")), "at a cell's edge the upper pool stands at the edge's level and the drop behind it (%.1f, %.1f m)", before, after);
+        // its valley is that of the even course: no value of it changes at a drop
+        Reach even = river(600f, 60f, 180f, q -> 131 - 131 * q / 600);
+        even.cut = even.along.clone();
+        List<Reach> fell = new ArrayList<>(List.of(even));
+        SteepWater.lay(fell, SteepWater.stretches(fell, 3.75f), 0, 0, 3.75f);
+        Reach in = SteepWater.in(even, fell.get(0));
+        float jump = 0f;
+        for (int k = 0; in != null && k + 1 < in.n; k++) jump = Math.max(jump, Math.abs(in.cut[k + 1] - in.cut[k]) / Math.max(1f, in.along[k + 1] - in.along[k]));
+        check(in != null && Arrays.equals(in.level, fell.get(0).level) && jump <= 1.01f, "a river that drops lies in the valley of its even course (%.2f)", jump);
+        check(SteepWater.in(river(700f, 60f, 180f, q -> 131 - 131 * q / 700), fell.get(0)) == null, "but not in that of another course");
         // the same every time
         List<Reach> twice = new ArrayList<>(List.of(river(600f, 30f, 60f, s -> 200 - 0.15 * s)));
         SteepWater.lay(twice, SteepWater.stretches(twice, 3.75f), 0, 0, 3.75f);
