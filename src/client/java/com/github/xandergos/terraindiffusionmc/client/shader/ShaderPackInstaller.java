@@ -580,6 +580,10 @@ public final class ShaderPackInstaller {
                         "  #define CLOUDS_SCALE " + scale + " // [" + (" 1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0 9.0 10.0 11.0 12.0 13.0 14.0 15.0 ".contains(" " + scale + " ") ? "" : scale + " ")),
                 new Edit("shaders/settings.glsl", "  #define SEA_LEVEL 63.0 // [",
                         "  #define SEA_LEVEL " + sea + " // [" + (" -60.0 4.0 63.0 ".contains(" " + sea + " ") ? "" : sea + " ")))));
+        // Photon takes an eye deeper than Minecraft's sea (63), with little skylight, for one in a cave, and lets the sky go black over it: where the sea lies lower that is a player
+        // on dry land under a tree
+        patches.add(new Patch("caves begin at sea level " + sea, List.of(new Edit("shaders/shaders.properties", "smooth(clamp((63.0 - eyeAltitude) / (63.0 - 50.0), 0.0, 1.0)",
+                "smooth(clamp((" + sea + " - eyeAltitude) / (63.0 - 50.0), 0.0, 1.0)"))));
         return patches;
     }
 
