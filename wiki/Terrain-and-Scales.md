@@ -192,8 +192,10 @@ What is missing or different in this first version:
 - The ice at the sea's edge lies level with the water beside it. On a few cliffs (4 of 40,317 blocks in a test) a block hangs loose.
 - Coming in for the first time takes longer than in other worlds, because the land around and its rivers are worked out first; the loading screen
   says what is being made. The climate 500 km around, which only the weather needs, comes after the land in front of you: in the first minutes the
-  weather far away takes an ordinary land and climate for it, and distant weather may then change once. Air that the wind carries up a mountain gets colder with the height, and warmer again
-  on the way down (in ordinary worlds it keeps its temperature). The shader pack loads once more on entering and on leaving a 1:1 world.
+  weather far away takes an ordinary land and climate for it, and distant weather may then change once. Air that the wind carries up a mountain gets
+  colder with the height, and warmer again on the way down (in ordinary worlds it keeps its temperature). Without that the air on a summit of 5,786 m
+  was 18.3 degrees over its climate in the mean of a year; now it is 0.9, in the valley below (3,133 m) 1.7 instead of 15.2, and at a beach far away
+  2.7 instead of 1.9. That is a small sample: 12 days of a year, 24 steps of the weather at each place. The shader pack loads once more on entering and on leaving a 1:1 world.
 - Biome switches of things that are missing here (lava tubes, karst caves) do nothing.
 - Other scales cannot be turned into 1:1 worlds, nor 1:1 worlds into another scale.
 
