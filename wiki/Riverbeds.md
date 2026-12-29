@@ -146,6 +146,10 @@ longer steps up at the edge of its cell; farther down, at the sea's level, the l
 bed was as deep before and only moved by up to four blocks (0.3 blocks deeper on average). We also tried to limit how deep the bed lies under the land beside it (99 % of the columns by no more than three blocks deeper than before). No form with pools can keep that, because a pool
 stands at the level of its lower end: at the four places it became 11, 2, 2 and 0 blocks deeper.
 
+How far these counts can be trusted: a pool dug 20 blocks too deep on purpose is found in all 44 pools of the four places, one dug 10 blocks too deep in 35 of
+them. At the gorge and on the mountainside the drops are up to 14 and 13 blocks high, so there a bed ten blocks too deep can still pass. All counts are of the
+state before the later hill stage of preview 40, which changes the ground beside rivers as well; they have not been repeated on it.
+
 The 1.5 widths, the unevenness, the heights and the two shares of the width by which a lip stands back, and how high a bank is built up, are our own choice. From a search summary, the pages not opened: steps and pools are described for
 channels of 3 to 8 % (Montgomery and Buffington 1997) up to 20 or 30 m wide (Church 1992); for wide rivers as steep as this we found no
 measured spacing. Worlds of one block to the metre are left out: there two blocks are any riffle. Older worlds keep the rivers they have. The build checks the
