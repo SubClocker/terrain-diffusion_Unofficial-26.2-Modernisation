@@ -3,8 +3,10 @@ package com.github.xandergos.terraindiffusionmc.worldgen.cave;
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
+import com.github.xandergos.terraindiffusionmc.world.WorldRock;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.worldgen.RockToday;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.Rocks;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -108,7 +110,7 @@ public final class CaveBook {
         if (cell == null) {
             CaveLand land = CaveLand.of(p.row, p.column);
             long seed = LocalTerrainProvider.getSeed() ^ p.row * 341873128712L ^ p.column * 132897987541L;
-            cell = new Cell(new CavePlan(land, CaveRock.of(RockToday.under(land.heights())), CavePlan.mix(seed), CavePlan.MANY), world);
+            cell = new Cell(new CavePlan(land, CaveRock.of(WorldRock.history() ? Rocks.history() : RockToday.under(land.heights())), CavePlan.mix(seed), CavePlan.MANY), world);
             WorldCaches.put(CELLS, key, cell, world);
             synchronized (CELLS) {
                 while (CELLS.size() > 4) CELLS.remove(CELLS.keySet().iterator().next());

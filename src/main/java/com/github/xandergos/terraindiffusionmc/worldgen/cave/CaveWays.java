@@ -134,7 +134,8 @@ public final class CaveWays {
         CaveBook.Ways[] had = new CaveBook.Ways[4];
         for (int i = 0; i < 4; i++) {
             CaveBook.Ways w = planted != null ? planted : CaveBook.ways(i % 2 == 0 ? x0 - MARGIN : x1 + MARGIN, i < 2 ? z0 - MARGIN : z1 + MARGIN);
-            boolean again = w == null;
+            if (w == null) continue;   // (the world was closed while waiting)
+            boolean again = false;
             for (int j = 0; j < i; j++) again |= had[j] != null && had[j].ways() == w.ways();
             if (again) continue;
             had[i] = w;
