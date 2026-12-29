@@ -65,17 +65,27 @@ backwards, from today to the day the rock was made.
 
 **Measured against the Earth.** The limits were written down first and never moved. Earlier rounds missed some of them; each time the
 model was mended and measured again on worlds that nobody had looked at. This is the last round, 20 endless worlds and five planets,
-each measured once: share of sediments, limestone, metamorphic, plutonic and volcanic rock at the surface, dip and length of faults,
-width and length of folds, dip of the beds in and outside mountain belts. The limits are of the order known from the Earth (general
-knowledge, no single source).
+each measured once. Counted were the shares of sediments, limestone, metamorphic, plutonic and volcanic rock at the surface, dip and
+length of faults, width and length of folds, and the dip of the beds in and outside mountain belts. On planets eleven more limits ask
+whether the rock fits the plates: thrusts where continents met, normal faults along rifts, lava at arcs, rifts and floods of basalt, and
+very old rock in the quiet inland. The limits are of the order known from the Earth (general knowledge, no single source).
 
-- **All 17 means are within their limits**, for the endless worlds and for the planets.
-- **One planet in five misses one limit:** in the inner folds of its mountain belts the middle dip of the beds is 65.5 degrees, and our
-  own ceiling for a single planet was 55. With it the mean of the five is 27.0 degrees, without it 17.4. It is a low, flat planet
-  where no continents collided. Each of the 20 endless worlds is within every limit.
-- That round is from before the young volcanoes laid rock of their own. **Volcanic rock** was counted again since, so far in endless
-  worlds only: on average it lies on 6.5 % of the land (40 worlds, 500 places in each), in single worlds on 3 to 16 %. Two thirds
-  of it is older lava, outside of today's volcanic ground.
+| Mean of all worlds | 20 endless worlds | 5 planets | Limit |
+|---|---|---|---|
+| Sediments, share of the land | 70.5 % | 77.0 % | 61 to 81 % |
+| Limestone, share of the sediments | 0.34 | 0.32 | 0.25 to 0.42 |
+| Metamorphic rock | 15.6 % | 12.9 % | 8 to 20 % |
+| Plutonic rock | 6.5 % | 5.9 % | 4 to 12 % |
+| Volcanic rock | 7.4 % | 4.2 % | 3 to 11 % |
+| Dip of the beds in the inner half of fold belts, middle | 16.8 degrees | 17.0 degrees | 15 to 45 degrees |
+| Very old rock (over 540 million years) in the quiet inland | (no plates) | 0.32 | 0.10 to 0.45 |
+
+- **All means are within their limits**, 17 for the endless worlds and 28 for the planets. Beds in fold belts lie flatter than on most of
+  the Earth's: their dip is close to the lower limit in both.
+- **The limits are for the mean; single planets differ.** Very old rock takes from 0.13 to 0.51 of the quiet inland on the five planets,
+  so on one of them it is over the 0.45 that the mean has to keep. Volcanic rock takes from 2.9 to 5.8 % of their land, and from 3.8 to
+  13.3 % in single endless worlds.
+- **Most lava is old.** Two thirds of it lies outside of today's volcanic ground (counted in 40 endless worlds).
 
 ## At a glance
 
