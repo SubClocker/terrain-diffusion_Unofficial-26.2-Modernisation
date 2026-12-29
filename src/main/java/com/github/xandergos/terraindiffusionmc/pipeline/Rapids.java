@@ -1,6 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
+import com.github.xandergos.terraindiffusionmc.hydro.SteepWater;
+import com.github.xandergos.terraindiffusionmc.world.WorldBrooks;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -59,6 +61,8 @@ final class Rapids {
     private final float[] share;
     /** How much (0 to 1) boulders gather in each row, by what the river does there: a drop, a mouth, a narrow place. */
     private final float[] pile;
+    /** From which vertices the river drops to the next as {@link SteepWater} lays it, or null: from none. */
+    private final boolean[] falls;
     /** The vertex at or before the start of every half row, to find a position's stretch at once. */
     private final short[] vertex;
 
@@ -72,6 +76,13 @@ final class Rapids {
         this.pile = pile;
         this.rows = lanes == 0 ? 0 : to.length / lanes;
         this.vertex = new short[2 * rows + 2];
+        boolean[] falls = null;
+        for (int v = 0; r != null && WorldBrooks.steepWater() && v + 1 < r.n; v++) {
+            if (!SteepWater.drop(r, v)) continue;
+            if (falls == null) falls = new boolean[r.n];
+            falls[v] = true;
+        }
+        this.falls = falls;
         for (int q = 0, v = 0; r != null && q < vertex.length; q++) {
             while (v + 2 < r.n && al[v + 1] <= al[0] + 0.5f * ds * q) v++;
             vertex[q] = (short) v;
@@ -227,6 +238,7 @@ final class Rapids {
         int v = vertex[Math.max(0, Math.min(vertex.length - 1, (int) ((s - al[0]) / (0.5f * ds))))];
         while (v + 2 < al.length && al[v + 1] <= s) v++;
         float d = al[v + 1] - al[v];
+        if (falls != null && falls[v] && s > al[v]) return lv[v + 1];
         return d > 0f ? lv[v] + clamp01((s - al[v]) / d) * (lv[v + 1] - lv[v]) : lv[v];
     }
 

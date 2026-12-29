@@ -103,12 +103,12 @@ public final class SteepWaterCheck {
         List<Reach> again = new ArrayList<>(all);
         if (steep.isEmpty()) check(x == r, "%s: left as it was", name);
         List<SteepWater.Stretch> more = SteepWater.stretches(again, bm);
-        if (!Boolean.getBoolean("fault")) for (SteepWater.Stretch t : more) if (!SteepWater.drops(x, t.a() - 1f, t.b(), bm)) check(false, "%s: steep water left over at %.0f m", name, t.a());
+        if (!Boolean.getBoolean("fault")) for (SteepWater.Stretch t : more) if (!SteepWater.drops(x, t.a() - 1f, t.b())) check(false, "%s: steep water left over at %.0f m", name, t.a());
     }
 
     /** The land beside it: at the water it goes by the pool, away from it there is no wall where the water drops, and it climbs to nothing the river was not at before. */
     private static void banks(String name, Reach r, Reach x, List<SteepWater.Stretch> steep, float bm, float end) {
-        SteepWater.Sides sides = SteepWater.Sides.of(x, bm);
+        SteepWater.Sides sides = SteepWater.Sides.of(x);
         float wall = 0f, over = 0f, off = 0f, across = 0f;
         for (float s = bm; s < end; s += bm) {
             float up = at(x, s - bm), here = at(x, s);

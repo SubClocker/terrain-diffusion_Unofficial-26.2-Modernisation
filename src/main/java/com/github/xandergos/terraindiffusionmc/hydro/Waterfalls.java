@@ -152,7 +152,7 @@ public final class Waterfalls {
         List<Cand> cands = new ArrayList<>();
         for (int r = 0; r < rs.size(); r++) findZones(rs.get(r), r, bm, cr.oi, cr.oj, cands);
         // (steep water already gathered into drops and pools gets no fall on top of them)
-        if (WorldBrooks.steepWater()) cands.removeIf(c -> SteepWater.drops(rs.get(c.reach), rs.get(c.reach).along[c.a], rs.get(c.reach).along[c.b], bm));
+        if (WorldBrooks.steepWater()) cands.removeIf(c -> SteepWater.drops(rs.get(c.reach), rs.get(c.reach).along[c.a], rs.get(c.reach).along[c.b]));
         // biggest first; keep them apart
         cands.sort((p, q) -> Float.compare(q.h, p.h));
         List<Cand> kept = new ArrayList<>();

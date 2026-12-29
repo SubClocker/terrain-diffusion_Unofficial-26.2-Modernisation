@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.hydro;
 
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -32,6 +34,8 @@ public final class SteepWater {
     static final int LEAST_DROP = 2, MOST_DROP = 16, LEAST_POOL = 6;
     /** Length (m) of the river in which it drops: next to none, so that hardly a block's middle lies on it. */
     static final float LIP_M = 0.05f;
+    /** Least (m) it falls over a lip: two blocks at the least, but levels are kept in whole metres. */
+    private static final float DROP_M = 3f;
     /** Most the river may turn within its width where a drop stands: from bank to bank the water would drop at different places. */
     private static final float TURN = 0.35f;
     private static final float RES = RiverRouter.RES;
@@ -220,14 +224,15 @@ public final class SteepWater {
         }
 
         /** Those of a reach, or null where it has no such drop. */
-        public static Sides of(RiverRouter.Reach r, float bm) {
+        public static Sides of(RiverRouter.Reach r) {
+            float bm = RiverRouter.RES / WorldScaleManager.getCurrentScale();   // (the world's, not that of the cells the ground is worked out on)
             int m = 0;
-            for (int k = 0; k + 1 < r.n; k++) if (drop(r, k, bm)) m++;
+            for (int k = 0; k + 1 < r.n; k++) if (drop(r, k)) m++;
             if (m == 0) return null;
             float[] at = new float[m], high = new float[m], way = new float[m];
             m = 0;
             for (int k = 0; k + 1 < r.n; k++) {
-                if (!drop(r, k, bm)) continue;
+                if (!drop(r, k)) continue;
                 at[m] = r.along[k];
                 high[m] = r.level[k] - r.level[k + 1];
                 way[m] = Math.max(LEAST_POOL * bm, 2f * APART * r.halfWidth[k]);
@@ -247,15 +252,15 @@ public final class SteepWater {
         }
     }
 
-    /** Whether the reach drops as laid here between vertex k and the next. */
-    private static boolean drop(RiverRouter.Reach r, int k, float bm) {
-        return r.along[k + 1] - r.along[k] < 2f * LIP_M && r.level[k] - r.level[k + 1] > bm;
+    /** Whether the reach drops as laid here between vertex k and the next: the water beside it stands above or below, never between. */
+    public static boolean drop(RiverRouter.Reach r, int k) {
+        return r.along[k + 1] - r.along[k] < 2f * LIP_M && r.level[k] - r.level[k + 1] > DROP_M;
     }
 
     /** Whether reach r drops as laid here anywhere from {@code a} to {@code b} (m along it). */
-    static boolean drops(RiverRouter.Reach r, float a, float b, float bm) {
+    static boolean drops(RiverRouter.Reach r, float a, float b) {
         for (int k = 0; k + 1 < r.n; k++) {
-            if (r.along[k] >= a && r.along[k] <= b && drop(r, k, bm)) return true;
+            if (r.along[k] >= a && r.along[k] <= b && drop(r, k)) return true;
         }
         return false;
     }

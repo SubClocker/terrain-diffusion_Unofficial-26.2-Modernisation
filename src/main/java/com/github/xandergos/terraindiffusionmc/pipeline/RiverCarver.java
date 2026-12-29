@@ -450,7 +450,7 @@ final class RiverCarver {
                     int salt = Math.floorMod(Math.round(r.i[0] * 31f + r.j[0] * 17f), 9973);
                     // (relief version 7) the bed along the reach: lagged curvature, slope, D50
                     Riverbed.Profile bedProf = v7 && natural && r.n > 1 ? Riverbed.profile(r, salt) : null;
-                    if (WorldBrooks.steepWater()) sides = sides(sides, id, r, bm);
+                    if (WorldBrooks.steepWater()) sides = sides(sides, id, r);
                     float hwRun = 0f;   // distance down the reach in (effective) half widths
                     for (int k = 0; k + 1 < r.n; k++) {
                         float ai = r.i[k], aj = r.j[k], bi = r.i[k + 1], bj = r.j[k + 1];
@@ -477,6 +477,8 @@ final class RiverCarver {
                         float segLen = (float) Math.sqrt(l2);
                         float ui = segLen > 0f ? di / segLen : 0f, uj = segLen > 0f ? dj / segLen : 0f;
                         float slope = segLen > 0f ? Math.max(0f, r.level[k] - r.level[k + 1]) / (segLen * RES) : 0f;
+                        // (at a drop from pool to pool a block lies above or below it, not in the few centimetres between)
+                        float from = sides != null && sides[id] != null && SteepWater.drop(r, k) ? r.level[k + 1] : r.level[k];
                         // (an oxbow lake is still water: marked by a negative slope)
                         if (r.kind == RiverRouter.OXBOW) slope = -1f;
                         // (relief version 7) the narrowest channel is as wide across as a line of
@@ -526,7 +528,7 @@ final class RiverCarver {
                                             near.hw2[p] = Math.min(hw, reach);
                                             near.cap2[p] = capHere;
                                             if (v7) {
-                                                near.level2[p] = lerp(r.level[k], r.level[k + 1], t);
+                                                near.level2[p] = lerp(from, r.level[k + 1], t);
                                                 if (sides != null && sides[id] != null) near.level2[p] = sides[id].level(lerp(r.along[k], r.along[k + 1], t), d - hw, near.level2[p]);
                                                 near.reach2[p] = reach;
                                                 near.fill2[p] = r.fill == null ? 0f : lerp(r.fill[k], r.fill[k + 1], t);
@@ -556,7 +558,7 @@ final class RiverCarver {
                                 near.d[p] = d;
                                 // signed: the side where (p - a) x (b - a) is positive
                                 near.n[p] = ((pi - ai) * dj - (pj - aj) * di) >= 0f ? d : -d;
-                                near.level[p] = lerp(r.level[k], r.level[k + 1], t);
+                                near.level[p] = lerp(from, r.level[k + 1], t);
                                 near.hw[p] = Math.min(hw, reach);
                                 if (exact != null) exact.half[p] = Math.max(lerp(r.halfWidth[k], r.halfWidth[k + 1], t), 0.5f * RES / exact.scale);
                                 near.depth[p] = Math.max(lerp(r.depth[k], r.depth[k + 1], t), 1.05f * bm);
@@ -1541,8 +1543,8 @@ final class RiverCarver {
     }
 
     /** {@code sides} with those of reach {@code id} added; null while no reach has any. */
-    private static SteepWater.Sides[] sides(SteepWater.Sides[] sides, int id, RiverRouter.Reach r, float bm) {
-        SteepWater.Sides q = SteepWater.Sides.of(r, bm);
+    private static SteepWater.Sides[] sides(SteepWater.Sides[] sides, int id, RiverRouter.Reach r) {
+        SteepWater.Sides q = SteepWater.Sides.of(r);
         if (q == null && sides == null) return null;
         if (sides == null) sides = new SteepWater.Sides[id + 4];
         else if (sides.length <= id) sides = Arrays.copyOf(sides, id + 4);
