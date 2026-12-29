@@ -759,6 +759,16 @@ def spawnGroundCheck = tasks.register('spawnGroundCheck', JavaExec) {
 }
 check.dependsOn spawnGroundCheck
 
+// Which part of the planet a new 1:1 world begins in: where its first month is mild (a second).
+def spawnClimateCheck = tasks.register('spawnClimateCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a new 1:1 world would begin in the frost although there is land where its first month is mild.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.SpawnClimateCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn spawnClimateCheck
+
 // The distant view while its tiles arrive: no gap, no wall, no water over the land, at any moment (some minutes).
 def farLandCheck = tasks.register('farLandCheck', JavaExec) {
     group = 'verification'

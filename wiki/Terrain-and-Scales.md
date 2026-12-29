@@ -179,7 +179,7 @@ Y 11,983, so the deepest trench and the highest summit fit in without being sque
 - **Distant land:** Distant Horizons and Voxy cannot store such heights. The mod draws the land beyond the chunks itself, with Iris and Photon +
   TD Weather, up to 490 km out (option *Distant Land in 1:1 Worlds*). Distant Horizons may stay installed: it rests in a 1:1 world
   (also in its Nether and End) and draws again in every other one, with the settings you gave it. Voxy has to be taken out while you play a 1:1 world,
-  or nothing is drawn beyond the chunks.
+  or nothing is drawn beyond the chunks. Where the land has not been made yet you see haze, which goes as the land comes in.
 
 What is missing or different in this first version:
 
@@ -193,9 +193,13 @@ What is missing or different in this first version:
 - In the polar summer it does not get dark, so no monsters come there then.
 - The ice at the sea's edge lies level with the water beside it. On a few cliffs (4 of 40,317 blocks in a test) a block hangs loose.
 - Coming in for the first time takes much longer than in other worlds, because the planet, the land around and its rivers are worked out first; the
-  loading screen says what is being made. On a test machine with four busy processor cores and no graphics card it took 23 minutes (a graphics card was
-  not tested). Opening the world again is quick.
-- The starting place is looked for within 3.8 km: dry, level, with few trees and without small pools, so that you can walk away from it. In land that is steep, wooded or wet all
+  loading screen says what is being made. On a test machine with four busy processor cores and no graphics card it took 18 to 23 minutes (a graphics
+  card was not tested). Opening the world again is quick.
+- Coming in for the first time also needs much memory: with Photon + TD Weather the whole game held about 5.9 GB on that machine, 1.7 GB of it as
+  Minecraft's memory allocation, most of the rest for the terrain models. The test was ended there while it was still rising, so have more than 6 GB free.
+- A new world begins in land where its start month is mild, 5 to 25 °C in the mean, and never in one of frost as long as the planet has better: in
+  January rather in the south or the subtropics, in July rather at 40 to 50 degrees north. Deserts, rainforests and mountains are left out.
+- The starting place itself is looked for within 3.8 km of there: dry, level, with few trees and without small pools, so that you can walk away from it. In land that is steep, wooded or wet all
   over, the best of what there is has to do.
 - Such a world can be neither made nor opened together with C2ME, ScalableLux, Starlight or Moonrise, which change the same parts of the game; the mod
   says so and leaves the world untouched.
