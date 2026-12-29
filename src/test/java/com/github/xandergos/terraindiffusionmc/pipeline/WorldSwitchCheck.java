@@ -56,6 +56,7 @@ public final class WorldSwitchCheck {
         add("other_seed", 777L, ContinentSize.SUPERCONTINENT, false, 8, Map.of(), () -> { });
         add("earth", SEED, ContinentSize.EARTH, false, 8, Map.of(), () -> { });
         add("scale_4", SEED, ContinentSize.SUPERCONTINENT, false, 4, Map.of(), () -> { });
+        add("metre", SEED, ContinentSize.SUPERCONTINENT, false, WorldScaleManager.METRE, Map.of(), () -> { });   // 1 block = 1 metre
         add("planet", SEED, ContinentSize.SUPERCONTINENT, true, 8, Map.of(), () -> WorldTectonics.set(WorldTectonics.PLACED));
         add("planet_plates", SEED, ContinentSize.SUPERCONTINENT, true, 8, Map.of(), () -> WorldTectonics.set(WorldTectonics.PLATES));
         add("frozen", 4242L, ContinentSize.SUPERCONTINENT, false, 8, Map.of(), () -> cold = true);
@@ -163,6 +164,7 @@ public final class WorldSwitchCheck {
         Field cs = WorldScaleManager.class.getDeclaredField("currentScale");
         cs.setAccessible(true);
         cs.set(null, w.scale);
+        ExactPlaces.set(w.scale == WorldScaleManager.METRE);
         AzonalBiomeToggles.setDisabled(Set.of());
         WorldRivers.set(true);
         WorldTerrain.set(WorldTerrain.CURRENT);
