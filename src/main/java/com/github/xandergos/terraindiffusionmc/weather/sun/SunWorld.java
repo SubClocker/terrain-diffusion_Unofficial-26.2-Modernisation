@@ -95,6 +95,7 @@ public final class SunWorld {
     private static void start(MinecraftServer s) {
         server = s;
         SunField.reset();
+        com.github.xandergos.terraindiffusionmc.world.RecreatedWorld.started(s);
         optionsChanged();
     }
 

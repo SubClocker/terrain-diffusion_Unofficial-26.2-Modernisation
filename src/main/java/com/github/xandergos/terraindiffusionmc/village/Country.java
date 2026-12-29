@@ -127,7 +127,7 @@ final class Country {
             Arrays.fill(cost, Float.POSITIVE_INFINITY);
             sx0 = Math.floorDiv(cx0, K);
             sz0 = Math.floorDiv(cz0, K);
-            sn = Math.floorDiv(Math.max(cx0, cz0) + n, K) - Math.min(sx0, sz0) + 2;
+            sn = (n - 1) / K + 2;   // (whatever sheet the first cell lies in, and however far from there it is to the middle of the world)
             sheets = new Sheet[sn * sn];
         }
 

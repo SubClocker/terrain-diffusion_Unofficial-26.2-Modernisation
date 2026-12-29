@@ -231,8 +231,10 @@ public final class TreeGrowth {
             lows[i] = h * lerp(open, closed, room[i]);
             low = Math.min(low, lows[i]);
         }
+        // (a green column narrower than its stem's block would be a bare pole: the leaves stand one block out)
+        float least = form.flag("sleeve") >= 1 ? Math.max(0.6f, Math.min(1.1f, 0.25f * h)) : 0.6f;
         for (int i = 0; i < SECTORS; i++) {
-            reach[i] = Math.max(0.6f, form.crown(h, lerp(form.radiusOpen, form.radiusForest, room[i])) * sizeR);
+            reach[i] = Math.max(least, form.crown(h, lerp(form.radiusOpen, form.radiusForest, room[i])) * sizeR);
         }
         float wind = form.flag("wind"), lean = (float) Math.sqrt(leanX * leanX + leanZ * leanZ);
         if (wind > 0 && lean > 1e-4f) {
