@@ -25,7 +25,7 @@ import java.util.Map;
  */
 final class First {
     private static final long LIMIT = Integer.getInteger("td.limit", 80) * 60_000_000_000L;
-    private static final String CHECKS = "nothing kept; Earth and the switch; the loading line; the world's own spawn; the player stands on ground; dry land, no deep snow, no cliff, no summit; walking 20 blocks in two directions; memory and files; the same place after opening again; on ground after dying; no tick waited for land; closed while tiles are made; memory and files";
+    private static final String CHECKS = "nothing kept; Earth and the switch; the loading line; the world's own spawn; the player stands on ground; dry land, no deep snow, no cliff, no summit; walking 20 blocks in four of eight directions; memory and files; the same place after opening again; on ground after dying; no tick waited for land; closed while tiles are made; memory and files";
 
     static void run(ClientGameTestContext ctx) {
         if (System.getProperty("td.spawn") != null || System.getProperty("tdstore") != null) throw new IllegalStateException("a first start has no kept windows and no place that is given");
@@ -77,7 +77,9 @@ final class First {
         Proof.say(search.end());
         Proof.say(String.format(Locale.ROOT, "FIRST: in the world after %.0f s from the press of the button; %d tiles, %d runs of the models, %.0f s in them; %s", (System.nanoTime() - t) / 1e9, StartProgress.tilesMade(), OnnxModel.totalRuns() - runs, OnnxModel.totalRunNanos() / 1e9, Live.memory()));
         // (models that were ready before the button was pressed are nothing to wait for: then there is no line about them)
-        Real.must(seen.contains(StartProgress.Stage.PLANET_MAP) && seen.contains(StartProgress.Stage.LAND), "the loading line: it spoke of " + seen + (seen.contains(StartProgress.Stage.MODELS) ? "" : "; the models were ready before the button was pressed"));
+        Proof.say(LoadingLine.said());
+        // (the server's thread is waited for while it opens a world: only the drawing itself can tell what stood there)
+        Real.must(LoadingLine.ran("spawn", 60, 10), "the loading line speaks of the place to begin, and its seconds run: at least 60 times another number, never the same for 10 s");
         net.minecraft.client.server.IntegratedServer server = ctx.computeOnClient(Minecraft::getSingleplayerServer);
         Path save = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toAbsolutePath().normalize();
         Map<Long, SavedColumns.Column> last;
@@ -91,6 +93,7 @@ final class First {
             Proof.say(String.format(Locale.ROOT, "FIRST: 81 columns stand after %.0f s from the press of the button; %d tiles, %d runs of the models; %s", (System.nanoTime() - t) / 1e9, StartProgress.tilesMade(), OnnxModel.totalRuns() - runs, Live.memory()));
             Real.must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE && Math.hypot(at.getX() - spawn.getX(), at.getZ() - spawn.getZ()) < 48, "the world's own spawn: " + spawn.toShortString() + ", the player came to " + at.toShortString() + ", scale " + WorldScaleManager.getCurrentScale());
             shot(ctx, size, "world");
+            Proof.say(LoadingLine.said());
             ground(ctx, sp, "the player stands on ground");
             boolean dry = place(ctx, sp, spawn);
             if (!dry) { // (told to stop there)
@@ -99,6 +102,14 @@ final class First {
             }
             walk(ctx, sp, at);
             Worlds.quiet(sp);
+            if (Boolean.getBoolean("td.haze")) { // (the distant view while its tiles are being made, with Photon; nothing after it)
+                ctx.getInput().resizeWindow(size[0], size[1]);
+                ctx.waitTicks(3);
+                Photon.first(ctx, sp, spawn, t);
+                Real.result();
+                Proof.say("END of the test at " + Real.clock());
+                return;
+            }
             ctx.getInput().resizeWindow(size[0], size[1]); // (from here on the tests' own way with the window: it keeps the size it finds first)
             ctx.waitTicks(3);
             Real.small(ctx, true);
@@ -244,12 +255,12 @@ final class First {
         return got[1].equals("n");
     }
 
-    /** With the key, from where the player came to: he has to get 20 blocks away in two of eight directions; the game's own setting to jump up a step is on. */
+    /** With the key, from where the player came to: he has to get 20 blocks away in four of eight directions; the game's own setting to jump up a step is on. */
     private static void walk(ClientGameTestContext ctx, TestSingleplayerContext sp, BlockPos at) {
         ctx.runOnClient(mc -> mc.options.autoJump().set(true));
         StringBuilder b = new StringBuilder();
         int far = 0, tried = 0;
-        for (int a = 0; a < 8 && far < 2; a++) {
+        for (int a = 0; a < 8; a++) {
             float turn = new int[]{0, 180, 90, 270, 45, 225, 135, 315}[a];
             tried++;
             sp.getServer().runCommand(String.format(Locale.ROOT, "tp @a %d.5 %.1f %d.5 %.0f 10", at.getX(), y0(sp, at), at.getZ(), turn));
@@ -267,7 +278,7 @@ final class First {
             if (way >= 20 && to.distanceTo(there) < 0.5) far++;
             b.append(String.format(Locale.ROOT, "; turn %.0f: %.1f m, %+.1f up", turn, way, to.y - from.y));
         }
-        Real.must(far >= 2, "walking from the spawn: 20 blocks away in " + far + " of " + tried + " directions tried, in 6.5 seconds each" + b);
+        Real.must(far >= 4, "walking from the spawn: 20 blocks away in " + far + " of " + tried + " directions tried, in 6.5 seconds each" + b);
     }
 
     /** What the search for the spawn took: the land's rough map, and the tile that gives the height there; the models' runs meanwhile. Looked at every 20 ms from outside. */

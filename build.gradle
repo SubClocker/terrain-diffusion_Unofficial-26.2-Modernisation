@@ -749,6 +749,36 @@ def climateBehindCheck = tasks.register('climateBehindCheck', JavaExec) {
 }
 check.dependsOn climateBehindCheck
 
+// Where a new 1:1 world begins: on level ground with few trees, not in water (a second).
+def spawnGroundCheck = tasks.register('spawnGroundCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a new 1:1 world would begin where nobody can walk away: on a slope, in dense forest, in water.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.SpawnGroundCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn spawnGroundCheck
+
+// Which part of the planet a new 1:1 world begins in: where its first month is mild (a second).
+def spawnClimateCheck = tasks.register('spawnClimateCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a new 1:1 world would begin in the frost although there is land where its first month is mild.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.SpawnClimateCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn spawnClimateCheck
+
+// The distant view while its tiles arrive: no gap, no wall, no water over the land, at any moment (some minutes).
+def farLandCheck = tasks.register('farLandCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the rings of the distant view show a gap, a wall or water over the land, also while tiles arrive.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.far.FarLandCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn farLandCheck
+
 // One tile asked for ahead of a player and by the plan of a settlement: neither holds up what the game waits for, nor loses it by the other (a minute of computing; see the class).
 def comingCheck = tasks.register('comingCheck', JavaExec) {
     group = 'verification'

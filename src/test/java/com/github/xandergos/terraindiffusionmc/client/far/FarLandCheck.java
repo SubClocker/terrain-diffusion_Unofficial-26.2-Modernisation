@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.far;
 
 import com.github.xandergos.terraindiffusionmc.explorer.FarGround;
+import com.github.xandergos.terraindiffusionmc.far.FarSnow;
 import com.github.xandergos.terraindiffusionmc.far.FarTile;
 import com.github.xandergos.terraindiffusionmc.far.FarWorld;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
@@ -22,6 +23,10 @@ public final class FarLandCheck {
         for (double metresPerBlock : new double[]{3.75, 1}) run(metresPerBlock);
         borders();
         rim();
+        haze();
+        coast();
+        steep();
+        deep();
         System.out.println(failed == 0 ? "PASS" : "FAIL: " + failed);
         if (failed > 0) System.exit(1);
     }
@@ -51,6 +56,253 @@ public final class FarLandCheck {
         String said = "where a ring goes over into the next: " + over + " corners with a painted river's water over the ground, " + (n - lake) + " of " + n + " corners of a lake lost; planted, the water left as it was: " + planted + " corners found";
         System.out.println(said);
         if (over > 0 || lake < n || planted == 0) failed++;
+    }
+
+    /**
+     * Haze where ground is missing: nothing is seen behind the nearest such patch, all of what lies well before it is, and rings without a gap
+     * have none. A patch that a ring further in covers is no gap.
+     */
+    private static void haze() {
+        FarRing[] rings = new FarRing[3];
+        double x = 777, z = -3210;
+        for (int r = 0; r < rings.length; r++) {
+            double cell = 30 << r;
+            int snap = 2 * FarRing.PATCH;
+            rings[r] = new FarRing((int) Math.rint(z / cell / snap) * snap - FarRing.CELLS / 2, (int) Math.rint(x / cell / snap) * snap - FarRing.CELLS / 2, cell);
+            rings[r].join(new float[N * N], FarRing.sea(), new int[N * N], null);
+        }
+        float[] gaps = new float[FarGap.WAYS];
+        // (all there; and a hole under the ring further in)
+        FarGap.find(rings, x, z, gaps);
+        int none = lit(gaps);
+        rings[2].whole[8 * FarRing.PATCHES + 8] = false;
+        FarGap.find(rings, x, z, gaps);
+        int hidden = lit(gaps);
+        rings[2].whole[8 * FarRing.PATCHES + 8] = true;
+        java.util.Random random = new java.util.Random(4);
+        int behind = 0, before = 0, seen = 0, gone = 0, planted = 0, thin = 0, thinner = 0;
+        for (int t = 0; t < 400; t++) {
+            FarRing g = rings[1 + random.nextInt(2)];
+            int a = random.nextInt(FarRing.PATCHES), b = random.nextInt(FarRing.PATCHES), k = a * FarRing.PATCHES + b;
+            if (g.covered(rings[g == rings[1] ? 0 : 1], a, b)) continue;
+            g.whole[k] = false;
+            FarGap.find(rings, x, z, gaps);
+            for (int q = 0; q < 50; q++) {
+                // (a place in the patch from the eye, one behind it on the same way, one before it)
+                double px = g.x0() + (b + random.nextDouble()) * g.cell * FarRing.PATCH - x, pz = g.z0() + (a + random.nextDouble()) * g.cell * FarRing.PATCH - z;
+                double far = 1 + 3 * random.nextDouble();
+                behind++;
+                if (FarGap.seen(gaps, px * far, pz * far) > 0.02) seen++;
+                // (planted: the same looked for in the opposite direction)
+                if (FarGap.seen(gaps, -px * far, -pz * far) > 0.02) planted++;
+                double near = 0.5 * Math.max(0, Math.hypot(px, pz) - 1.5 * g.cell * FarRing.PATCH) / Math.hypot(px, pz);
+                before++;
+                if (FarGap.seen(gaps, px * near, pz * near) < 1 || FarGap.dim(gaps, px * near, pz * near) > 0) gone++;
+                // (where the points begin nearly all of the colour is the air's: no half of a mountain is to be seen through)
+                for (double e = 0.05; e < 1.5; e += 0.01) {
+                    float d = FarGap.seen(gaps, px * e, pz * e), c = FarGap.dim(gaps, px * e, pz * e);
+                    if (d < 1 && c < 0.95) thin++;
+                    if (d < 0.7 && FarGap.dim(gaps, px * e * 0.8, pz * e * 0.8) < 0.95) thinner++;
+                }
+            }
+            g.whole[k] = true;
+        }
+        System.out.printf("haze: directions with a gap where none is %d, where a ring further in covers it %d; of %d places in or behind a gap %d still seen, of %d places well before it %d faded, %d places drawn in points before their colour is the air's; planted, looked for on the other side: %d still seen, the colour a fifth of the way late: %d%n",
+                none, hidden, behind, seen, before, gone, thin, planted, thinner);
+        check(none == 0 && hidden == 0, "haze without a gap");
+        check(behind > 5000 && seen == 0 && gone == 0, "haze at a gap");
+        check(thin == 0, "land in points that has its own colour");
+        check(planted > 5000 && thinner > 5000, "planted haze");
+        String pack = "";
+        try (var in = FarLandCheck.class.getResourceAsStream("/td_shaders/photon/td_photon_far_haze.glsl")) {
+            pack = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException | NullPointerException e) {
+            System.out.println("the pack's haze cannot be read: " + e);
+        }
+        check(pack.contains("smoothstep(" + FarGap.FADE + ", 1.0, length(at) * td_far_gap(at))") && pack.contains("smoothstep(" + FarGap.DIM + ", " + FarGap.DIMMED + ", length(at) * td_far_gap(at))") && pack.contains("(" + FarGap.WAYS + ".0 / 6.28318530718)"), "the pack's haze is another one");
+    }
+
+    private static int lit(float[] gaps) {
+        int n = 0;
+        for (float g : gaps) if (g > 0) n++;
+        return n;
+    }
+
+    /** No smooth ground at all is made: there is the open sea, as far as the rough cells are sure of it, and nothing else. */
+    private static void coast() {
+        FarWorld world = world(1);
+        FarLand land = new FarLand(world, new FarLand.Source() {
+            @Override
+            public FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) {
+                if (level != FarGround.COARSE) throw new IllegalStateException("planted: never made");
+                return made(level, ti, tj, 0);
+            }
+
+            @Override
+            public int world() {
+                return 0;
+            }
+        });
+        FarLand.retryFirst = 60_000_000_000L;
+        // (the rough cells' sea lies around x = -64 km)
+        land.eye = new FarLand.Eye(-64_000, 300, 0);
+        land.step(1);
+        boolean more = true;
+        FarRing[] before = null;
+        for (int s = 0; s < 4000 && (more || moved(before, land.rings())); s++) {
+            before = land.rings();
+            more = land.fetch();
+            land.step(1);
+        }
+        int sea = 0, dry = 0, shore = 0, nothing = 0, planted = 0;
+        for (int r = 0; r < 4; r++) {
+            FarRing g = land.rings()[r];
+            for (int k = 0; k < N * N; k++) {
+                double rough = 900 + 1200 * Math.sin((g.x0() + k % N * g.cell) / 41000);
+                if (Float.isNaN(g.height[k])) {
+                    nothing++;
+                    // (planted: open sea looked for as far as 1,000 m over it)
+                    if (rough < 900) planted++;
+                    continue;
+                }
+                sea++;
+                if (g.height[k] > 0) dry++;
+                if (rough > -100) shore++;
+            }
+        }
+        System.out.printf("coast: without any smooth ground %d corners of open sea, %d of them dry, %d where the rough cells are not sure; %d corners with nothing; planted, sure up to 900 m: %d of these would be sea%n", sea, dry, shore, nothing, planted);
+        check(sea > 50_000 && nothing > 50_000 && dry == 0 && shore == 0, "open sea");
+        check(planted > 10_000, "planted sea");
+    }
+
+    /** A plain at 500 m with round lakes 30 m deep in it; smooth ground 400 m too high; one in four of the finer tiles never made, and lakes of the 120 m tiles as shallow as if there were none. No water may stand over what is beside it. */
+    private static void deep() {
+        FarLand land = new FarLand(world(1), new FarLand.Source() {
+            @Override
+            public FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) {
+                if (level <= FarGround.FINISHED && (ti + 2 * tj + level & 3) == 0) throw new IllegalStateException("planted: never made");
+                int n = FarGround.side(level);
+                double m = 30.0 * (1 << level);
+                float[] h = new float[n * n];
+                int[] colour = new int[n * n];
+                FarTile.Water water = level > 1 ? null : new FarTile.Water(new byte[n * n], new short[n * n]);
+                for (int k = 0; k < n * n; k++) {
+                    double x = (tj * (double) n + k % n + 0.5) * m, z = (ti * (double) n + k / n + 0.5) * m;
+                    boolean lake = Math.hypot(x - Math.rint(x / 3000) * 3000, z - Math.rint(z / 3000) * 3000) < LAKE;
+                    h[k] = level > FarGround.FINISHED ? 900 : lake && water != null ? 470 : 500.4f;
+                    if (lake && water != null) {
+                        water.surface()[k] = 500;
+                        water.share()[k] = -1;
+                    }
+                    colour[k] = 0x406030;
+                }
+                return new FarTile(1 << level, n, h, water, colour, null, null);
+            }
+
+            @Override
+            public int world() {
+                return 0;
+            }
+        });
+        FarLand.retryFirst = 60_000_000_000L;
+        land.eye = new FarLand.Eye(1234.5, 600, -4321.25);
+        land.step(1);
+        boolean more = true;
+        FarRing[] before = null;
+        for (int s = 0; s < 4000 && (more || moved(before, land.rings())); s++) {
+            before = land.rings();
+            more = land.fetch();
+            land.step(1);
+        }
+        int wet = 0, over = 0, planted = 0;
+        double most = 0;
+        for (int r = 0; r < 3; r++) {
+            FarRing g = land.rings()[r];
+            for (int k = N; k < N * (N - 1); k++) {
+                if (k % N == 0 || k % N == N - 1 || !(g.water[k] > g.height[k])) continue;
+                wet++;
+                double drop = 0;
+                boolean dry = false;
+                for (int d : new int[]{-1, 1, -N, N}) {
+                    if (Float.isNaN(g.height[k + d])) continue;
+                    drop = Math.max(drop, g.water[k] - Math.max(g.height[k + d], g.water[k + d]));
+                    double x = g.x0() + (k + d) % N * g.cell, z = g.z0() + (k + d) / N * g.cell;
+                    dry |= !(g.water[k + d] > g.height[k + d]) && Math.hypot(x - Math.rint(x / 3000) * 3000, z - Math.rint(z / 3000) * 3000) < LAKE - 2 * 120;
+                }
+                most = Math.max(most, drop);
+                if (drop > 3) over++;
+                if (dry) planted++;   // (the lake goes on there, but its water is not shown any more: with its bed left where it is, 30 m)
+            }
+        }
+        System.out.printf("deep lakes: %d corners under water, %d of them more than 3 m over a neighbour, at most %.1f m; planted, their beds left where they are where no water is shown: %d%n", wet, over, most, planted);
+        check(wet > 20_000 && over == 0, "water like a wall");
+        check(planted > 100, "planted wall");
+    }
+
+    /** Bands of ground 1 km wide that rise or fall by 1.5 m a metre, 5 km apart; between them it rises or falls by 0.1. */
+    private static double bands(double x) {
+        double t = x - Math.floor(x / 12_000) * 12_000;
+        return 3000 + (t < 1000 ? 1.5 * t : t < 6000 ? 1500 + 0.1 * (t - 1000) : t < 7000 ? 2000 - 1.5 * (t - 6000) : 500 - 0.1 * (t - 7000));
+    }
+
+    /** Steep ground under snow: bare rock on the steep bands, white between them. {@code tall} 0.1: nothing is steep, but looked at as if it were. */
+    private static int[] bare(double tall) {
+        FarLand land = new FarLand(world(1), new FarLand.Source() {
+            @Override
+            public FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) {
+                int n = FarGround.side(level);
+                float[] h = new float[n * n];
+                int[] colour = new int[n * n];
+                for (int k = 0; k < n * n; k++) {
+                    h[k] = (float) (tall * bands((tj * (double) n + k % n + 0.5) * 30.0 * (1 << level)));
+                    colour[k] = 0x407030;
+                }
+                return new FarTile(1 << level, n, h, null, colour, null, null);
+            }
+
+            @Override
+            public int world() {
+                return 0;
+            }
+        });
+        land.eye = new FarLand.Eye(1234.5, 3000, -4321.25);
+        land.paint(null, new FarSnow((x, z, h, snow) -> {
+            snow.cover = 1;
+            return true;
+        }, 1234.5, -4321.25, 10));
+        land.step(1);
+        boolean more = true;
+        FarRing[] before = null;
+        for (int s = 0; s < 4000 && (more || moved(before, land.rings())); s++) {
+            before = land.rings();
+            more = land.fetch();
+            land.step(1);
+        }
+        int rock = 0, white = 0, notRock = 0, notWhite = 0;
+        for (int r = 0; r < 3; r++) {
+            FarRing g = land.rings()[r];
+            for (int k = 0; k < N * N; k += 3) {
+                double x = g.x0() + k % N * g.cell, z = g.z0() + k / N * g.cell, t = (x - Math.floor(x / 12_000) * 12_000) % 6000, edge = 2.5 * 30 * (1 << r + (Math.min(Math.min(k % N, N - 1 - k % N), Math.min(k / N, N - 1 - k / N)) < FarRing.JOIN ? 1 : 0));
+                if (Math.hypot(x - 1234.5, z + 4321.25) > 21_000) continue;
+                int c = g.colour[k], dark = (c >> 16 & 255) + (c >> 8 & 255) + (c & 255);
+                if (t > edge && t < 1000 - edge) {
+                    rock++;
+                    if (dark > 3 * 160) notRock++;   // (some snow stays on ledges)
+                } else if (t > 1000 + edge && t < 6000 - edge) {
+                    white++;
+                    if (dark < 3 * 200) notWhite++;
+                }
+            }
+        }
+        return new int[]{rock, notRock, white, notWhite};
+    }
+
+    private static void steep() {
+        int[] n = bare(1), flat = bare(0.1);
+        System.out.printf("steep: %d corners on ground that falls by 1.5 under snow, %d of them white; %d on gentle ground, %d of them not white; planted, all of it gentle: %d%n", n[0], n[1], n[2], n[3], flat[1]);
+        check(n[0] > 20_000 && n[1] == 0, "snow on steep ground");
+        check(n[2] > 100_000 && n[3] == 0, "bare gentle ground");
+        check(flat[1] > 20_000, "planted gentle ground");
     }
 
     /** Round lakes of this radius (m) every so far, those on dry land; their beds are flat, so deep. */
