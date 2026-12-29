@@ -7,6 +7,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -79,7 +80,7 @@ final class RoadWorks {
         float[] c = SiteClimate.at(e.x, e.z, SettlementIndex.coarseBlocks());
         int i = t.near((int) Math.floor(e.x), (int) Math.floor(e.z));
         return Things.works(Palette.of(TDBiome.byId(t.biome[i] & 0x3FFF), k.tAnn, c != null ? k.tAnn + c[2] : k.tAnn + 9, k.hi,
-                (float) SettlementIndex.unit(SettlementIndex.mix(k.key, 21, 4)), BiomeClassifier.province(e.x * m, e.z * m), t.seaDistance()[i] < 180));
+                (float) SettlementIndex.unit(SettlementIndex.mix(k.key, 21, 4)), RockCountry.around(e.x * m, e.z * m), t.seaDistance()[i] < 180));
     }
 
     Overlay.Baked run() {

@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Formation;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Sequence;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockKind;
 
 /**
  * How the rock shapes a steep hillside: which beds stand as cliffs, which lie back as slopes and benches, and how the
@@ -64,6 +65,14 @@ public final class RockFaces {
     static float resistance(Formation f) {
         double[] m = mass(f.name());
         return m == MASSIVE ? 1f : m == STRONG ? 0.7f : m == FAIR ? 0f : m == WEAK ? -0.7f : -1f;
+    }
+
+    /**
+     * Whether a wall of this rock stands by its joints and not by its beds: massive rock, and lava, whose flows part along columns.
+     * (Hills in worlds whose rock has a history: {@link WallColumn}.)
+     */
+    public static boolean bedless(RockKind k) {
+        return k.group == RockKind.Group.VOLCANIC || k.group == RockKind.Group.PLUTONIC || k.mass == RockKind.Mass.MASSIVE;
     }
 
     /** The steepest gradient (rise over run) a face of height h (m) in this rock mass holds. */
@@ -366,7 +375,7 @@ public final class RockFaces {
      * The rock at a block column whose ground stands at surfaceM (m), regionalM in the mean over about 1 km.
      */
     public static Rock rock(int x, int z, float surfaceM, float regionalM) {
-        Geology.Column c = new Geology.Column(x, z, surfaceM, regionalM, 0f);
+        Geology.Column c = Geology.Column.byRegion(x, z, surfaceM, regionalM);
         Rock r = new Rock();
         r.pile = -1;
         for (int i = 1; i < RAMPS; i++) if (PILES[i].seq == c.seq) r.pile = i;
@@ -423,8 +432,8 @@ public final class RockFaces {
         return t * t * (3f - 2f * t);
     }
 
-    /** Mean width (m) of the large joint blocks along the first set (the second is a third wider). */
-    private static final double JOINT = 46.0;
+    /** Mean width (m) of the large joint blocks along the first set, and how much wider they are along the second. */
+    static final double JOINT = 46.0, JOINT_ACROSS = 1.33;
 
     /** Values of {@link #bends}. */
     public static final int BENDS = 4;
@@ -471,7 +480,7 @@ public final class RockFaces {
         /** {@link RockFaces#jointOffset}. */
         public float offset(double along, double across, float[] bend) {
             double a = along + bend[0], b = across + bend[1], broken = bend[2], open = bend[3];
-            double ua = a / JOINT, ub0 = b / (JOINT * 1.33);
+            double ua = a / JOINT, ub0 = b / (JOINT * JOINT_ACROSS);
             double face = block.at(ua, 0, ub0, 2, 0);
             if (!known || i != block.i) {
                 known = true;
@@ -546,6 +555,20 @@ public final class RockFaces {
     /** Place of joint i of a set, in mean spacings: neighbours are 0.4 to 1.6 apart. */
     private static double joint(int i, int set) {
         return i + 0.6 * (Geology.u01(Geology.hash(0x3C1F, i, set, 0, 815)) - 0.5);
+    }
+
+    /**
+     * The large joint block a place is in, as {@link #jointOffset} has them: {slab between two joints of the first set, slab
+     * between two of the second within it}. The joints of the second set end at those of the first and stand elsewhere behind them.
+     */
+    static void block(double along, double across, float[] bend, int[] out) {
+        out[0] = cell((along + bend[0]) / JOINT, 0);
+        out[1] = cell((across + bend[1]) / (JOINT * JOINT_ACROSS) + Geology.u01(Geology.hash(0x3C1F, out[0], 0, 0, 811)), 2);
+    }
+
+    /** One number for the joint between two neighbouring blocks that share a slab of the first set. */
+    static int crossJoint(int slab, int upper) {
+        return (int) Geology.hash(0x3C1F, slab, 9, upper, 818);
     }
 
     /** The joint-bounded slab a coordinate (in mean spacings) lies in: spacings between 0.4 and 1.6 of the mean. */

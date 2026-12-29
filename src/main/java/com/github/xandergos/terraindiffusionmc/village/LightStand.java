@@ -9,6 +9,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.LightPlan;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -266,7 +267,7 @@ final class LightStand {
         float[] c = SiteClimate.at(p.x() + 0.5, p.z() + 0.5, SettlementIndex.coarseBlocks());
         float tAnn = c != null ? c[1] : 10f, warm = c != null ? c[1] + c[2] : 18f, hi = c != null ? c[4] : 1f;
         double m = 30.0 / SettlementIndex.scale();
-        return Palette.of(most < 0 ? null : TDBiome.byId(most), tAnn, warm, hi, (float) SettlementIndex.unit(SettlementIndex.mix(p.seed(), 41, 3)), BiomeClassifier.province(p.x() * m, p.z() * m), true);
+        return Palette.of(most < 0 ? null : TDBiome.byId(most), tAnn, warm, hi, (float) SettlementIndex.unit(SettlementIndex.mix(p.seed(), 41, 3)), RockCountry.around(p.x() * m, p.z() * m), true);
     }
 
     // ------------------------------------------------------------------ footpaths

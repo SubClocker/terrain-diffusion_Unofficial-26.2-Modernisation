@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.hydro;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 
 import java.util.List;
 
@@ -187,7 +188,7 @@ final class ValleyShape {
         float next = -1f, held = 0f;
         for (int k = 0; k < n; k++) {
             if (k == 0 || k == n - 1 || r.along[k] >= next || r.detail[k] <= 0f) {
-                held = sideSlope(BiomeClassifier.province(ExactPlaces.of(ExactPlaces.of(oj, r.j[k]) * RES), ExactPlaces.of(ExactPlaces.of(oi, r.i[k]) * RES)));
+                held = sideSlope(RockCountry.at(ExactPlaces.of(ExactPlaces.of(oj, r.j[k]) * RES), r.level[k], ExactPlaces.of(ExactPlaces.of(oi, r.i[k]) * RES), 20));
                 next = r.along[k] + 200f;
             }
             side[k] = held;

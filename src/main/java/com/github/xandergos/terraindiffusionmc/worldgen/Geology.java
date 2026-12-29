@@ -8,6 +8,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.world.WorldRock;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.world.WorldStrata;
 import net.minecraft.world.level.block.Block;
@@ -388,6 +389,10 @@ public final class Geology {
     public static final class Column {
         final long seed;
         final int x, z;
+        /** The same in worlds whose rock has a history ({@link WorldRock}): where the column lies on a planet, after the ways round it. */
+        final int rx, rz;
+        /** Whether it is laid as part of its chunk, so that whole sections of rock are worth while ({@link HistoryBlocks}). */
+        boolean laid;
         final float res;
         final int sea;
         final Sequence seq;
@@ -400,6 +405,8 @@ public final class Geology {
         final int deepTop;
         /** Strata version 1 (see {@link StrataStyle}); the fields below are only set for it. */
         final boolean folded;
+        /** Whether the rock follows from a history ({@link WorldRock}): then {@link HistoryBlocks} has all of it, and most fields here mean nothing. */
+        final boolean history;
         /** Tiles the column was built from ({@link LocalTerrainProvider#cacheStamp()}). */
         final long stamp;
         /** Ground level (block y) and slope (rise over run) of the terrain heightmap here. */
@@ -420,15 +427,20 @@ public final class Geology {
         float plutonFam;
 
         public Column(int x, int z) {
-            this(x, z, Ground.at(x, z));
+            this(x, z, Ground.at(x, z), WorldRock.history());
         }
 
         /** The column under ground that is given instead of read from the terrain tiles (which may still be in the making). */
         Column(int x, int z, float surfaceM, float regionalM, float slopeHere) {
-            this(x, z, new Ground(surfaceM, regionalM, slopeHere));
+            this(x, z, new Ground(surfaceM, regionalM, slopeHere), WorldRock.history());
         }
 
-        private Column(int x, int z, Ground ground) {
+        /** The stack of beds of the region in every world, also in one whose rock has a history: for the shapes of hills ({@link RockFaces}) that are still cut by it. */
+        static Column byRegion(int x, int z, float surfaceM, float regionalM) {
+            return new Column(x, z, new Ground(surfaceM, regionalM, 0f), false);
+        }
+
+        private Column(int x, int z, Ground ground, boolean history) {
             this.x = x;
             this.z = z;
             this.seed = rockSeed();
@@ -439,6 +451,24 @@ public final class Geology {
             this.folded = WorldStrata.folded();
             this.stamp = LocalTerrainProvider.cacheStamp();
             float surfaceM = ground.surfaceM, regionalM = ground.regionalM, slopeHere = folded ? ground.slope : 0f;
+            this.deepTop = sea - 63;
+            this.history = history;
+            if (history) {
+                int[] at = HistoryBlocks.home(x, z);
+                rx = at[0];
+                rz = at[1];
+                slope = ground.slope;
+                outcrop = StrataStyle.outcrop(x, z);
+                inPipe = HistoryBlocks.pipe(seed, rx, rz);
+                // (no province, no sequence: whoever asks for one has to ask the rock instead)
+                seq = null;
+                datum = 0;
+                along = across = 0;
+                plutonRoof = Float.NEGATIVE_INFINITY;
+                return;
+            }
+            rx = x;
+            rz = z;
 
             Province province = BiomeClassifier.province(mx, mz);
             // planet worlds with plates: fold-thrust belts and volcanic provinces where the plates put them
@@ -496,7 +526,6 @@ public final class Geology {
                 }
             }
             this.inPipe = pipe;
-            this.deepTop = sea - 63;
         }
 
         /** Elevation (m, relative to sea level) of the base of the cover, i.e. the top of the basement. */
@@ -513,12 +542,14 @@ public final class Geology {
          * (the ground keeps its loose cover there) and plainer weathered rock off the steep faces.
          */
         public BlockState blockAt(int y, int role) {
+            if (history) return laid ? HistoryBlocks.laid(this, y, role) : HistoryBlocks.seen(this, y);
             if (!folded) return role == ROLE_TOR ? null : blockAt(y);
             return StrataStyle.blockAt(this, y, role);
         }
 
         /** Rock (or ore) at height y in this column. */
         public BlockState blockAt(int y) {
+            if (history) return laid ? HistoryBlocks.laid(this, y, ROLE_BODY) : HistoryBlocks.seen(this, y);
             if (folded) return StrataStyle.blockAt(this, y, ROLE_BODY);
             boolean deep = y < deepTop || (y < deepTop + 8 && u01(hash(seed, x, y, z, 5)) * 8f > (y - deepTop));
             double eBottom = (y - sea) * (double) res;
@@ -543,15 +574,27 @@ public final class Geology {
          * the beds of the cover: what {@link RockFaces} gives the slope and {@link CliffRelief} the face its shape by.
          */
         float resistance(int y) {
+            if (history) return HistoryBlocks.resistance(this, y);
             double mid = (y - sea + 0.5) * res;
             if (!folded || seq.oceanic || inPipe || y < deepTop + 8 || mid < Math.max(plutonTop, basementTop)) return Float.NaN;
+            return RockFaces.resistance(seq.formations[formation(mid, null)]);
+        }
+
+        /**
+         * Number of the cover's formation at elevation {@code mid} (m); {@code place}, if given, takes the cycle, the metres
+         * below the formation's top and its thickness.
+         */
+        int formation(double mid, double[] place) {
             double depth = (massive ? lobe : 0) + datum - mid;
-            double u = depth - Math.floor(depth / seq.period) * seq.period;
-            for (Formation f : seq.formations) {
-                if (u < f.thick) return RockFaces.resistance(f);
-                u -= f.thick;
+            double cycle = Math.floor(depth / seq.period), u = depth - cycle * seq.period;
+            int i = 0;
+            while (i < seq.formations.length - 1 && !(u < seq.formations[i].thick)) u -= seq.formations[i++].thick;
+            if (place != null) {
+                place[0] = cycle;
+                place[1] = u;
+                place[2] = seq.formations[i].thick;
             }
-            return RockFaces.resistance(seq.formations[seq.formations.length - 1]);
+            return i;
         }
 
         private BlockState cover(int y, double L) {

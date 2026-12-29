@@ -2,8 +2,9 @@
 
 How the ground is shaped between one block and about a kilometre: rounded hilltops, spurs and hollows, valley sides,
 cliffs with ledges, buttresses and chutes, badlands, landslide ground, and bare rock knobs where ice went over. The terrain model draws
-the land on a 30 m grid; everything finer comes from the models on this page, run on that ground and on the same rock
-layers you dig through.
+the land on a 30 m grid; everything finer comes from the models on this page, run on that ground and on layers of rock. In
+worlds with rock by region those are the layers you dig through; in worlds whose rock has a history
+[they are not](#where-the-rock-has-a-history).
 
 Related pages: [[Terrain and Scales]] · [[Geology]] · [[Scree and Talus]] · [[Glacial Landforms]] · [[Hillslope Soils and Wetness]]
 
@@ -18,7 +19,7 @@ and great faces and sharper rims of rock walls, the stronger ledges of sandstone
 In a world made before, villages, roads and brooks stand on the ground as it was, and a cliff would change in
 the middle where the generated land ends. So such a world keeps the older shapes everywhere, also in land it generates
 later (`feature_versions`, key `shapes`). The page *This World* of the
-mod's settings tells which of the two an open world has ("Shapes of Cliffs and Flat Ground": new or as before). To see a place you know with the new shapes, make a new world with the same seed.
+mod's settings tells which of them an open world has ("Shapes of Cliffs and Flat Ground"). To see a place you know with the new shapes, make a new world with the same seed.
 
 ---
 
@@ -116,13 +117,23 @@ formation of the [[Geology]] a class, in the order Selby's (1980) rock-mass stre
 | Clayey | mudstone, marl, weathered flow tops | 25 kPa | 24° | 28-40° |
 
 A steep hillside cut through a pile of beds keeps its **mean** slope but spends it unevenly: hard beds stand as cliffs
-at their limit angle, soft ones lie back as slopes and benches. Because it reads the same rock as the blocks, every
+at their limit angle, soft ones lie back as slopes and benches. With rock by region it reads the same rock as the blocks, so every
 cliff is a hard bed you can see, and the bench below it a soft one. No two beds of a kind are alike: most are middling,
 some make the great cliffs, and a thin one is more easily lost than a thick one. Thin beds of the other kind (hard ones of
 4 to 10 m every 9 to 27 m of shale, soft ones of 2 to 5 m in the cliffs) make ledges and recesses, some of them strong; a
 ledge runs on for some hundred metres and is then lost, most of all under forest, and on gentle ground soil covers them all.
 Beds also swell and thin by up to 7 m along a hillside, and here and there soil and scree lie over them, thick beds and
 all, for one or a few hundred metres.
+
+### Where the rock has a history
+
+New worlds have rock with a history ([[Geology]]; preview 40 and later, *Rock with a History*). There **the ledges do not follow the layers
+you see**. Hillsides are still cut after the stack of layers their region would have had, so a cliff can stand in a soft bed, and in
+folded country a ledge can run across steep beds. One thing they do take from the rock that lies there: where it has no beds
+(granite, gneiss, lava) no ledges of beds are cut, and the wall stands by its joints. Cutting hillsides in the beds that really
+lie there was tried and counted at twelve places. Their walls stood in hard beds hardly more often than before, so it was left out.
+
+### What else shapes them
 
 - **Dip.** Beds dip with the geology, so plateaus become mesas with caprock, tilted ones cuestas with a scarp on one side.
 - **Granite and gneiss** have no beds: walls of 44 to 97 m, and between them, here and there, ledges along sheeting joints
@@ -211,6 +222,23 @@ High steps are missing where the ground is steepest. In granite and gneiss (Teto
 and Liberty Bell in Washington together) the share of all height in steps of eight blocks and more is about right on ground that rises by less than 70° over 30 m. From 70 to 75° it is
 6 % against 14 % on the real ground, and above 75° it is 7 % against 39 %.
 
+**The rock of preview 40** (page [[Geology]]) leaves this as it is. Four walls (the Black Canyon, Mount Stuart, Pingora Peak and the Teton Range) were
+laid into it at two places each. As far as two places per wall can show, granite walls are neither better nor worse than in preview 39, and nearly vertical
+parts are still too rare: above 75° 9 % of the height stands in steps of eight blocks and more, against 41 % on the real ground (nearly all of that ground is in the Black Canyon). Ribs, where a block of a very
+steep wall stands out from both neighbours along it, are 10 % of such blocks; they are 4 % on real walls and were 8 to 11 % in preview 39. The rock was chosen
+by where the wall was laid, so this tests the shape of walls and not whether granite lies in the right places.
+
+Upright cliffs between ledges were tried for these parts and left out. They brought the high steps (36 % above 75°) and took ribs away (7 %), but walls of 50 to 62°
+came out further from the real ones than in preview 39 at three of the four. They reached into ground beside the steepest parts, where real walls have neither
+cliffs nor ledges, and they began at the same slope on every wall, which real walls do not. A second attempt comes after preview 40.
+
+**Lone columns belong to granite.** Measured in blocks of 3.75 m, a real granite wall is as restless as the mod's. On rock of 50 to 65° single
+columns make up 21 to 38 % of the wall at six surveyed places (the four above, Little Cottonwood Canyon in Utah and Mount Moran in Wyoming), and
+18 to 31 % where the mod builds the same six. Each number is the middle one of all windows of 12 by 12 blocks.
+Calmer walls, in which whole slabs a few blocks wide stand at one height, were tried for preview 40 and left out. At Little Cottonwood Canyon and
+Mount Moran, which had no part in setting them, they took single columns from 22 down to 17 %, where the survey has 25 %, and the walls came out
+further from the real ones: by 3.4 percentage points in the mean over the six columns above, against 2.6 without.
+
 Before a place is counted, look at how much of it lies between 50 and 62°: Mesa Verde has too little for a number, though its cliffs are well known.
 
 **Rows of the cliffs.** After the shape of the ground is made, each row of blocks in a cliff is moved in or out by the hardness of its rock, up to 13 m, and
@@ -247,6 +275,14 @@ lake and show fully from 56 m above it. A river has its say in this as far as 25
 **Talus.** The rockfall model of [[Scree and Talus]] gets the cliffs and benches too, so each cliff has its own scree below
 it, and it lies on the bench that caught it. The scree is as thick as the wall is high, the climate frosty and moist, and the
 rock hard: it leans on the foot of the wall as a slope of some 34°, higher where a chute ends.
+
+### Beds do not follow the walls
+
+In canyon country the strong beds make the cliffs and the weak ones the slopes between them. The ground of this mod comes from a model
+that knows nothing of beds, so a cliff can stand in shale. Moving the beds up or down until strong ones lie where the walls are was
+tried and left out. On real ground at Canyonlands and Colorado National Monument the share of the walls in strong beds rose from 58 %
+to about 85 to 90 %, but about one place in ten came out worse than before. The pile of beds has 320 m of weak rock in one piece. Between two
+places that take different strong beds that rock has to pass the height of the walls, in a strip some 6 km wide if beds may dip by 3°.
 
 ## Rock knobs where the ice was
 
@@ -395,6 +431,8 @@ time of the terrain models, which is far longer, is in none of these numbers.
 
 - The finest shape is about 7.5 m for hills (3.75 m in badlands) and one block for rock faces. Smaller rills, single
   boulders and overhangs deeper than a few blocks are not part of this model.
+- Alcoves in preview 40 are those of preview 39. Hollows that follow the layers of the rock were tried and came out too rarely:
+  18 of 82 expected ones at 3.75 m a block.
 - Real rock faces are rougher than these at 15 m (half as rough in the Canyonlands), the badlands less steep than real
   ones (2 % over 45° for 8 %), and the very steepest ground (over 70°) is still scarcer than in the
   Canyonlands or the Grand Canyon.
@@ -405,6 +443,10 @@ time of the terrain models, which is far longer, is in none of these numbers.
   level). Part of them comes from the joint blocks, the rest has a cause not found yet.
 - A real wall of some 500 m that stands directly in water was not tested. On made-up ground of that kind the water keeps its
   place, but the wall above it moves by up to 127 m, since old ledges are broken up into slopes.
+- In worlds whose rock has a history the ledges do not follow the layers ([above](#where-the-rock-has-a-history)). It shows most where
+  beds stand steep: short level ledges then cut across slanting bands of colour. Beds of 35 degrees and more lie at the surface
+  on 2.0 % of the land (three endless worlds, 20,000 places each), on about 1 % where the ledges of the region show, and on 0.3 %
+  in sandstone country, whose ledges are the strongest. Beds of 15 to 35 degrees were not counted.
 - In 1:1 worlds (1 block = 1 metre) the cliffs of the first test version depended, very rarely, on which part of them
   was asked for first. On a saved test coast that left five blocks of calcite that did not belong there, out of 29,795 looked at. Four of
   them are explained by that fault, which has been repaired; one is not explained.

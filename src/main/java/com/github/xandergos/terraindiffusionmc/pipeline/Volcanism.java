@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.github.xandergos.terraindiffusionmc.world.WorldRock;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -90,6 +91,8 @@ public final class Volcanism {
         public boolean co2;
         /** Kind of the strongest young centre, else of the volcanic rock, else NONE. */
         public Kind kind = Kind.NONE;
+        /** A number of that strongest young centre, its own and the same all over its reach; 0 without one. */
+        public long centre;
     }
 
     // =========================================================================
@@ -118,6 +121,14 @@ public final class Volcanism {
         return s.young;
     }
 
+    /** The number of a centre at such a place (km); to a tenth, for the last bit of a place may differ from one processor to another. */
+    private static long number(double a, double b) {
+        long h = Math.round(a * 10) * 0x9E3779B97F4A7C15L ^ Math.round(b * 10);
+        h = (h ^ h >>> 30) * 0xBF58476D1CE4E5B9L;
+        h = (h ^ h >>> 27) * 0x94D049BB133111EBL;
+        return (h ^ h >>> 31) | 1;
+    }
+
     private static final ThreadLocal<Sample> TL = ThreadLocal.withInitial(Sample::new);
 
     /** A world's field. */
@@ -141,12 +152,17 @@ public final class Volcanism {
 
     static {
         WorldCaches.also(Volcanism.class, "planetCache", () -> planetCache = null);
+        WorldCaches.also(Volcanism.class, "moved", () -> moved = null);
     }
 
     /** The current world's field: its planet's, or the endless one. */
     public static Field field() {
         PlanetMap pm = LocalTerrainProvider.planetMap();
-        if (pm == null) return ENDLESS;
+        return pm == null ? endless() : field(pm);
+    }
+
+    /** That of a planet; the last one asked for is kept. */
+    public static Field field(PlanetMap pm) {
         Object[] c = planetCache;
         if (c != null && c[0] == pm) return (Field) c[1];
         synchronized (Volcanism.class) {
@@ -165,10 +181,25 @@ public final class Volcanism {
         return new PlanetField(pm);
     }
 
-    /** The endless world's field. */
+    /**
+     * The field of the endless world that is open. In worlds whose rock follows from a history ({@link WorldRock}) the seed
+     * moves it; in all made before it lies the same, with a volcano 18 km from the origin.
+     */
     public static Field endless() {
-        return ENDLESS;
+        if (!WorldRock.history()) return ENDLESS;
+        long seed = LocalTerrainProvider.getSeed();
+        Moved m = moved;
+        if (m == null || m.seed != seed) moved = m = new Moved(seed);
+        return m;
     }
+
+    /** The field of the endless world of a seed whose rock follows from a history. */
+    public static Field endless(long seed) {
+        return new Moved(seed);
+    }
+
+    /** The last one asked for; it says which seed it is of. */
+    private static volatile Moved moved;
 
     // =========================================================================
     // Shared pieces
@@ -675,6 +706,7 @@ public final class Volcanism {
             s.rock = rockAt(cr, u, k, s);
             float young = 0, dist = Float.MAX_VALUE;
             byte yk = K_NONE;
+            int at = -1;
             int[] b = cBucket[k];
             if (b != null)
                 for (int i : b) {
@@ -686,8 +718,10 @@ public final class Volcanism {
                     if (w > young) {
                         young = w;
                         yk = cKind[i];
+                        at = i;
                     }
                 }
+            s.centre = at < 0 ? 0 : number(cx[at] * R_KM, cz[at] * R_KM);
             if (dist > BUCKET_KM) dist = Math.min(dist, PlanetMap.bilinear(farG, cr[0], cr[1]));
             s.young = young;
             s.distKm = Math.min(dist, FAR_KM);
@@ -767,7 +801,54 @@ public final class Volcanism {
     // Endless worlds: structured noise
     // =========================================================================
 
-    private static final Field ENDLESS = new Endless();
+    private static final Endless ENDLESS = new Endless();
+
+    /**
+     * The endless field as the world of a seed has it: seen from another place, everything in it together. The noises of
+     * {@link Endless} could not take the seed instead: such a noise is 0 at (0, 0) whatever its seed, arcs and rifts lie where
+     * it is 0, and so every world would begin on one. What is kept of the field goes by its own places and holds for all seeds.
+     */
+    static final class Moved implements Field {
+        /** Farthest move (cells of the rock lattice each way): 50,331 km. */
+        static final int FAR = 1 << 25;
+        final long seed;
+        /** Place in the field of the world's origin: whole cells of the rock lattice, and km. */
+        final int i, j;
+        final double x0, z0;
+
+        Moved(long seed) {
+            this(seed, cells(mix(seed * 0x9E3779B97F4A7C15L + 0x7A3C)), cells(mix(seed * 0x9E3779B97F4A7C15L + 0x7A3D)));
+        }
+
+        Moved(long seed, int i, int j) {
+            this.seed = seed;
+            this.i = i;
+            this.j = j;
+            x0 = i * Endless.L_ROCK;
+            z0 = j * Endless.L_ROCK;
+        }
+
+        private static int cells(long h) {
+            return (int) (h >>> 38) - FAR;
+        }
+
+        @Override
+        public void sample(double mx, double mz, Sample s) {
+            double x = mx / 1000, z = mz / 1000;
+            ENDLESS.sample(x + x0, z + z0, x, z, s);
+        }
+
+        @Override
+        public float rock(double mx, double mz) {
+            double x = mx / 1000, z = mz / 1000;
+            return ENDLESS.rock(x + x0, z + z0, x, z);
+        }
+
+        @Override
+        public boolean none(double mx, double mz, double half) {
+            return ENDLESS.none(mx, mz, half, i, j);
+        }
+    }
 
     static final class Endless implements Field {
         /** Wavelength (km) of the arc and rift line noises, and of their gates. */
@@ -931,9 +1012,14 @@ public final class Volcanism {
 
         @Override
         public boolean none(double mx, double mz, double half) {
+            return none(mx, mz, half, 0, 0);
+        }
+
+        /** The same of a world whose origin lies (di, dj) cells of the rock lattice further on. */
+        boolean none(double mx, double mz, double half, int di, int dj) {
             // (below 0.2 there is only what lies between the corners)
-            int i0 = (int) Math.floor((mx - half) / 1000 / L_ROCK - 1e-6), i1 = (int) Math.floor((mx + half) / 1000 / L_ROCK + 1e-6);
-            int j0 = (int) Math.floor((mz - half) / 1000 / L_ROCK - 1e-6), j1 = (int) Math.floor((mz + half) / 1000 / L_ROCK + 1e-6);
+            int i0 = di + (int) Math.floor((mx - half) / 1000 / L_ROCK - 1e-6), i1 = di + (int) Math.floor((mx + half) / 1000 / L_ROCK + 1e-6);
+            int j0 = dj + (int) Math.floor((mz - half) / 1000 / L_ROCK - 1e-6), j1 = dj + (int) Math.floor((mz + half) / 1000 / L_ROCK + 1e-6);
             for (int i = i0; i <= i1; i++) {
                 for (int j = j0; j <= j1; j++) {
                     Corners q = corners(i, j);
@@ -960,22 +1046,33 @@ public final class Volcanism {
         @Override
         public float rock(double mx, double mz) {
             double x = mx / 1000, z = mz / 1000;
+            return rock(x, z, x, z);
+        }
+
+        /** Rock at a place of the field (km); its contacts wander by the place in the world, (wx, wz): near to it their floats are fine. */
+        float rock(double x, double z, double wx, double wz) {
             float base = rockLattice(x, z);
-            return base <= 0.2f ? base : base + contact(x, z, 0);
+            return base <= 0.2f ? base : base + contact(wx, wz, 0);
         }
 
         @Override
         public void sample(double mx, double mz, Sample s) {
             double x = mx / 1000, z = mz / 1000;
+            sample(x, z, x, z, s);
+        }
+
+        /** What lies at a place of the field (km), with the edges of the place (wx, wz) in the world. */
+        void sample(double x, double z, double wx, double wz, Sample s) {
             s.geo = 0;
             s.apron = 0;
             s.co2 = false;
-            s.rock = rock(mx, mz);
+            s.rock = rock(x, z, wx, wz);
             byte[] rk = new byte[1];
             if (s.rock > 0.3f) rockRaw(x, z, rk);
             s.kind = s.rock > 0.3f ? KINDS[rk[0]] : Kind.NONE;
             float young = 0, dist = Float.MAX_VALUE;
             byte yk = K_NONE;
+            double[] at = null;
             for (int fam = 0; fam <= 2; fam++) {
                 double L = fam == 0 ? L_ARC : fam == 1 ? L_RIFT : L_HOT;
                 int reach = fam == 2 ? 1 : 3;
@@ -994,15 +1091,17 @@ public final class Volcanism {
                             if (w > young) {
                                 young = w;
                                 yk = (byte) q[4];
+                                at = q;
                             }
                         }
                         for (double[] f : c.fields) {
                             double dx = x - f[0], dz = z - f[1], far = f[2] * 1.4 + APRON_KM;
-                            if (dx * dx + dz * dz <= 1.000001 * far * far) fieldAt(Math.hypot(dx, dz), f[2], x, z, 0, f[3] > 0, s);
+                            if (dx * dx + dz * dz <= 1.000001 * far * far) fieldAt(Math.hypot(dx, dz), f[2], wx, wz, 0, f[3] > 0, s);
                         }
                     }
             }
             s.young = young;
+            s.centre = at == null ? 0 : number(at[0], at[1]);
             s.distKm = Math.min(dist, FAR_KM);
             if (young > 0.05f) s.kind = KINDS[yk];
         }

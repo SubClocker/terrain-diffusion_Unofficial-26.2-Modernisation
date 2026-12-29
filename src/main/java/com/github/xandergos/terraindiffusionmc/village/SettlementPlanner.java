@@ -11,6 +11,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -291,7 +292,7 @@ public final class SettlementPlanner {
             p.coastSite = t.seaDistance()[ci] < 2 * 90;
             TDBiome biome = TDBiome.byId(t.biome[ci] & 0x3FFF);
             double m = 30.0 / SettlementIndex.scale();
-            p.palette = Palette.of(biome, tAnn, warm, hi, (float) rand(), BiomeClassifier.province(p.centreX * m, p.centreZ * m), p.coastSite);
+            p.palette = Palette.of(biome, tAnn, warm, hi, (float) rand(), RockCountry.around(p.centreX * m, p.centreZ * m), p.coastSite);
             pal = p.works = Things.works(p.palette);
             stones = Paving.Stones.of(pal);
             l.sill = stones.settSlab();

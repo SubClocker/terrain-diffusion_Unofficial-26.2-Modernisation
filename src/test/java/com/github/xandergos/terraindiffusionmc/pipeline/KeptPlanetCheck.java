@@ -70,6 +70,14 @@ public final class KeptPlanetCheck {
         System.out.println(calls.classes().size() + " classes and " + calls.from.size() + " methods have a part in making the map");
 
         for (String c : KeptPlanet.KEPT) fields(Class.forName(c));
+
+        // what the plates did, in a file of its own: its key has the map's in it, and the code of its own classes
+        Calls plates = new Calls(Path.of(PlanetMap.class.getProtectionDomain().getCodeSource().getLocation().toURI()));
+        plates.follow("pipeline/PlateHistory", "<init>");
+        for (String c : KeptPlanet.PLATES) listed.add(c.replace('.', '/').substring(ROOT.length()));
+        for (String c : plates.classes()) if (!listed.contains(c)) fault(c + " has a part in telling what the plates did and is not in the lists (called by " + plates.caller(c) + ")");
+        for (String c : KeptPlanet.PLATES) if (KeptPlanet.CODE.contains(c)) fault(c + " is in the key of the map: maps made before would no longer fit");
+        fields(PlateHistory.class);
         listen();
         try {
             files();

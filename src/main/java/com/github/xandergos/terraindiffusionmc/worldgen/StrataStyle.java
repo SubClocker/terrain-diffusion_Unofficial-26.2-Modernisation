@@ -225,9 +225,14 @@ final class StrataStyle {
         }
         // its own jitter (offset from the slope rules' one) so the banded edge wanders independently
         c.bandSlope = 1.0f + 0.15f * TDSurfaceRules.SlopeRuleSource.edgeNoise(c.x + 7919, c.z - 104729);
-        c.outcrop = percentile(OUT.at(c.x / 10.0, c.z / 10.0));
+        c.outcrop = outcrop(c.x, c.z);
         c.plutonFam = 0.5f + 0.5f * value2(c.seed, (float) (mx / 6000.0), (float) (mz / 6000.0), 77);
         return datum;
+    }
+
+    /** Where rock shows through scree: patches of some ten blocks, as a percentile (0..1). */
+    static float outcrop(int x, int z) {
+        return percentile(OUT.at(x / 10.0, z / 10.0));
     }
 
     private static float percentile(float v) {

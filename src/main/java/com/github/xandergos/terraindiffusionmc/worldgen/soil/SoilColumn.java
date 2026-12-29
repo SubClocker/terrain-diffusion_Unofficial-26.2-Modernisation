@@ -4,6 +4,8 @@ import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.world.WorldRock;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -56,7 +58,8 @@ public final class SoilColumn {
             return;
         }
         double res = SoilInputs.metresPerBlock();
-        BiomeClassifier.Province prov = BiomeClassifier.province(x * res, z * res);
+        float ground = WorldRock.history() ? SoilInputs.heightM(x, z) : 0f;
+        BiomeClassifier.Province prov = RockCountry.at(x * res, Float.isNaN(ground) ? 0f : ground, z * res);
         granite = prov == BiomeClassifier.Province.GRANITE;
         limestone = prov == BiomeClassifier.Province.LIMESTONE;
         humid = e.humid();

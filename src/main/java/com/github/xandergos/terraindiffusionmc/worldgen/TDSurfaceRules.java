@@ -90,6 +90,7 @@ public final class TDSurfaceRules extends SurfaceRules {
         if (c == null || c.x != x || c.z != z || c.stamp != LocalTerrainProvider.cacheStamp()
                 || c.folded != WorldStrata.folded() || c.sea != HeightConverter.seaLevel()) {
             c = new Geology.Column(x, z);
+            c.laid = true;
             slot[0] = c;
         }
         return c;

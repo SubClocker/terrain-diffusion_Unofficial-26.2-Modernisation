@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -167,7 +168,7 @@ public final class Trades {
     /** Whether the rock is a soft sediment; kept for the last spot, where one trade after the other asks. */
     private boolean soft(int x, int z) {
         if (x != softX || z != softZ) {
-            soft = BiomeClassifier.province(x * m, z * m) == BiomeClassifier.Province.SOFT_SEDIMENT;
+            soft = RockCountry.around(x * m, z * m) == BiomeClassifier.Province.SOFT_SEDIMENT;
             softX = x;
             softZ = z;
         }

@@ -193,6 +193,11 @@ public final class TerrainDiffusionConfig {
         return readBoolean("worldgen.peat_bogs", true);
     }
 
+    /** Whether new worlds get rock that follows from a history of beds, folds, faults and melt ({@code worldgen.rock.RockHistory}). */
+    public static boolean rockHistory() {
+        return readBoolean("worldgen.rock_history", true);
+    }
+
     /**
      * Whether rivers of 40 m^3/s and more build land at their mouths: a delta grown by the river's sand against the
      * waves and the tide of that coast ({@code pipeline.RiverDeltas}).

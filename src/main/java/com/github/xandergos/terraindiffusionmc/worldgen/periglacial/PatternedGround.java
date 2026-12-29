@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen.periglacial;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 
 /**
  * Where cold ground is patterned and how: a pure function of world position, the seed and the terrain
@@ -248,7 +249,7 @@ public final class PatternedGround {
         float tpi = n == 0 ? 0f : h0 - m / n;
         a.wet = (1f - smooth(tpi, -1.5f, 1.0f)) * (1f - smooth(a.slope, 0.01f, 0.04f));
         // stone supply: the rock province, a share that varies over a few hundred metres, more on slopes
-        BiomeClassifier.Province prov = BiomeClassifier.province(x * mpb, z * mpb);
+        BiomeClassifier.Province prov = RockCountry.at(x * mpb, Float.isNaN(h0) ? 0 : h0, z * mpb);
         float base = switch (prov) {
             case GRANITE, VOLCANIC -> 0.62f;
             case ORDINARY -> 0.5f;

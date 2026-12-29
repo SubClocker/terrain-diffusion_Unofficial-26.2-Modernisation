@@ -40,12 +40,13 @@ public final class WorldCachesCheck {
     static {
         not("kept by thread; compares LocalTerrainProvider.cacheStamp(), which has the world's number in it",
                 "worldgen.CliffRelief.COLUMNS", "worldgen.CliffRelief.NODES", "worldgen.Landforms.CELLS",
-                "worldgen.Landforms.COLUMNS", "worldgen.TDSurfaceRules.SHARED_COLUMN", "worldgen.soil.SoilInputs.TILES",
+                "worldgen.Landforms.COLUMNS", "worldgen.TDSurfaceRules.SHARED_COLUMN", "worldgen.RockToday.COLUMNS", "worldgen.HistoryBlocks.DESK",
+                "worldgen.soil.SoilInputs.TILES",
                 "worldgen.soil.SoilLattice.CACHE", "worldgen.periglacial.TileTerrain.INSTANCE", "world.RiverCurtain.LAST",
                 "world.RiverWater.LAST", "world.RiverWater.LAST_CHANNEL", "world.RiverWater.LAST_PEEK",
                 "world.RiverWater.LAST_ENTITY", "world.RiverWater.LAST_ICE", "world.TerrainDiffusionDensityFunction.COLUMNS");
         not("kept by thread; compares WorldCaches.number()",
-                "worldgen.StrataStyle.PROV_CACHE");
+                "worldgen.StrataStyle.PROV_CACHE", "worldgen.rock.RockCountry.DESK");
         not("kept by thread for the columns of one pass over one chunk, and compares the pass",
                 "worldgen.TalusSurfaceRule.SLOT", "worldgen.soil.SoilRuleSource.SLOT");
         not("kept by thread for one chunk, and begun anew for each by SettlementFeature before anything asks it",
@@ -54,7 +55,7 @@ public final class WorldCachesCheck {
                 "pipeline.BarrierIslands.LAST_ZONE", "pipeline.BiomeClassifier.COARSE", "pipeline.Volcanism.TL",
                 "pipeline.LocalTerrainProvider.WISH", "pipeline.LocalTerrainProvider.RUNNING", "pipeline.LocalTerrainProvider.REFUSED", "worldgen.CoastDecorator.OWN",
                 "worldgen.disturbance.DisturbanceHooks.LOG", "worldgen.disturbance.DisturbanceHooks.EXEMPT",
-                "worldgen.flora.FloraFeature.GROWING", "world.RiverIce.FLOW", "world.RiverWater.FLOW", "world.RiverWater.LIP",
+                "worldgen.flora.FloraFeature.GROWING", "worldgen.WallColumn.DESK", "world.RiverIce.FLOW", "world.RiverWater.FLOW", "world.RiverWater.LIP",
                 "village.KeptTrees.PLAN", "village.KeptTrees.OTHERS", "explorer.ExplorerWeather$Today.SCRATCH",
                 "trees.LivingTreePlacer.SCRATCH", "trees.TreeFelling.QUIET", "trees.TreeFelling.CUT", "trees.TreeSeeds.TREE",
                 "weather.ClientWeather.DEW_OUT", "weather.ClientWeather.POINT", "weather.ClientWeather.DIAG", "weather.ClientWeather.UVI",

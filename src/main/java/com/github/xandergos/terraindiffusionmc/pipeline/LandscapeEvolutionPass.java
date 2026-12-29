@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.lem.LandscapeEvolution;
 import com.github.xandergos.terraindiffusionmc.world.WorldGlacial;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -171,7 +172,7 @@ final class LandscapeEvolutionPass {
         for (int a = 0; a < m; a++)
             for (int b = 0; b < m; b++) {
                 int i = Math.min(n - 1, a * L), j = Math.min(n - 1, b * L);
-                BiomeClassifier.Province prov = BiomeClassifier.province((wj0 + j) * 30.0, (wi0 + i) * 30.0);
+                BiomeClassifier.Province prov = RockCountry.at((wj0 + j) * 30.0, z[i * n + j], (wi0 + i) * 30.0, 60);
                 float pr = Math.max(0f, clim[2 * nn + i * n + j]);
                 float k, s, h;
                 switch (prov) {

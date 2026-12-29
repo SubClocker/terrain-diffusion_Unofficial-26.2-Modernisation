@@ -30,8 +30,8 @@ import java.util.Optional;
  * would come back with the ordinary continents, and without a planet.
  *
  * <p>What the creation screen offers becomes its choice there ({@link #choose}). What it does not offer waits here until the first start of the new world:
- * the relief of the hills, scree slopes and dunes, which a new world otherwise takes from the mod's settings of the day, and the sun and the explorer's villages,
- * which are chosen inside a world.
+ * the relief of the hills, scree slopes, dunes and the kind of rock, which a new world otherwise takes from the mod's settings of the day, and the sun and the
+ * explorer's villages, which are chosen inside a world.
  */
 public final class RecreatedWorld {
     /** The choices of a world: its settings, the mode of its sun, and whether its explorer shows every village. */
@@ -120,6 +120,7 @@ public final class RecreatedWorld {
         if (c == null) return;
         WorldSlopes.setFromWorld(c.settings);
         WorldDunes.setFromWorld(c.settings);
+        WorldRock.setFromOld(c.settings);
     }
 
     /** The new world's settings are being stored: from here on nothing is left for a later one. */

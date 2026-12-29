@@ -6,6 +6,7 @@ belong to instead of in vanilla's uniform height bands. This page also covers th
 slopes.
 
 Contents:
+- [Rock with a history: new worlds](#rock-with-a-history-new-worlds)
 - [At a glance](#at-a-glance)
 - [What a column is made of](#what-a-column-is-made-of)
 - [Geological provinces](#geological-provinces)
@@ -25,7 +26,109 @@ Related pages: [[Terrain and Scales]] · [[Hills and Cliffs]] · [[Rivers and La
 
 ---
 
+## Rock with a history: new worlds
+
+Worlds made with preview 40 or later have rock that follows from a history instead of a stack of layers for each region. The
+sections after this one describe the **rock by region** that worlds made before keep, also in land they make later, and that a
+new world has when *Rock with a History* is off (Land & Rivers).
+
+The question is the same at every block, in real metres: what happened here, one thing after the other? The world works it out
+backwards, from today to the day the rock was made.
+
+| What happened | What you see |
+|---|---|
+| **Three piles of beds** were laid down in some 23 stages of three to seven beds, each with its own level of the sea. Clean shallow water leaves limestone, deeper water marl and shale, a shore sand, a swamp coal, dry land red beds. | A bed changes its kind from place to place, and shore and open sea interlock. |
+| Between the piles the land was **worn down**. | A younger pile lies flat across the cut edges of an older, tilted one. |
+| **Mountain belts** folded the rock and stacked it along thrusts. | Arches and troughs some kilometres wide, the same beds twice on top of each other, hard steep beds as long ridges. |
+| **Rifts** let it down along steep faults. | A bed ends at a fault and goes on some metres to a few kilometres further down, with crushed rock between. |
+| **Melt** rose: granite bodies, dykes, sheets between the beds, lava. | Granite with a baked rim, dark walls of dolerite across the beds, basalt between sandstones. |
+| High ground **wore off**. | Gneiss, schist and granite in the core of a mountain range, young beds in the lowlands. |
+
+- On **planets with moving plates** the belts, rifts, volcanoes and the age of the sea floor are those the plates made (see
+  [[Plate Tectonics]]). In endless worlds they are drawn from the seed and follow the height of the land.
+- **Soils, banks of rivers, falls, badlands, hoodoos and arches, boulders carried by ice and the stone of houses** go by the
+  rock that lies there. The **biomes** still go by the regions below.
+- **Young volcanoes** ([[Volcanism]]) laid their own rock over everything else, as the last thing that happened: basalt at rifts
+  and hotspots, andesite with ash above sinking plates, and one volcano in six is a pale one of rhyolite and ash. Its flows fall
+  away from the middle. It lies thick on the cone and gets thin further out: there only the heights still carry lava, and the
+  valleys show the old rock that goes on underneath. How thick and how steep it lies and how many volcanoes are pale we chose
+  ourselves, it is not taken from a source.
+- Above sinking plates the volcanoes stand in wide volcanic country. About half of it (47 % in 40 endless worlds) has lava
+  or ash at the ground; between and beside the volcanoes the older rock comes up.
+- **Old volcanic ground and floods of basalt** keep the biomes and soils of [[Volcanism]], but the rock under them is not theirs:
+  mostly it is sandstone, limestone or whatever else the history left there, and lava on about one part in 25.
+- Beds of one stage keep to one family of colours. Thin seams of another colour are rare on purpose. About one step in eight
+  from bed to bed is a strong one, light on dark: the game has no block between pale sandstone and grey mudstone.
+- **Ledges on hillsides do not follow these beds.** They are still cut after the layers of the regions below; only where the rock has no
+  beds are there none (see [[Hills and Cliffs]]).
+- **Ores lie in the rock where nature has them** (general knowledge, no single source):
+
+  | Ore | Rock |
+  |---|---|
+  | Coal | Seams in coal measures; thinner ones in shale and siltstone, more of them than the shale of an open sea has in nature; rare ones in sandstone, slate and mudstone, very rare ones in limestone and marl, as old lagoons left them. Thin ones between the beds of ash on volcanoes too, so that a mine there is worth digging. Swamps buried by ash and ash inside coal seams are real; coal on the slopes of a young volcano is made up, and so is how much there is of it. None in lava, granite or gneiss. A thin seam is drawn a block thick with less coal in it. |
+  | Iron | A little in nearly every rock but salt and gypsum: nodules in shale, cement in sandstone. More in limestone, red beds, marble, andesite and gabbro, seams of ironstone in coal measures and mudstone, most in the banded iron between the oldest quartzites. |
+  | Copper | Andesite, the granodiorite and diorite below volcanoes, red beds; a little in sandstone, shale, basalt, gneiss and schist. |
+  | Gold | Crushed rock along faults; granite, rhyolite, slate and schist; a little in gneiss, quartzite and andesite. |
+  | Redstone (it stands for cinnabar) | Tuff, volcanic breccia, rhyolite, crushed rock along faults; a little in gneiss, schist and andesite. |
+  | Lapis | Marble; a little where melt has baked the rock. |
+  | Emerald | Schist, gneiss, granite and quartzite above 1500 m. |
+
+  Diamonds stay where they were, in kimberlite pipes and in the deep crust, and the deep crust carries the same ores as before.
+- **How much ore there is, is an amount for playing, not geology.** It is fitted ore by ore, with one set of numbers for planets and one
+  for endless worlds, so that all land together holds about as much as with the rock by region.
+- **How near that comes**, measured in 300 endless worlds nobody had looked at, 60 places each, as a share of the ore with the rock by
+  region (above the deep crust; emerald on ground above 1,400 m). The limit was 0.90 to 1.10:
+
+  | | Coal | Iron | Copper | Gold | Redstone | Lapis | Emerald |
+  |---|---|---|---|---|---|---|---|
+  | First round | 1.02 | 0.98 | 1.02 | **1.11** | 1.00 | 1.02 | **1.16** |
+  | Second round, 300 other worlds | | | | 1.02 | | | 1.03 |
+
+  Gold and emerald missed the limit in the first round. Emerald's number had been fitted on 40 worlds only, the others' on 300 or more.
+  Both were fitted again on all 640 worlds counted until then and measured once more; the other five were left as they were.
+- **How soon a mine finds something**, measured in 30 endless worlds nobody had looked at, 240 mines a landscape: a stair 60 blocks down, then
+  a level tunnel, 500 blocks in all. Share of the mines that find it, with the rock by region and with this one:
+
+  | | Coal, by region | Coal, here | Iron, by region | Iron, here |
+  |---|---|---|---|---|
+  | Folded mountains | 40 % | 40 % | 59 % | 58 % |
+  | Plain | 31 % | 57 % | 49 % | 60 % |
+  | Volcano | 35 % | 65 % | 57 % | 63 % |
+
+  Coal is found more often on plains and at volcanoes because nearly every mine there now meets rock that holds some; before, about half
+  did. We had aimed at nine mines in ten, for coal and for iron: neither rock comes near that.
+- **In 1:1 worlds** the beds and the ores in them reach 64 to 79 blocks below the lowest ground of a chunk. Deeper lies plain stone, and
+  deepslate from 63 blocks below the sea.
+- Not in it yet: faults that slide sideways, small folds within a bed, and loose sediment. Faults are too rare: about one line
+  every 80 km in folded mountains, where real maps show several times as many, perhaps ten times (general knowledge, no source).
+
+**Measured against the Earth.** The limits were written down first and never moved. Earlier rounds missed some of them; each time the
+model was mended and measured again on worlds that nobody had looked at. This is the last round, 20 endless worlds and five planets,
+each measured once. Counted were the shares of sediments, limestone, metamorphic, plutonic and volcanic rock at the surface, dip and
+length of faults, width and length of folds, and the dip of the beds in and outside mountain belts. On planets eleven more limits ask
+whether the rock fits the plates: thrusts where continents met, normal faults along rifts, lava at arcs, rifts and floods of basalt, and
+very old rock in the quiet inland. The limits are of the order known from the Earth (general knowledge, no single source).
+
+| Mean of all worlds | 20 endless worlds | 5 planets | Limit |
+|---|---|---|---|
+| Sediments, share of the land | 70.5 % | 77.0 % | 61 to 81 % |
+| Limestone, share of the sediments | 0.34 | 0.32 | 0.25 to 0.42 |
+| Metamorphic rock | 15.6 % | 12.9 % | 8 to 20 % |
+| Plutonic rock | 6.5 % | 5.9 % | 4 to 12 % |
+| Volcanic rock | 7.4 % | 4.2 % | 3 to 11 % |
+| Dip of the beds in the inner half of fold belts, middle | 16.8 degrees | 17.0 degrees | 15 to 45 degrees |
+| Very old rock (over 540 million years) in the quiet inland | (no plates) | 0.32 | 0.10 to 0.45 |
+
+- **All means are within their limits**, 17 for the endless worlds and 28 for the planets. Beds in fold belts lie flatter than on most of
+  the Earth's: their dip is close to the lower limit in both.
+- **The limits are for the mean; single planets differ.** Very old rock takes from 0.13 to 0.51 of the quiet inland on the five planets,
+  so on one of them it is over the 0.45 that the mean has to keep. Volcanic rock takes from 2.9 to 5.8 % of their land, and from 3.8 to
+  13.3 % in single endless worlds.
+- **Most lava is old.** Two thirds of it lies outside of today's volcanic ground (counted in 40 endless worlds).
+
 ## At a glance
+
+(From here on: worlds with rock by region.)
 
 - The world is divided into **geological provinces** about **22 km** across: volcanic, sandstone, limestone, granite
   shield, soft sediment (coal basins) and ordinary platform. Deep ocean floor has its own column. The volcanic
@@ -470,7 +573,9 @@ No tree grows on bare rock (see [[Terrain and Scales]] and [[Trees and Vegetatio
 
 ## Notes and limitations
 
-- **Not versioned.** Rock, strata and ores are not tied to a world's terrain version: an update that changes them
-  applies to new chunks of every world and can leave a visible edge between old and new chunks.
+- **Which rock a world has is fixed when it is made** (*Rock*, with a history or by region). Later changes to the blocks and ores of
+  either kind apply to new chunks of every world that has it and can leave a visible edge between old and new chunks.
+- **Ledges on hillsides cut across steep beds** in worlds whose rock has a history: on about 1 % of the land, most of all in
+  sandstone country (0.3 %). See the limits in [[Hills and Cliffs]].
 - **Thin formations** under one block thick (the volcanic flow top and tuff at low scales) show only in some places.
 - The geology depends on the world seed, the position and the terrain only, so it is the same in every session.

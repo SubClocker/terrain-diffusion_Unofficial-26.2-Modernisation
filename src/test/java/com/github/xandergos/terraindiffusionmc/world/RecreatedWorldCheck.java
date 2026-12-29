@@ -55,6 +55,7 @@ public final class RecreatedWorldCheck {
     public static void main(String[] a) throws Exception {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
+        WorldRock.set(WorldRock.forNewWorld());   // (before any world was opened it has the rock of old worlds)
         Set<com.github.xandergos.terraindiffusionmc.worldgen.TDBiome> off = Set.of(AzonalBiomeToggles.TOGGLEABLE.iterator().next());
         Map<String, Row> rows = new LinkedHashMap<>();
         rows.put("world.month", new Row(5, WorldCalendar::pendingStartMonthOrDefault));
@@ -70,6 +71,7 @@ public final class RecreatedWorldCheck {
         rows.put("world.hill_relief", new Row(!WorldSlopes.hills(), WorldSlopes::hills));
         rows.put("world.talus", new Row(!WorldSlopes.talus(), WorldSlopes::talus));
         rows.put("world.wind_grown_dunes", new Row(!WorldDunes.grown(), WorldDunes::grown));
+        rows.put("world.rock", new Row(WorldRock.PROVINCES, WorldRock::version));
         rows.put("world.biome_borders", new Row(WorldBiomes.CLASSIC, WorldBiomes::pendingOrDefault));
         rows.put("world.flora", new Row(1, WorldFlora::pendingOrDefault));
         rows.put("world.switched_off", new Row(off, AzonalBiomeToggles::getPendingOrEmpty));
@@ -97,6 +99,7 @@ public final class RecreatedWorldCheck {
         s.setFeatureVersion(WorldSlopes.TALUS_KEY, WorldSlopes.talus() ? 0 : 1);
         s.setFeatureVersion(WorldDunes.KEY, WorldDunes.grown() ? 0 : 1);
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.TROUGHS);
+        s.setFeatureVersion(WorldRock.KEY, WorldRock.PROVINCES);
         CompoundTag sun = new CompoundTag(), villages = new CompoundTag();
         sun.putString("mode", "vanilla");
         villages.putBoolean("maps_show_all", false);
@@ -119,7 +122,7 @@ public final class RecreatedWorldCheck {
         WorldScaleSettingsState made = WorldScaleSettingsState.createDefault();
         FeatureVersions.storeNew(made);
         rows.forEach((key, row) -> check(row.old.equals(row.now.get()), key + ": " + row.old + " in the old world, " + row.now.get() + " in the new one"));
-        for (String key : List.of(WorldDeadwood.KEY, WorldStructures.KEY, WorldSlopes.HILLS_KEY, WorldSlopes.TALUS_KEY, WorldDunes.KEY)) {
+        for (String key : List.of(WorldDeadwood.KEY, WorldStructures.KEY, WorldSlopes.HILLS_KEY, WorldSlopes.TALUS_KEY, WorldDunes.KEY, WorldRock.KEY)) {
             check(made.getFeatureVersion(key, -1) == s.getFeatureVersion(key, -2), key + " is stored with the new world as it was with the old one: " + made.getFeatureVersion(key, -1));
         }
 
