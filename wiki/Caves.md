@@ -105,7 +105,8 @@ bed of 11 to 20.
 | rule B | a first try at more depths | 13 | 18 |
 | up to 20 blocks, **as it is now** | split and joined, 6 to 60 | 23 | 54 |
 
-Neither rule is in the game. In the first try B came out under A only because its search ran out of places to look at.
+Neither rule is in the game. That B came out under A in the first try is most likely the search: it looks at a set number of places, and under B it
+spent them more often (counted only with the four depths: 73 of 158 ways given up for that, 44 of 166 under A).
 
 ## What is inside
 
