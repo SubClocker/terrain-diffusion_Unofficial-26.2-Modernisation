@@ -318,20 +318,52 @@ final class Route {
         return Math.max(0, Math.min(nh - 1, j)) * nw + Math.max(0, Math.min(nw - 1, i));
     }
 
+    /** What a search knows of the nodes it has come to, by a number of their own: most of the lattice it never comes near. */
+    private static final class Known {
+        /** The number of each node of the lattice, 0 for one not reached yet; and the node of each number. */
+        final int[] number;
+        int[] node = new int[256];
+        private int n = 1;
+        // sixteen states each: the cost of the way to it, the state before it, whether a bridge leads there, whether it is settled
+        float[] cost = new float[16 * node.length];
+        int[] prev = new int[cost.length];
+        byte[] jump = new byte[cost.length];
+        boolean[] done = new boolean[cost.length];
+        /** The straight way to the goal, 0 for not asked yet. */
+        double[] left = new double[node.length];
+        /** For each direction out of it what the step costs but for the turn (see {@link #step}); null for not asked yet. */
+        double[][] steps = new double[node.length][];
+        /** The bridges that leave it along the four axes (see {@link #landing}), 0 for not asked yet. */
+        byte[] land = new byte[4 * node.length];
+
+        Known(int nodes) {
+            number = new int[nodes];
+        }
+
+        int of(int nd) {
+            int k = number[nd];
+            if (k != 0) return k;
+            if (n == node.length) {
+                node = Arrays.copyOf(node, 2 * n);
+                cost = Arrays.copyOf(cost, 32 * n);
+                prev = Arrays.copyOf(prev, 32 * n);
+                jump = Arrays.copyOf(jump, 32 * n);
+                done = Arrays.copyOf(done, 32 * n);
+                left = Arrays.copyOf(left, 2 * n);
+                steps = Arrays.copyOf(steps, 2 * n);
+                land = Arrays.copyOf(land, 8 * n);
+            }
+            node[n] = nd;
+            Arrays.fill(cost, 16 * n, 16 * n + 16, Float.POSITIVE_INFINITY);
+            return number[nd] = n++;
+        }
+    }
+
     /** States {@code node << 5 | bridge << 4 | direction} of the least-cost path. */
     private static int[] search(Terrain t, Params p, int nw, int nh, int ox, int oz, int sn, double sdir, int gn, double gdir, Cost extra) {
-        int nn = nw * nh, ns = nn * 16;
-        float[] hs = new float[nn];
+        float[] hs = new float[nw * nh];
         Arrays.fill(hs, Float.NaN);
-        float[] cost = new float[ns];
-        Arrays.fill(cost, Float.POSITIVE_INFINITY);
-        int[] prev = new int[ns];
-        byte[] jump = new byte[ns];
-        boolean[] done = new boolean[ns];
-        byte[] land = new byte[nn * 4];
-        double[] left = new double[nn];   // the straight way from a node to the goal, 0 for not asked yet
-        double[][] steps = new double[nn][];   // for each direction out of a node what the step costs but for the turn (see step)
-        short[] dw = t.waterDistance();
+        Known o = new Known(nw * nh);
         int near = (int) Math.round((p.half + 0.8) * 2);
         int gi = gn % nw, gj = gn / nw, gd = Double.isNaN(gdir) ? -1 : nearestDir(gdir);
         Heap q = new Heap(4096);
@@ -342,56 +374,58 @@ final class Route {
                 if (tn > 2) continue;
                 c = (float) (tn * tn * p.turnCost);
             }
-            int st = sn * 16 + d;
-            cost[st] = c;
-            prev[st] = -1;
+            int st = o.of(sn) * 16 + d;
+            o.cost[st] = c;
+            o.prev[st] = -1;
             q.push(c, st);
         }
         int end = -1;
         while (q.size > 0) {
             int st = q.pop();
-            if (done[st]) continue;
-            done[st] = true;
-            int nd = st >> 4, d = st & 15, i = nd % nw, j = nd / nw;
+            if (o.done[st]) continue;
+            o.done[st] = true;
+            int me = st >> 4, nd = o.node[me], d = st & 15, i = nd % nw, j = nd / nw;
             if (nd == gn && (gd < 0 || turn(d, gd) <= 2)) {
                 end = st;
                 break;
             }
             int x = ox + i * STEP, z = oz + j * STEP;
-            boolean landed = jump[st] != 0;
-            double[] out = steps[nd];
-            if (out == null) steps[nd] = out = new double[32];
+            float so = o.cost[st];
+            boolean landed = o.jump[st] != 0;
+            double[] out = o.steps[me];
+            if (out == null) o.steps[me] = out = new double[32];
             for (int k = -2; k <= 2; k++) {
                 if (landed && k != 0) continue;
                 int e = (d + k) & 15, ni = i + DX[e], nj = j + DZ[e];
                 if (ni < 0 || nj < 0 || ni >= nw || nj >= nh) continue;
-                int nn2 = nj * nw + ni, ns2 = nn2 * 16 + e;
-                if (done[ns2]) continue;
+                int nn2 = nj * nw + ni, there = o.number[nn2];
+                if (there != 0 && o.done[there * 16 + e]) continue;
                 if (out[2 * e] == 0) step(t, p, hs, nd, nn2, x, z, ox + ni * STEP, oz + nj * STEP, e, near, extra, out);
                 double c = out[2 * e], ex = out[2 * e + 1], len = LEN[e];
                 if (c < 0) continue;
                 c += p.turnCost * k * k * (4 / len);
                 if ((e & 3) != 0) c += p.offAxis * len * ((e & 1) == 0 ? 1 : 0.7);
-                relax(q, cost, prev, jump, left, st, ns2, cost[st] + (float) (c + ex), (byte) 0, ni, nj, gi, gj, p.most);
+                relax(q, o, st, o.of(nn2) * 16 + e, so + (float) (c + ex), (byte) 0, ni, nj, gi, gj, p.most);
             }
             // a bridge straight ahead
             if ((d & 3) == 0 && !landed) {
-                int a = nd * 4 + (d >> 2);
-                if (land[a] == 0) land[a] = landing(t, p, hs, nw, nh, ox, oz, i, j, d, near, extra);
-                if (land[a] > 0) {
-                    int len = land[a] * STEP, ni = i + DX[d] * land[a], nj = j + DZ[d] * land[a];
+                int a = me * 4 + (d >> 2);
+                if (o.land[a] == 0) o.land[a] = landing(t, p, hs, nw, nh, ox, oz, i, j, d, near, extra);
+                int far = o.land[a];
+                if (far > 0) {
+                    int len = far * STEP, ni = i + DX[d] * far, nj = j + DZ[d] * far;
                     boolean wet = crossesWater(t, x, z, d, len);
                     double c = wet ? p.bridgeBase + p.bridgeCost * len : p.gapBase + p.gapCost * len;
-                    int ns2 = (nj * nw + ni) * 16 + d;
-                    if (!done[ns2]) relax(q, cost, prev, jump, left, st, ns2, cost[st] + (float) c, (byte) 1, ni, nj, gi, gj, p.most);
+                    int ns2 = o.of(nj * nw + ni) * 16 + d;
+                    if (!o.done[ns2]) relax(q, o, st, ns2, so + (float) c, (byte) 1, ni, nj, gi, gj, p.most);
                 }
             }
         }
         if (end < 0) return null;
         int len = 0;
-        for (int c = end; c != -1; c = prev[c]) len++;
+        for (int c = end; c != -1; c = o.prev[c]) len++;
         int[] path = new int[len];
-        for (int c = end, k = len - 1; c != -1; c = prev[c]) path[k--] = (c >> 4) << 5 | (jump[c] != 0 ? 16 : 0) | (c & 15);
+        for (int c = end, k = len - 1; c != -1; c = o.prev[c]) path[k--] = o.node[c >> 4] << 5 | (o.jump[c] != 0 ? 16 : 0) | (c & 15);
         return path;
     }
 
@@ -432,16 +466,16 @@ final class Route {
         out[2 * e + 1] = ex;
     }
 
-    private static void relax(Heap q, float[] cost, int[] prev, byte[] jump, double[] left, int from, int to, float c, byte j, int ni, int nj, int gi, int gj, double most) {
-        if (c >= cost[to]) return;
+    private static void relax(Heap q, Known o, int from, int to, float c, byte j, int ni, int nj, int gi, int gj, double most) {
+        if (c >= o.cost[to]) return;
         // sixteen states share a node, each reached several times
-        double l = left[to >> 4];
-        if (l == 0) left[to >> 4] = l = STEP * Math.hypot(ni - gi, nj - gj);
+        double l = o.left[to >> 4];
+        if (l == 0) o.left[to >> 4] = l = STEP * Math.hypot(ni - gi, nj - gj);
         double all = c + l;
         if (all > most) return;
-        cost[to] = c;
-        prev[to] = from;
-        jump[to] = j;
+        o.cost[to] = c;
+        o.prev[to] = from;
+        o.jump[to] = j;
         q.push((float) all, to);
     }
 
