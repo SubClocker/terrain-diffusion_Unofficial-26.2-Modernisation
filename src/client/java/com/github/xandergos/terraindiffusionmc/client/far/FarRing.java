@@ -115,7 +115,8 @@ final class FarRing {
                 double w = (double) e / JOIN;
                 w = w * w * (3 - 2 * w);
                 height[k] = (float) (w * own[k] + (1 - w) * outer.at(outer.height, i0 + r, j0 + c));
-                water[k] = e == 0 ? outer.at(outer.water, i0 + r, j0 + c) : ownWater[k];
+                // (only what is a sheet in this ring stays one: water that is painted here lies on ground raised to it, which goes over into the next ring's)
+                water[k] = e == 0 ? outer.at(outer.water, i0 + r, j0 + c) : ownWater[k] > own[k] ? ownWater[k] : (float) FarWorld.SEA;
                 colour[k] = mix(outer.colour[outer.nearest(i0 + r, j0 + c)], ownColour[k], w);
             }
         }
