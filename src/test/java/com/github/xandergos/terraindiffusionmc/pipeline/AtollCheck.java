@@ -114,6 +114,49 @@ public final class AtollCheck {
         is(over <= 0, "no place outside a ring lies higher than its bound says: the nearest %.0f m below it, %d places", -over, many);
     }
 
+    /**
+     * Seven rings with sharp bends, where the lines outwards draw together: 50 to 2,600 m outside the edge no more than a cliff here and there
+     * (numbers set after 100 atolls had been looked at: 4.2 m at most, and 0.8 % of the first 600 m). And the ends of the terraces, on the grid they are kept on.
+     */
+    private static void bends() throws ReflectiveOperationException {
+        double most = 0, share = 0, ends = 0;
+        int where = 0;
+        for (int seed : new int[]{1, 21, 39, 47, 49, 68, 86}) {
+            Atoll t = new Atoll(volcano(0, 0), seed, Math.PI / 4, 0.75, 2.2);
+            double[][] o = t.ring();
+            int n = o[0].length, all = 0, steep = 0;
+            Random r = new Random(1);
+            for (int i = 0; i < n; i += 2) {
+                double tx = o[0][(i + 1) % n] - o[0][(i + n - 1) % n], tz = o[1][(i + 1) % n] - o[1][(i + n - 1) % n], l = Math.hypot(tx, tz);
+                for (double off = 50; off < 2200; off *= 1.12) {
+                    double out = off * (1 + 0.2 * r.nextDouble()), x = o[0][i] + tz / l * out, z = o[1][i] - tx / l * out, h = t.height(x, z);
+                    double one = Math.max(Math.abs(t.height(x + tx / l, z + tz / l) - h), Math.abs(t.height(x + tz / l, z - tx / l) - h));
+                    if (one > most) {
+                        most = one;
+                        where = seed;
+                    }
+                    all++;
+                    if (one > 1.73) steep++;
+                }
+            }
+            share = Math.max(share, 100.0 * steep / all);
+            var field = Atoll.class.getDeclaredField("slope");
+            field.setAccessible(true);
+            Object slope = field.get(t);
+            field = AtollSlope.class.getDeclaredField("flat");
+            field.setAccessible(true);
+            float[] wide = (float[]) field.get(slope);
+            field = AtollSlope.class.getDeclaredField("cell");
+            field.setAccessible(true);
+            double cell = field.getDouble(slope);
+            int g = (int) Math.sqrt(wide.length);
+            for (int k = 0; k < g * (g - 1); k++)
+                if (k % g < g - 1) ends = Math.max(ends, Math.hypot(wide[k + 1] - wide[k], wide[k + g] - wide[k]) / cell);
+        }
+        is(most < 4.5 && share < 1, "seven atolls with sharp bends: at most %.1f m from one metre to the next down their sides (atoll %d), %.2f %% of a side steeper than 60 degrees", most, where, share);
+        is(ends < 0.9, "a terrace ends along the reef by %.2f m a metre at most", ends);
+    }
+
     /** The drowned volcano below the slope, on a flat floor without one: the means of six atolls (the paper's table 26), three degrees allowed, limit set before it was made. */
     private static void side() {
         double[] down = {0, 457, 914, 1372, 1829, 2286}, real = {32, 25, 20, 15, 14}, at = new double[down.length];
@@ -268,7 +311,7 @@ public final class AtollCheck {
         return java.util.Arrays.stream(all).filter(of).mapToDouble(what).average().orElse(Double.NaN);
     }
 
-    public static void main(String[] args) throws IllegalAccessException {
+    public static void main(String[] args) throws ReflectiveOperationException {
         double wave = Math.PI / 4;
         Atoll a = new Atoll(volcano(0, 0), 5, wave, 0.75, 2.2), b = new Atoll(volcano(0, 0), 5, wave, 0.75, 2.2), other = new Atoll(volcano(0, 0), 6, wave, 0.75, 2.2);
         double farX = 7.5e7, farZ = -7.5e7;
@@ -366,6 +409,7 @@ public final class AtollCheck {
         is(cut == 0, "islets end in a beach: %d of %d places on them stand beside a wall", cut, land);
         side();
         bound();
+        bends();
         int heads = 0, high = 0, off = 0;
         for (Atoll one : three)
             for (double[] h : one.heads()) {
