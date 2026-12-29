@@ -353,9 +353,15 @@ final class Photon {
             names[0] = "valley_floor";
             spots[0] = new double[]{valley[0], foot + 1, valley[1], spots[0][3], 0};
         }
-        // (-Dtd.eye=x,y,z,turn,tilt,field of view: one place more, "eye", the last)
+        // (-Dtd.eye=x,y,z,turn,tilt,field of view, or a file with that: one place more, "eye", the last)
         int fov = ctx.computeOnClient(mc -> mc.options.fov().get());
-        String[] own = System.getProperty("td.eye", "").split(",");
+        String eye = System.getProperty("td.eye", "");
+        try {
+            if (eye.endsWith(".txt")) eye = java.nio.file.Files.readString(java.nio.file.Path.of(eye)).trim();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+        String[] own = eye.split(",");
         if (own.length == 6) {
             names = java.util.Arrays.copyOf(names, names.length + 1);
             spots = java.util.Arrays.copyOf(spots, names.length);
