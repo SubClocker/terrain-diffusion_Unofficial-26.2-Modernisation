@@ -457,7 +457,7 @@ public final class ShaderPackInstaller {
                                 + "            layer_dist = td_wave_falls ? td_fall_deep : mix(layer_dist, min(layer_dist, 3.5), td_fall_lip);\n"),
                 // (the sides of a fall's blocks are lit as the smooth sheet that is drawn on them)
                 new Edit(gt, "    // Shadows\n\n#ifndef NO_NORMAL\n",
-                        "#if defined PROGRAM_GBUFFERS_WATER " + tag + "    mat3 td_tbn = mat3(tbn[0], tbn[1], td_fall_found ? td_fall_side : td_fall_level ? vec3(0.0, 1.0, 0.0) : tbn[2]);\n"
+                        "#if defined PROGRAM_GBUFFERS_WATER " + tag + "    mat3 td_tbn = mat3(tbn[0], tbn[1], td_fall_found || td_fall_level ? td_fall_side : tbn[2]);\n"
                                 + "    vec3 td_at = td_fall_found || td_fall_level ? td_fall_scene : position_scene;\n#define tbn td_tbn\n#define position_scene td_at\n#endif\n\n"
                                 + "    // Shadows\n\n#ifndef NO_NORMAL\n"),
                 // (Photon's shadow falls whole where a side turns away from the light; the sheet has round corners, and there it comes on slowly)
@@ -529,6 +529,7 @@ public final class ShaderPackInstaller {
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
                                 + "    td_surf_eye = length(position_scene);\n"
                                 + "    td_surf_layer(layer_dist, direction_world, material_mask == MATERIAL_WATER && tbn[2].y > 0.99);\n"
+                                + "    td_fall_way = layer_dist;\n"
                                 + "    if (td_surf_gone() || material_mask == MATERIAL_WATER && !td_surf_on() && td_fall_hidden(position_scene, tbn[2], isEyeInWater != 1)) { discard; return; }\n"
                                 + "    if (material_mask == MATERIAL_WATER && td_wake_behind(position_scene)) { discard; return; }\n"
                                 + "#endif\n\n    // Get material and normal\n"),
