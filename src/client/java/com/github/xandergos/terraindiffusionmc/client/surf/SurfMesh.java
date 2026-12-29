@@ -31,7 +31,7 @@ public final class SurfMesh {
     private static final int P = BreakerTable.POINTS, K = 5, LAND = SurfField.LAND;
     /** Height of the sheet over the still water (blocks). */
     static final float LIFT = 0.025f;
-    /** Floats per vertex: x, y, z (from the origin), foam, aeration, thickness (blocks), kind, u, v, nx, ny, nz, and how far the waves have carried the water from its place (x, z; blocks). */
+    /** Floats per vertex: x, y, z (from the origin), foam, aeration, thickness (blocks; below 0: a thrown lip's), kind, u, v, nx, ny, nz, and how far the waves have carried the water from its place (x, z; blocks). */
     public static final int STRIDE = 14;
     /** {@code kind} of a river's surface: u and v are its flow. */
     static final float RIVER = 2f;
@@ -874,6 +874,8 @@ public final class SurfMesh {
             if (row > 0 && nears[row] && nears[row - 1] && cliff == rays.get(of[row - 1]).cliff) {
                 int low = (first + (row - 1) * cols) * STRIDE, mid = (first + to * cols) * STRIDE;
                 for (int i = 0; i < cols * STRIDE; i++) v[mid + i] = 0.5f * (v[low + i] + v[high + i]);
+                // (a lip's mark is no number to be mixed: what lies half on a lip has it)
+                for (int i = THICK; i < cols * STRIDE; i += STRIDE) if (v[low + i] < 0 != v[high + i] < 0) v[mid + i] = -0.5f * (Math.abs(v[low + i]) + Math.abs(v[high + i]));
                 if (row > 1 && next >= 0 && rays.get(of[row - 2]).cliff == cliff && rays.get(of[next]).cliff == cliff) {
                     int before = low - cols * STRIDE, after = (first + next * cols) * STRIDE;
                     for (int o = 0; o < cols * STRIDE; o += STRIDE) {
@@ -1206,7 +1208,9 @@ public final class SurfMesh {
         vertices[v + Z] = (float) (z - originZ);
         vertices[v + FOAM] = white * on;
         vertices[v + AIR] = air * on;
-        vertices[v + THICK] = Math.min(thick, deep + Math.max(0, y));
+        float deepest = Math.min(thick, deep + Math.max(0, y));
+        // (below 0: of a thrown lip, for whose kind the shaders would take any crest that fades out at the sheet's border)
+        vertices[v + THICK] = kind > 0 && kind < 0.345f || kind < 0.4999f && y > 0.2f ? -deepest : deepest;
         vertices[v + KIND] = kind * on;
         vertices[v + U] = (float) r.along;
         // (the way over the surface, for the foam's pattern)
@@ -1537,8 +1541,13 @@ public final class SurfMesh {
                     told[o * EACH_CORNER + i] = here + p * (v[b + TOLD[i]] - here) + q * (v[c + TOLD[i]] - here);
                 }
                 for (int i = 0; i < EDGE.length; i++) {
-                    float here = v[ea + EDGE[i]];
-                    told[o * EACH_CORNER + TOLD.length + i] = here + p * (v[eb + EDGE[i]] - here) + q * (v[ec + EDGE[i]] - here);
+                    float here = v[ea + EDGE[i]], there = v[eb + EDGE[i]], then = v[ec + EDGE[i]];
+                    if (EDGE[i] == THICK) {   // (a lip's mark is no number to be mixed)
+                        here = Math.abs(here);
+                        there = Math.abs(there);
+                        then = Math.abs(then);
+                    }
+                    told[o * EACH_CORNER + TOLD.length + i] = here + p * (there - here) + q * (then - here);
                 }
             }
         }

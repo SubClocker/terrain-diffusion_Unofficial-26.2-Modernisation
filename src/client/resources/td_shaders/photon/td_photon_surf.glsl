@@ -125,6 +125,7 @@ in vec4 td_surf1;   // u, v, 1 on the surf mesh (spray: 1 + the size of the puff
 in vec3 td_surf_normal;
 in vec2 td_surf_drift;   // how far the waves have carried the water here from its place (x, z, blocks); on the sand: td_surf_ahead, and which wave's line it is
 in vec3 td_surf_bed;     // the ground's colour (its reflectance) as it lies wet under the water
+in float td_surf_thrown; // above 0 where a point of the thrown lip is near (SurfMesh)
 
 // (the grain of the spray's mist changes from frame to frame: temporal anti-aliasing makes it smooth)
 #if !defined TD_SURF_FRAME   // (the program declares the frame counter)
@@ -139,13 +140,14 @@ in vec3 td_surf_bed;     // the ground's colour (its reflectance) as it lies wet
 bool td_surf_on() { return td_surf1.z > 0.5; }
 bool td_surf_sand() { return td_surf1.w < -0.5; }
 
-// How far this is the thrown lip: its kind near 0.12 (as it is, too, somewhere at the sheet's border), and thin or high over
-// the sea's level (td_surf_layer tells), as its thick root is and all of it before it is thrown.
+// How far this is the thrown lip: the mesh says where (td_surf_thrown: a crest that crosses the sheet's border has the lip's
+// number somewhere, too), its kind is near 0.12, and it is thin or high over the sea's level (td_surf_layer tells), as its
+// thick root is and all of it before it is thrown.
 float td_surf_hangs = 0.0;
 // (and whether it lies on its ground, with no air under it: over a flat beach the sheet's border is as thin as a lip)
 float td_surf_rests = 0.0;
 float td_surf_lip() {
-    return (1.0 - td_surf_rests) * smoothstep(0.05, 0.11, td_surf0.w) * (1.0 - smoothstep(0.125, mix(0.17, 0.25, td_surf_hangs), td_surf0.w)) * max(1.0 - smoothstep(0.8, 1.6, td_surf0.z), td_surf_hangs);
+    return step(0.001, td_surf_thrown) * (1.0 - td_surf_rests) * smoothstep(0.05, 0.11, td_surf0.w) * (1.0 - smoothstep(0.125, mix(0.17, 0.25, td_surf_hangs), td_surf0.w)) * max(1.0 - smoothstep(0.8, 1.6, td_surf0.z), td_surf_hangs);
 }
 
 // Photon looks straight through the water at what is drawn behind it. At a flat view that line passes over the edge of

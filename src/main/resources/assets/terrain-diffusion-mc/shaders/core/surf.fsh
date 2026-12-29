@@ -18,6 +18,7 @@ in vec3 light;
 in vec2 drift;   // (on the sand: how far the line the running water ends in lies ahead, blocks, and which wave's line it is)
 in vec3 tint;
 in vec3 bed;
+in float thrown;
 
 out vec4 fragColor;
 
@@ -182,8 +183,9 @@ void main() {
         float up = 1.0 - 0.5 * length(n.xz), thick = 4.0 * surf.b * (sand ? 1.0 - exp(-3.0 * max(front, 0.0)) : 1.0);
         float steep = 1.0 - smoothstep(0.5, 0.95, n.y), shine = pow(1.0 - max(dot(n, v), 0.0), 4.0);
         float air = sand ? 0.0 : surf.g;
-        // (the thrown lip: thin, but clear water, with air under it and not the ground)
-        float lip = sand ? 0.0 : (1.0 - smoothstep(0.125, 0.17, surf.a)) * smoothstep(0.05, 0.11, surf.a);
+        // (the thrown lip: thin, but clear water, with air under it and not the ground; the mesh says where, for a wave that
+        // fades out at the sheet's border has the lip's number somewhere, too)
+        float lip = sand ? 0.0 : step(0.001, thrown) * (1.0 - smoothstep(0.125, 0.17, surf.a)) * smoothstep(0.05, 0.11, surf.a);
         vec3 lit = water.rgb * light * mix(1.0, up, 0.9);
         lit = mix(lit, light * vec3(0.30, 0.68, 0.62), max(0.55 * steep * clamp(1.0 - 0.25 * thick, 0.0, 1.0), 0.45 * (1.0 - steep) * (1.0 - 0.6 * lip) * (1.0 - smoothstep(0.3, 3.0, thick))));
         lit = mix(lit, light * vec3(0.52, 0.76, 0.74), 0.5 * air);

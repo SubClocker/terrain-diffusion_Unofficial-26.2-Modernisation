@@ -343,6 +343,7 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
   bright (one number, measured in the game on one stretch of sea). What is left: in water one block deep the near part is 5 to 16 % darker
   on the screen than the far one, at four blocks up to 15 % brighter; deeper it was not measured. Red sand goes without this number, as the
   mesh cannot tell it from dirt.
+- A front of water that had to wait before a step runs on at up to three times its speed until it is where it would have been without it.
 
 ## Planned: the long waves as real hills
 

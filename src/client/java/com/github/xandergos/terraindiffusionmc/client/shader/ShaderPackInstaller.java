@@ -512,7 +512,7 @@ public final class ShaderPackInstaller {
                 Edit.absent(gv, "at_midBlock"),
                 new Edit(gv, "flat out mat3 tbn;\n",
                         "flat out mat3 tbn;\n\n#if defined PROGRAM_GBUFFERS_WATER " + tag
-                                + "out vec4 td_surf0;\nout vec4 td_surf1;\nout vec3 td_surf_normal;\nout vec2 td_surf_drift;\nout vec3 td_surf_bed;\n#endif\n"),
+                                + "out vec4 td_surf0;\nout vec4 td_surf1;\nout vec3 td_surf_normal;\nout vec2 td_surf_drift;\nout vec3 td_surf_bed;\nout float td_surf_thrown;\n#endif\n"),
                 new Edit(gv, "attribute vec2 mc_midTexCoord;\n",
                         "attribute vec2 mc_midTexCoord;\n#if defined PROGRAM_GBUFFERS_WATER " + tag + "attribute vec4 at_midBlock;\n#endif\n"),
                 // (falling water: the upper edge of its smooth sheet)

@@ -60,6 +60,7 @@ public class SurfShoreCheck {
         planted(places[0]);
         grass(places[0]);
         step(places[0]);
+        lip(places[0]);
         if (args.length == 0) for (double[] p : places) turn(p);
         System.out.println(bad == 0 ? "PASS" : bad + " FAILED");
         System.exit(bad == 0 ? 0 : 1);
@@ -152,6 +153,35 @@ public class SurfShoreCheck {
         boolean ok = high < 0.05 && waits > 20 && over > 20;
         if (!ok) bad++;
         System.out.printf("%s water on a step at the line before the front runs over it: %.2f blocks high at %d points (over it at %d)%n", ok ? "PASS" : "FAIL", high, waits, over);
+    }
+
+    /** The mesh marks the thrown lip, so that no crest that fades out at the sheet's border is taken for one by its number. */
+    private static void lip(double[] p) {
+        SurfField f = field(shores().get("straight coast"), p, 3.4, 9.6, 0);
+        SurfMesh m = new SurfMesh();
+        m.setField(f);
+        SurfTrain t = new SurfTrain(5);
+        double[] span = f.span();
+        t.crests(f.sea.tp(), f.sea.g(), f.sea.spread());
+        t.advance(20 - span[1], 80 - span[0], f.sea.hs(), f.sea.tp(), 0);
+        int lips = 0, bare = 0, fading = 0;
+        for (double s = 58; s <= 76; s += 0.25) {
+            m.build(t, s, p[0] + 25, 3, p[1], 0f, 72, true);
+            for (int i = 0; i < m.indexCount; i++) {
+                int v = m.indices[i] * SurfMesh.STRIDE;
+                float kind = m.vertices[v + SurfMesh.KIND];
+                double y = m.vertices[v + SurfMesh.Y] + m.originY - SurfMesh.LIFT, off = Math.hypot(m.vertices[v + SurfMesh.X] + m.originX - p[0] - 25, m.vertices[v + SurfMesh.Z] + m.originZ - p[1]);
+                boolean marked = m.vertices[v + SurfMesh.THICK] < 0;
+                if (kind < 0.22f || kind > 0.345f || y < 0.25) continue;
+                if (off < 72 - 24) {
+                    lips++;
+                    if (!marked) bare++;
+                } else if (!marked) fading++;
+            }
+        }
+        boolean ok = lips > 1000 && bare == 0 && fading > 100;
+        if (!ok) bad++;
+        System.out.printf("%s the thrown lip is marked: %d of its points without the mark of %d; at the border %d points of other waves have its number, without the mark%n", ok ? "PASS" : "FAIL", bare, lips, fading);
     }
 
     /** Grass and plants shorten the run-up, the more the rougher they are; bare sand leaves it as it is, and more water always comes further. */
