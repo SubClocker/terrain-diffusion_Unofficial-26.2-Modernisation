@@ -29,6 +29,8 @@ import java.util.Map;
  *   beyond, W = 1.7 H, D = 0.45 H inland and up to 1.0 H near the coast (0.4 of it at the mouth: the sill); the ground is cut to E
  *   (never raised) and the model's small relief is kept on the walls, 20 % of it on the floor.</li>
  *   <li>Today's glaciers are left as they are (the cut fades out over 1 km into present ice).</li>
+ *   <li>Since {@link WorldGlacial#COASTS} the ground is cut near the sea only: all of the cut within 2.4 km of it, none
+ *   from 3.3 km on. Where the glaciers lay, and so the moraines, is still told by the whole of it.</li>
  * </ul>
  *
  * <p>Pure function of position: the delta is computed per 256 px block from the raw ground of the
@@ -126,14 +128,15 @@ final class GlacialSculpt {
 
     private static Blk block(WorldPipeline p, int bi, int bj) {
         boolean dep = GlacialDeposits.on();
-        Key k = new Key(p.glacialSeed(), p.glacialContinents(), WorldGlacial.version(), dep, bi, bj);
+        int version = WorldGlacial.version();
+        Key k = new Key(p.glacialSeed(), p.glacialContinents(), version, dep, bi, bj);
         synchronized (CACHE) {
             SoftReference<Blk> ref = CACHE.get(k);
             Blk d = ref == null ? UNTOUCHED.get(k) : ref.get();
             if (d != null) return d;
         }
         InfiniteTensor.beforePiece.run();
-        Blk d = compute(p, bi, bj, dep);
+        Blk d = compute(p, bi, bj, dep, WorldGlacial.cutsInland(version));
         synchronized (CACHE) {
             if (d == NONE) UNTOUCHED.put(k, d);
             else CACHE.put(k, new SoftReference<>(d));
@@ -156,7 +159,7 @@ final class GlacialSculpt {
     }
 
     /** The whole block (delta B*B and deposit fields), or NONE when the block is not touched. */
-    static Blk compute(WorldPipeline p, int bi, int bj, boolean deposits) {
+    static Blk compute(WorldPipeline p, int bi, int bj, boolean deposits, boolean inland) {
         final int n = N, nn = n * n;
         int wi0 = bi * B - MG, wj0 = bj * B - MG;
         float[] clim = p.getReliefClimateBase(wi0, wj0, wi0 + n, wj0 + n);
@@ -166,7 +169,7 @@ final class GlacialSculpt {
         float[] cmax = coarseMaxField(p, wi0, wj0, n, cmean);
         if (!mayHoldIce(clim, cmax, nn)) return NONE;
         float[] z = p.computeElevRaw(wi0, wj0, wi0 + n, wj0 + n);
-        return core(z, clim, cmax, cmean, n, wi0, wj0, p.glacialSeed(), deposits);
+        return core(z, clim, cmax, cmean, n, wi0, wj0, p.glacialSeed(), deposits, inland);
     }
 
     /** False when no pixel of the window can be glaciated (by climate and coarse ground alone). */
@@ -222,10 +225,10 @@ final class GlacialSculpt {
 
     /**
      * The delta of the inner B x B of an n x n window (raw ground z, climate base, coarse bound) at
-     * native (wi0, wj0), with the deposits when {@code deposits}.
+     * native (wi0, wj0), with the deposits when {@code deposits}, and with the ground cut far from the sea too when {@code inland}.
      */
     static Blk core(float[] z, float[] clim, float[] cmax, float[] cmean, int n, int wi0, int wj0, long seed,
-                    boolean deposits) {
+                    boolean deposits, boolean inland) {
         final int nn = n * n;
         float[] ela = new float[nn], tb = new float[nn], sd = new float[nn], beta = new float[nn], q = new float[nn];
         for (int x = 0; x < nn; x++) {
@@ -364,7 +367,9 @@ final class GlacialSculpt {
         boolean touched = false;
         for (int r = 0; r < B; r++)
             for (int c = 0; c < B; c++) {
-                float dl = cutw[(r + MG) * n + c + MG];
+                int x = (r + MG) * n + c + MG;
+                float dl = cutw[x];
+                if (dl != 0f && !inland) dl *= 1f - sstep(2400f, 3300f, dsea[x]);
                 if (dl != 0f) {
                     out[r * B + c] = dl;
                     touched = true;

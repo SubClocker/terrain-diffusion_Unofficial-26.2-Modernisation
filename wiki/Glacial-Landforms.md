@@ -1,10 +1,9 @@
 # Glacial Landforms
 
-Wherever the last glaciation's ice lay, the ground shows it: valleys that held glaciers are U-shaped troughs, steep
-glaciated coasts have fjords, and the ice left its load behind as moraines, drumlins, hummocky ground, kettle holes and
-boulders of rock carried from far up-ice. All of it is worked out from where the ice must have been at the last glacial
-maximum (LGM, about 20,000 years ago), not from today's temperature, so it appears in the right places at every scale
-and on both the default and the planet worlds.
+Wherever the last glaciation's ice lay, the ground shows it: steep glaciated coasts have fjords, and the ice left its
+load behind as moraines, drumlins, hummocky ground, kettle holes and boulders of rock carried from far up-ice. All of it
+is worked out from where the ice must have been at the last glacial maximum (LGM, about 20,000 years ago), not from
+today's temperature, so it appears in the right places at every scale and on both the default and the planet worlds.
 
 Related pages: [[Terrain and Scales]] · [[Hills and Cliffs]] (scoured rock knobs) · [[Rivers and Lakes]] · [[Geology]] · [[Ground Decorations]]
 
@@ -27,19 +26,56 @@ The ice is reconstructed from today's climate of each place, made colder as it w
   valleys and lowlands and bends back around hills.
 - **Today's glaciers** are left as they are: nothing below is carved or deposited inside them.
 
-For the deposits, each 30 m point is classed as ice sheet, valley glacier tongue (the ground the trough cut lowered,
-or, for glaciers too thin to cut a trough, the valley floors between the ELA and the toe), accumulation area (other
-glaciated ground above the LGM ELA), today's ice, or ice-free. The former ice extent is their
-union; distances to its edge are exact Euclidean distances.
+For the deposits, each 30 m point is classed as ice sheet, valley glacier tongue (the ground the full trough cut would
+lower, also where that cut is not made; or, for glaciers too thin to cut a trough, the valley floors between the ELA and
+the toe), accumulation area (other glaciated ground above the LGM ELA), today's ice, or ice-free. The former ice extent
+is their union; distances to its edge are exact Euclidean distances.
 
 ## Troughs and fjords
 
-Valleys that held glaciers are re-cut from V to U. The trough axes are the valley bottoms of a 600 m parabolic
-closing that the 1.5 km closing shows to be deep (ice thickness H = valley depth, more than 100 m) and that run on for
-more than 2.4 km. The cross-section is `E = F − D + (H + D) p(d / W)`, flat over the inner 40 % and a power 2.5
-beyond, with half-width `W = 1.7 H` and over-deepening `D = 0.45 H` (up to `1.0 H` near a glaciated coast, 0.4 of
-that at the mouth: the fjord sill). Tributaries are deepened less and hang above the main trough. The ground is only
-ever lowered; the small relief of the model is kept on the walls.
+Near the sea, valleys that held glaciers are re-cut from V to U: all of the cut within 2.4 km of the sea, less and less
+of it up to 3.3 km, none further inland. (Older worlds have it everywhere: see [below](#valleys-far-from-the-sea).) The
+trough axes are the valley bottoms of a 600 m parabolic closing that the 1.5 km closing shows to be deep (ice thickness
+H = valley depth, more than 100 m) and that run on for more than 2.4 km. The cross-section is
+`E = F − D + (H + D) p(d / W)`, flat over the inner 40 % and a power 2.5 beyond, with half-width `W = 1.7 H` and
+over-deepening `D = 0.45 H` (up to `1.0 H` near a glaciated coast, 0.4 of that at the mouth: the fjord sill).
+Tributaries are deepened less and hang above the main trough. The ground is only ever lowered; the small relief of the
+model is kept on the walls.
+
+### Valleys far from the sea
+
+In worlds made before, the ice cut its troughs inland as well. That made cliffs no mountains have: seen from above,
+bays with a flat floor and one even rim, and walls of up to 2,400 m. New worlds leave the valleys as the terrain model
+makes them, for it already gives valleys that held ice a broad floor: at a tenth of their depth they are 0.30 of their
+full width across (half of 1,371 cross-sections). A parabola has 0.32, a V 0.10, and valleys without ice in the same
+mountains 0.15 (4,003 sections).
+
+Two stretches of a planet world (1,357 and 413 km²), measured on the 30 m ground before the rivers are laid, against
+five real ranges (Teton, Wind River, Glacier National Park, San Juan and Picket Range, 907 km² each, on 30 m means of
+the national 10 m elevation model):
+
+| | With troughs inland | New worlds | Real ranges |
+|---|---|---|---|
+| Tallest wall (connected ground over 70°) | 1,645 and 2,427 m | 376 and 879 m | 728 m at most |
+| Of nine measures of walls and cross-sections, outside what the real ranges have | 6 and 6 | 1 and 2 | |
+| Flat valley floors (under 5°, within 300 m of the valley's axis) | 2.4 and 2.0 % | 1.6 and 1.7 % | 2.8 to 6.0 % |
+| Moraines (2 m high and more) | 22.0 and 7.7 km² | 22.2 and 7.8 km² | |
+
+What new worlds still miss is the terrain model's own ground: rims at too even a distance from the valley's axis in both
+stretches, and the tallest wall in the second one.
+
+What is lost with the cut:
+
+- **Flat floors.** Mountain valleys inland had fewer of them than real ones before, and have fewer still now.
+- **Rock basins.** 24 to 36 closed hollows (2 m deep and more, half a hectare and more) in 1,000 km² that the cut had
+  made, and with them the lakes and marshes that would have filled some of them.
+- **Hanging side valleys** inland, as far as the cut made them.
+
+Moraines, drumlins, hummocky ground, kettle holes and erratics lie where they did: they follow from where the ice was,
+not from the cut.
+
+A world keeps the form it was made with. **Re-create** in the list of worlds makes a new world: it takes over your
+choices, not the older form of the valleys.
 
 ## Moraines
 
@@ -127,9 +163,11 @@ sediment gives no boulders.
 
 ## Limitations
 
+- **Fjords keep the fault that was taken away inland**: their walls are too even and too tall (up to 960 m at one
+  measured coast). They have not been compared with real fjords yet.
 - The ice-sheet margin starts from an isotherm of the coarse (7.7 km) climate grid, so over flat ground its end
   moraines are long, gently kinked lines; the topographic lobes only bend it where the relief is 100 m or more. The
-  troughs (GlacialSculpt) still use the plain temperature ramp.
+  trough cut (GlacialSculpt) still uses the plain temperature ramp.
 - Eskers (ridges of the ice's meltwater tunnels) are not drawn.
 - Moraines, drumlins and lakes are on the 30 m model grid: the smallest drumlins (under ~90 m wide) and moraines under
   ~5 m are not represented, and moraine ridges are smooth rather than bouldery.
