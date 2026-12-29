@@ -69,7 +69,7 @@ public final class ShaderPackInstaller {
             "photon/td_photon_water_normal.glsl", "photon/td_photon_heave.glsl", "photon/td_photon_surf.glsl",
             "photon/td_photon_river.glsl", "photon/td_photon_lee.glsl", "photon/td_photon_wake.glsl", "photon/td_photon_fall.glsl",
             "photon/td_photon_surf_vertex.glsl", "photon/td_photon_water_colour.glsl", "photon/td_photon_caustics.glsl",
-            "photon/td_photon_far.glsl", "photon/td_photon_far_vertex.glsl", "photon/td_photon_far_fragment.glsl"};
+            "photon/td_photon_far.glsl", "photon/td_photon_far_haze.glsl", "photon/td_photon_far_vertex.glsl", "photon/td_photon_far_fragment.glsl"};
 
     /** What happened to one pack. */
     public record Result(String pack, String output, String status, List<String> skipped) {
@@ -598,6 +598,20 @@ public final class ShaderPackInstaller {
                         "#elif defined TD_FAR_VIEW " + tag + "#include \"/include/td/td_photon_far.glsl\"\n#else\n#define combined_near near\n"),
                 new Edit(c1, dh + "uniform sampler2D colortex1; // distant water gbuffer\n", either + "uniform sampler2D colortex1; // distant water gbuffer\n"),
                 new Edit(c1, dh + "            uint material_mask", either + "            uint material_mask")));
+        // the sky where its ground is not made yet: what stands just over the horizon there, clouds and all, goes on downwards
+        String sky = "            clouds_apparent_distance\n        );\n#else\n        fragment_color = draw_sky(direction_world);\n#endif\n";
+        edits.add(new Edit("shaders/program/d4_deferred_shading.fsh", sky, sky + "#if defined TD_FAR_VIEW && defined WORLD_OVERWORLD " + tag + """
+                        float td_haze = td_far_haze(direction_world);
+                        if (td_haze > 0.0) {
+                            vec3 td_sum = vec3(0.0);
+                            for (int k = -2; k <= 2; k++) {
+                                float td_turn = atan(direction_world.z, direction_world.x) + 0.06 * float(k);
+                                td_sum += texture(colortex4, project_sky(normalize(vec3(cos(td_turn), 0.05, sin(td_turn))))).rgb;
+                            }
+                            fragment_color = mix(fragment_color, 0.2 * td_sum, td_haze);
+                        }
+                #endif
+                """));
         for (String what : new String[]{"dh_terrain.vsh", "dh_terrain.fsh", "dh_water.vsh", "dh_water.fsh"}) {
             String own = "#include \"/program/" + what + "\"\n";
             edits.add(new Edit("shaders/world0/" + what, own, "#ifdef TD_FAR_VIEW " + tag + (what.contains("water") ? "#define TD_FAR_SEA\n" : "") + "#include \"/include/td/td_photon_far_"
