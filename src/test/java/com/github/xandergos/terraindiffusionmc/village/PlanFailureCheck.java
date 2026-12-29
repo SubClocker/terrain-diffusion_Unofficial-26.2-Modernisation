@@ -24,12 +24,17 @@ public final class PlanFailureCheck {
         if (!ok) failed++;
     }
 
+    /** The game writes "[thread/INFO] ", the checks of a build write "[thread] INFO ": both count, a word in the text doesn't. */
+    private static boolean level(String log, String name) {
+        return log.contains("/" + name + "]") || log.contains("] " + name + " ");
+    }
+
     private static boolean quiet(String log) {
-        return log.lines().count() == 1 && log.contains("/INFO]") && log.contains("the world is closed") && !log.contains("failed");
+        return log.lines().filter(l -> !l.isBlank()).count() == 1 && level(log, "INFO") && log.contains("the world is closed") && !log.contains("failed");
     }
 
     private static boolean full(String log, String cause) {
-        return log.contains("/WARN]") && log.contains("failed") && log.contains(cause) && log.contains("\tat ") && log.contains("PlanFailureCheck");
+        return level(log, "WARN") && log.contains("failed") && log.contains(cause) && log.contains("\tat ") && log.contains("PlanFailureCheck");
     }
 
     public static void main(String[] args) throws Exception {
