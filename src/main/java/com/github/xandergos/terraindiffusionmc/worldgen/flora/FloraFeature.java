@@ -680,8 +680,11 @@ public final class FloraFeature {
             this(x, z, sp, form, layer, radius, opacity, snag, dead, exempt, age, cls, null, 0f, 0f, 0f);
         }
 
+        /** One in the shade of a bigger tree: lower, with the years of growth of its height, so that it does not shoot up as soon as it lives. */
         Tree suppressed(float share) {
-            return new Tree(x, z, sp, form, layer, radius * share, opacity, snag, dead, exempt, age, cls, living, height * share, full, years * share);
+            float low = height * share;
+            return new Tree(x, z, sp, form, layer, radius * share, opacity, snag, dead, exempt, age, cls, living, low, full,
+                    living == null ? years * share : TreeLife.yearsAt(living, low, full));
         }
     }
 
