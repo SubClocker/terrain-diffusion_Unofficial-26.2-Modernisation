@@ -114,6 +114,8 @@ Every option of the mod is there. **[[All Settings]]** lists them all, page by p
 
 All but the first also stand under the option's name, and when the screen is closed after such a change a note at the top right says it once more.
 
+**Re-Create.** A world made with the game's *Re-Create* button takes over the old world's seed, its scale and what was chosen on the creation screen, and of the options above *Fine Shapes of Hills*, *Scree under Cliffs* and *Dunes Grown by the Wind*. All other features of the land are today's, as the settings have them (atolls, the depth of the sea near the coast, river deltas and more). So its land can differ from the old one's.
+
 **Who may change what.** Your own options (display, sounds, shader packs, grass, map colours) are yours everywhere. The rules of the worlds (weather, land, villages, survival...) are kept in the file of the computer the world runs on: in single-player and in the main menu that is yours, on a server its operators change them in this screen (permission level 3; the options of *This World* need level 2) and everybody else sees them in grey. Every change is saved at once.
 
 **Volumes.** *Nature sounds: loudness* sets wind and running water together, on top of the volumes of each kind. *Wind*, *Leaves & grass*, *Blowing sand*, *Trees*, *Grass & crops* and *Drifting sand* sit on top of the vanilla **Weather** slider in Music & Sounds, *Rivers & lakes* and *Surf* on top of **Ambient/Environment**: nothing plays when that or Master is at 0. With **Sounds around you** off, wind, leaves, grass and sand play from no direction, and water does not play. How the sounds work: [Wind sounds](Weather-and-Climate#wind-sounds), [Sounds around you](Weather-and-Climate#sounds-around-you-positional).
