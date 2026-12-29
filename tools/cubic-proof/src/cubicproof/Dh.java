@@ -32,6 +32,7 @@ final class Dh {
         Proof.say("Distant Horizons " + DhApi.getModVersion() + ", its interface " + DhApi.getApiMajorVersion() + "." + DhApi.getApiMinorVersion() + "." + DhApi.getApiPatchVersion() + (ALONE ? ", left to itself" : ""));
         ctx.waitFor(mc -> DhApi.Delayed.configs != null, 1200);
         Real.must(DhApi.Delayed.configs != null, "Distant Horizons has started");
+        noWindows();
         String[] at = System.getProperty("td.spawn").split(",");
         int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
         String before = settings(), file = file();
@@ -94,6 +95,19 @@ final class Dh {
     private static void fly(ClientGameTestContext ctx, TestSingleplayerContext sp, int x, int y, int z) {
         sp.getServer().runCommand(String.format(Locale.ROOT, "tp @a %d %d %d -90 10", x, y, z));
         ctx.waitTicks(20);
+    }
+
+    /** Distant Horizons wants windows of Java's own; the Java of this test machine has none (libawt_xawt.so), and the first picture it reads would end the game. */
+    static void noWindows() {
+        System.setProperty("java.awt.headless", "true");
+        try {
+            var f = java.awt.GraphicsEnvironment.class.getDeclaredField("headless");
+            f.setAccessible(true);
+            f.set(null, Boolean.TRUE);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+        Proof.say("Java without windows of its own: " + java.awt.GraphicsEnvironment.isHeadless());
     }
 
     static void rests(String which) {

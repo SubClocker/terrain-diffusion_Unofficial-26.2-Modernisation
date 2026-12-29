@@ -111,8 +111,10 @@ final class Hands {
         Real.must(way > 3 && to.distanceTo(there) < 0.2 && there.y <= ground[1] + 0.01 && there.y > ground[1] - 1.01, String.format(Locale.ROOT, "walking, %s: %.1f m in two seconds from y %.1f to y %.2f; the server has the player at y %.2f, the ground under him ends at %d",
                 name, way, from.y, to.y, there.y, ground[1]));
         // flying: up with the jump key, forwards, and down again to where the work is
-        flying(ctx, true);
+        // (as a player does it, with the jump key twice: a player on the ground who is only told that he flies does so no more in the next tick)
         double low = ctx.computeOnClient(mc -> mc.player.getY());
+        ctx.getInput().holdKeyFor((Options o) -> o.keyJump, 2);
+        ctx.waitTicks(2);
         ctx.getInput().holdKeyFor((Options o) -> o.keyJump, 40);
         ctx.getInput().holdKeyFor((Options o) -> o.keyUp, 20);
         ctx.waitTicks(10);

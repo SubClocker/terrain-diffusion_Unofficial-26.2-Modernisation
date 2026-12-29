@@ -31,7 +31,7 @@ final class Peak {
     private static final double SPEED = 20;
     /** The highest block may be so many metres off the model's 30 m point: what the mod's own relief between the points may do. */
     private static final int OFF = 40;
-    private static final String CHECKS = "scale; summit and the model's point; ground and rock at every stop; drawn at every stop; clouds at three places; temperature with height; snow line; drawn, four pictures; walking, flying, digging, building in the valley and on the summit; monsters and animals; none of the game's buildings; memory and files; after loading, all columns; shaft, pillar and torch after loading";
+    private static final String CHECKS = "scale; summit and the model's point; ground and rock at every stop; drawn at every stop; clouds at three places; temperature with height; snow line; drawn, the pictures; walking, flying, digging, building in the valley and on the summit; monsters and animals; none of the game's buildings; memory and files; after loading, all columns; shaft, pillar and torch after loading";
     /** Only the summit: no way down, no valley, no hard end. */
     private static final boolean SHORT = Boolean.getBoolean("td.short");
     private static volatile int came;
@@ -46,7 +46,7 @@ final class Peak {
         Worlds.clocks(ctx);
         Waits.ticks(50);
         ClientChunkEvents.CHUNK_LOAD.register((l, c) -> came++);
-        Proof.say("checks to come: " + (SHORT ? "scale; summit and the model's point; ground, rock and what is drawn there; clouds; drawn, four pictures; digging and building on the summit; monsters; none of the game's buildings; memory and files; after loading, all columns; shaft, pillar and torch after loading" : CHECKS));
+        Proof.say("checks to come: " + (SHORT ? "scale; summit and the model's point; ground, rock and what is drawn there; clouds; drawn, the pictures; digging and building on the summit; monsters; none of the game's buildings; memory and files; after loading, all columns; shaft, pillar and torch after loading" : CHECKS));
         int[] top = place("td.spawn"), valley = place("td.valley");
         ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
         java.nio.file.Path save;
@@ -67,7 +67,7 @@ final class Peak {
             Real.must(Math.abs(high[2] - point) <= OFF, String.format(Locale.ROOT, "summit and the model's point: %+.0f m apart, at most %d are allowed", high[2] - point, OFF));
             List<Stop> stops = new ArrayList<>();
             at(ctx, sp, high[0], high[1], "summit", stops);
-            clouds(ctx, sp, "summit");
+            float sheet = clouds(ctx, sp, "summit");
             Real.clouds = CloudStatus.FANCY; // as a player has them
             double[] ridge = ridge(sp, high), down = new double[]{valley[0] - high[0], valley[1] - high[1]};
             double n = Math.hypot(down[0], down[1]);
@@ -77,10 +77,12 @@ final class Peak {
                 Proof.say(String.format(Locale.ROOT, "HEIGHTS: summit %d m, 130 m along the way down %d m, 180 m from the summit all round: %s m", high[2], below, round(sp, high, 180)));
                 Real.views(ctx, sp, Real.lit(ctx, new double[][]{
                         {high[0], high[2] + 1, high[1], Real.turn(ux, uz), 14}, {high[0], high[2] + 1, high[1], Real.turn(-ux, -uz), 14},
-                        {high[0] - 100 * ridge[0], high[2] + 60, high[1] - 100 * ridge[1], Real.turn(ridge[0], ridge[1]), 31},
-                        {bx, below + 1, bz, Real.turn(-ux, -uz), -0.8 * Math.toDegrees(Math.atan2(high[2] - below, 130))}}), new String[]{"summit_towards_the_valley", "summit_the_other_way", "over_the_summit", "from_below_up"}, VIEW);
+                        {high[0] - 90 * ridge[0], high[2] + 28, high[1] - 90 * ridge[1], Real.turn(ridge[0], ridge[1]), 18},
+                        {high[0] - 90 * ridge[0], sheet + 40, high[1] - 90 * ridge[1], Real.turn(ridge[0], ridge[1]), Math.toDegrees(Math.atan2(sheet + 40 - high[2], 90))},
+                        {bx, below + 1, bz, Real.turn(-ux, -uz), -0.8 * Math.toDegrees(Math.atan2(high[2] - below, 130))}}), new String[]{"summit_towards_the_valley", "summit_the_other_way", "over_the_summit", "from_40_over_the_clouds", "from_below_up"}, VIEW);
             } else Real.views(ctx, sp, Real.lit(ctx, new double[][]{{high[0], high[2] + 1, high[1], Real.turn(down[0], down[1]), 14},
-                    {high[0] - 70 * ridge[0], Math.max(high[2], ground(sp, high[0] - 70 * ridge[0], high[1] - 70 * ridge[1])) + 14, high[1] - 70 * ridge[1], Real.turn(ridge[0], ridge[1]), 12}}), new String[]{"summit", "along_the_ridge"}, VIEW);
+                    {high[0] - 70 * ridge[0], Math.max(high[2], ground(sp, high[0] - 70 * ridge[0], high[1] - 70 * ridge[1])) + 14, high[1] - 70 * ridge[1], Real.turn(ridge[0], ridge[1]), 12},
+                    {high[0] - 90 * ridge[0], sheet + 40, high[1] - 90 * ridge[1], Real.turn(ridge[0], ridge[1]), Math.toDegrees(Math.atan2(sheet + 40 - high[2], 90))}}), new String[]{"summit", "along_the_ridge", "from_40_over_the_clouds"}, VIEW);
             // once down the slope: from stop to stop at a steady pace, 40 m over the ground
             Proof.distance(ctx, 5);
             sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(5));
@@ -262,7 +264,7 @@ final class Peak {
     }
 
     /** The game's flat sheet of clouds against the highest block of every column there: it must hang over all of them, or it cuts through the mountain. */
-    private static void clouds(ClientGameTestContext ctx, TestSingleplayerContext sp, String name) {
+    private static float clouds(ClientGameTestContext ctx, TestSingleplayerContext sp, String name) {
         ctx.runOnClient(mc -> mc.options.cloudStatus().set(CloudStatus.FANCY));
         for (long end = System.nanoTime() + 20_000_000_000L; System.nanoTime() < end; ) ctx.waitTicks(5);
         float[] h = ctx.computeOnClient(mc -> {
@@ -275,6 +277,7 @@ final class Peak {
         });
         ctx.runOnClient(mc -> mc.options.cloudStatus().set(CloudStatus.OFF));
         Real.must(h[0] > h[2] && h[0] < Math.max(h[1], h[2] + 40) + 5, String.format("clouds, %s: they hang at %.0f, the highest block there is at %.0f, the weather's base at %.0f", name, h[0], h[2], h[1]));
+        return h[0];
     }
 
     /** So many metres along a line, 40 m over the ground, by the clock. @return how near the nearest missing column came */

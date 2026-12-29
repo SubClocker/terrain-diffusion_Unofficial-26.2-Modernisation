@@ -203,6 +203,7 @@ final class Photon {
         Real.must(FabricLoader.getInstance().isModLoaded("sodium") && FabricLoader.getInstance().isModLoaded("iris") , "sodium and iris are there");
         boolean dh = FabricLoader.getInstance().isModLoaded("distanthorizons");
         Proof.say(dh ? "Distant Horizons is in the mods folder as well" : "Distant Horizons is not there");
+        if (dh) Dh.noWindows();
         String[] outside = dh ? Dh.outside() : null;
         net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave save;
         String[] at = System.getProperty("td.spawn").split(",");
