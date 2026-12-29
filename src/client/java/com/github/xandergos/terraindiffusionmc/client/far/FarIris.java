@@ -247,11 +247,12 @@ public final class FarIris {
         try {
             depth();
             hold(rings);
-            gaps(eye);
             boolean want = ClientSettings.farBlocks() && blocks(pipeline);
             if (want) wantedAt = System.nanoTime();
             else if (System.nanoTime() - wantedAt > KEPT) BLOCKS.forget();
             boolean blocks = asBlocks = list(eye, want);
+            // (new land comes as blocks some pictures later: until then the haze is that of the land they show)
+            gaps(eye, blocks ? BLOCKS.drawn() : held);
             if (target == null) {
                 target = pipeline.createDHFramebuffer(program.source, false);
                 target.addDepthAttachmentBypass(depthTex);
@@ -461,7 +462,7 @@ public final class FarIris {
     }
 
     /** Looks where the ground that is drawn now has gaps; the pack's own programs hear of it with their next picture. */
-    private static void gaps(Vec3 eye) {
+    private static void gaps(Vec3 eye, FarRing[] held) {
         long now = System.nanoTime();
         float[] g = gap.look(held, eye.x, eye.z, Math.min(1, (now - gapAt) / 1e9));
         gapAt = now;

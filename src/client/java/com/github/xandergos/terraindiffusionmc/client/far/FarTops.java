@@ -69,6 +69,12 @@ final class FarTops {
         return true;
     }
 
+    /** Whether a place lies within this land. */
+    boolean holds(double x, double z) {
+        for (FarRing g : rings) if (g != null && x >= g.x0() && z >= g.z0() && x < g.x0() + g.cell * FarRing.CELLS && z < g.z0() + g.cell * FarRing.CELLS) return true;
+        return false;
+    }
+
     /** The ground shown at a place, given as twice its blocks, in the finest ring that has some there. */
     private boolean find(long twiceX, long twiceZ) {
         for (int r = 0; r < rings.length; r++) {

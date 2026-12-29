@@ -20,7 +20,7 @@ import java.util.Set;
 /**
  * The distant land as blocks over a made-up hill, against a reckoning of its own: beside the loaded chunks the blocks lie within
  * one of the land's own height, from whatever height one looks; no block changes while the eye moves, unless its size does; what
- * can be seen is in the list of what is drawn, with the right heights. Each of these must find a fault planted in it.
+ * can be seen is in the list of what is drawn, with the right heights; new land, and with it its haze, comes when its blocks are there. Each of these must find a fault planted in it.
  */
 public final class FarBlocksCheck {
     private static final double CHUNKS = 192, NEAR = CHUNKS - 28, TWO = FarBlocks.two(1080, 771), BESIDE = FarBlocks.beside(CHUNKS), CURVE = 1 / 1.2742e7;
@@ -33,6 +33,7 @@ public final class FarBlocksCheck {
         join();
         standing();
         drawn();
+        late();
         text();
         System.out.println(failed == 0 ? "PASS" : "FAIL: " + failed);
         if (failed > 0) System.exit(1);
@@ -245,6 +246,30 @@ public final class FarBlocksCheck {
     }
 
     /** The program reckons with the same numbers. */
+    /**
+     * New land: until its blocks are there the land before is drawn, and that is what the haze is worked out from ({@link FarBlocks#drawn}), not the newest rings. Far
+     * away from the land there is nothing to be drawn as blocks.
+     */
+    private static void late() {
+        FarBlocks blocks = new FarBlocks(new FrustumIntersection(new Matrix4f().scale(1e-6f)));
+        IntBuffer list = IntBuffer.allocate(FarBlocks.NUMBERS * 4 * FarBlocks.ACROSS * FarBlocks.DOWN);
+        FarBlocks.Card none = (room, tops, looks) -> { };
+        FarRing[] newer = FarHill.rings();
+        int first = 0, old = 0, wrong = 0, pictures = 0;
+        double y = 400;
+        while (first < 100_000 && !(blocks.list(RINGS, X, y, Z, TWO, BESIDE, NEAR, far2 -> CURVE * far2, list.clear(), none) >= 0 && blocks.settled())) first++;
+        wrong += blocks.drawn()[0] == RINGS[0] ? 0 : 1;
+        do {
+            blocks.list(newer, X, y, Z, TWO, BESIDE, NEAR, far2 -> CURVE * far2, list.clear(), none);
+            FarRing shown = blocks.drawn()[0];
+            if (shown == RINGS[0]) old++;
+            if (shown != (blocks.settled() ? newer : RINGS)[0]) wrong++;
+        } while (!blocks.settled() && ++pictures < 100_000);
+        boolean there = blocks.settled();
+        int away = blocks.list(newer, X + 1e7, y, Z, TWO, BESIDE, NEAR, far2 -> CURVE * far2, list.clear(), none);
+        say(wrong == 0 && old > 0 && there && away == -1, "new land: " + old + " pictures more of the land before, " + wrong + " of them with the newer land's haze; 10,000 km away " + (away == -1 ? "no blocks" : away + " pieces of the old land"));
+    }
+
     private static void text() throws IOException {
         String t;
         try (InputStream in = FarBlocks.class.getResourceAsStream("/td_shaders/photon/td_photon_far_vertex.glsl")) {

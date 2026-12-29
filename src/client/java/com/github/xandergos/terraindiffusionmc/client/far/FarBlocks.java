@@ -142,6 +142,12 @@ final class FarBlocks {
         picture++;
         long now = System.nanoTime(), time = Math.max(LEAST, Math.min(1_000_000_000L, (long) (PART * (now - before))));
         before = now;
+        // (somewhere else at once: the land of the place before is of no use here)
+        if (land != null && !land.holds(x, z)) {
+            for (Patch p : patches.values()) free[rooms++] = p.room;
+            patches.clear();
+            land = null;
+        }
         if (coming == null && (land == null || !land.of(rings))) coming = new FarTops(rings, land);
         if (coming != null && !coming.more()) {
             int n = look(coming, others), k = 0;
@@ -182,6 +188,11 @@ final class FarBlocks {
     /** Whether the land drawn is that of the rings given last. */
     boolean settled() {
         return coming == null;
+    }
+
+    /** The rings whose land was in the last list: not always the newest ones. */
+    FarRing[] drawn() {
+        return land.rings;
     }
 
     /** What is on the card is lost. */
