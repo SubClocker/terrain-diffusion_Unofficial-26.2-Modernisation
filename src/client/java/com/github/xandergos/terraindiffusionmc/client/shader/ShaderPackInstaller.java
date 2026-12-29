@@ -281,9 +281,11 @@ public final class ShaderPackInstaller {
                         "    float volume_outer_radius\n        = clouds_cumulus_radius + clouds_cumulus_thickness * 0.5;\n"
                                 + "    " + tag
                                 + "    if (td_replaces_clouds()) {\n"
-                                + "        volume_outer_radius = max(planet_radius + max(uCloudBaseAltitudeY, 0.0) * CLOUDS_SCALE,\n"
+                                + "        volume_outer_radius = max(planet_radius + max(uCloudBaseAltitudeY - SEA_LEVEL, 0.0) * CLOUDS_SCALE,\n"
                                 + "                                  volume_inner_radius + 1.0);\n"
                                 + "    }\n"),
+                // (Photon reckons the eye's height from y = 0 here, everywhere else from the sea: with the sea at -656 the shafts went on far over the clouds' base)
+                new Edit("shaders/include/sky/crepuscular_rays.glsl", "float r = planet_radius + eyeAltitude * CLOUDS_SCALE;", "float r = planet_radius + (eyeAltitude - SEA_LEVEL) * CLOUDS_SCALE;"),
                 new Edit("shaders/include/weather/clouds.glsl", "\n    return params;\n}\n",
                         "\n    " + tag
                                 + "    if (td_replaces_clouds()) {\n"
