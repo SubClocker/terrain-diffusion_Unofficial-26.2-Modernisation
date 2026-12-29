@@ -810,6 +810,19 @@ def lastTasksCheck = tasks.register('lastTasksCheck', JavaExec) {
 }
 check.dependsOn lastTasksCheck
 
+// A plan that is given up because the world is closed gets one quiet line, every other fault its whole story (a few seconds; the folder gets empty files where the game would fetch the terrain models).
+def planFailureCheck = tasks.register('planFailureCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the closing of a world is told as a fault of the planning, or a real fault is not told in full.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.PlanFailureCheck'
+    def folder = layout.buildDirectory.dir('plan-failure-check').get().asFile
+    args folder.path
+    maxHeapSize = '256m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }
+}
+check.dependsOn planFailureCheck
+
 // "Re-create" in the list of worlds takes every choice of the old world over; an option of a world that is not looked at there fails (see the class).
 def recreatedWorldCheck = tasks.register('recreatedWorldCheck', JavaExec) {
     group = 'verification'
