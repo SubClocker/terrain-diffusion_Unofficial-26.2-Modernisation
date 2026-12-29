@@ -202,7 +202,7 @@ What is missing or different in this first version:
 - The starting place itself is looked for within 3.8 km of there: dry, level, with few trees and without small pools, so that you can walk away from it. In land that is steep, wooded or wet all
   over, the best of what there is has to do.
 - Such a world can be neither made nor opened together with C2ME, ScalableLux, Starlight or Moonrise, which change the same parts of the game; the mod
-  says so and leaves the world untouched.
+  says so and leaves the world untouched (a server without a window says it in its log and stops).
 - The climate 500 km around, which only the weather needs, comes after the land in front of you: in the first minutes the
   weather far away takes an ordinary land and climate for it, and distant weather may then change once. Air that the wind carries up a mountain gets
   colder with the height, and warmer again on the way down (in ordinary worlds it keeps its temperature). Without that the air on a summit of 5,786 m
