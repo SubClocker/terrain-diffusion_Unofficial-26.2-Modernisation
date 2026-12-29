@@ -43,7 +43,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * {@code private float getTemperature(BlockPos, int)}
  * and {@code public Biome.Precipitation getPrecipitationAt(BlockPos, int)}.
  */
-@Mixin(Biome.class)
+@Mixin(value = Biome.class, priority = 1500)   // (after Lithium, which puts its own getTemperature in the place of the game's)
 public abstract class BiomeMixin {
     private static final int LOW_ALTITUDE_Y = -2048;
 

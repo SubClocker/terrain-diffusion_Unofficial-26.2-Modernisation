@@ -25,8 +25,11 @@ import java.util.function.BooleanSupplier;
 /**
  * While the server stops, a chunk may never be finished ({@link LeftUndone}). Should something still ask for one on the
  * server's thread, it is given empty air instead of waiting for ever; that air belongs to no world and is not saved.
+ *
+ * <p>The mod Lithium has its own {@code getChunk}, which waits in a method {@code getChunkBlocking}. So this comes after it, and
+ * looks for the wait in either.
  */
-@Mixin(ServerChunkCache.class)
+@Mixin(value = ServerChunkCache.class, priority = 1500)
 public abstract class ServerChunkCacheUndoneMixin {
     @Shadow
     @Final
@@ -40,7 +43,7 @@ public abstract class ServerChunkCacheUndoneMixin {
         throw new AssertionError();
     }
 
-    @ModifyArg(method = {"getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;", "getChunkFuture"},
+    @ModifyArg(method = {"getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;", "getChunkFuture", "getChunkBlocking"}, require = 2,
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerChunkCache$MainThreadExecutor;managedBlock(Ljava/util/function/BooleanSupplier;)V"))
     private BooleanSupplier terrainDiffusionMc$notForEver(BooleanSupplier done, @Local(argsOnly = true, ordinal = 0) int x, @Local(argsOnly = true, ordinal = 1) int z) {
         return () -> done.getAsBoolean() || terrainDiffusionMc$never(ChunkPos.pack(x, z));
@@ -53,7 +56,7 @@ public abstract class ServerChunkCacheUndoneMixin {
         return h != null && ((GenerationChunkHolderAccessor) h).terrainDiffusionMc$task().get() == null;
     }
 
-    @WrapOperation(method = "getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;",
+    @WrapOperation(method = {"getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;", "getChunkBlocking"},
             at = @At(value = "INVOKE", target = "Ljava/util/concurrent/CompletableFuture;join()Ljava/lang/Object;"))
     private Object terrainDiffusionMc$air(CompletableFuture<?> chunk, Operation<Object> original, @Local(argsOnly = true, ordinal = 0) int x, @Local(argsOnly = true, ordinal = 1) int z) {
         if (chunk.isDone() || Thread.currentThread() != this.mainThread || !LocalTerrainProvider.worldDropped()) return original.call(chunk);

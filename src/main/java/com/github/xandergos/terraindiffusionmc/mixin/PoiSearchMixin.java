@@ -21,7 +21,7 @@ import java.util.stream.IntStream;
  * A search for beds, places of work or bells within a radius asks only the heights the radius reaches ({@link PointsWithin}). A search in a square, as nether
  * portals make it, knows no limit up and down and still asks all of them. {@code require = 0}: where another mod has its own search, only the time saved is lost.
  */
-@Mixin(PoiManager.class)
+@Mixin(value = PoiManager.class, priority = 1500)   // (after Lithium, which puts its own getInRange in the place of the game's)
 public abstract class PoiSearchMixin {
     @ModifyArg(method = "getInRange", require = 0, index = 0, at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/ai/village/poi/PoiManager;getInSquare(Ljava/util/function/Predicate;Lnet/minecraft/core/BlockPos;ILnet/minecraft/world/entity/ai/village/poi/PoiManager$Occupancy;)Ljava/util/stream/Stream;"))
     private Predicate<Holder<PoiType>> terrainDiffusionMc$heights(Predicate<Holder<PoiType>> type, @Local(argsOnly = true) BlockPos middle, @Local(argsOnly = true) int radius) {
