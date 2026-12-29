@@ -371,6 +371,16 @@ def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
 }
 check.dependsOn finishedRiversCheck
 
+// Which volcanoes the explorer calls mountains: only where the land has one (a second; see the class).
+def explorerVolcanoesCheck = tasks.register('explorerVolcanoesCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the explorer would call a volcano a mountain where the land has none, or miss one that is there.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.explorer.ExplorerVolcanoesCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn explorerVolcanoesCheck
+
 // The surf's sheet along 28 shapes of shore, each under one sea; without the argument under thirty, which takes ten minutes (half a minute; see the class).
 def surfShoreCheck = tasks.register('surfShoreCheck', JavaExec) {
     group = 'verification'
