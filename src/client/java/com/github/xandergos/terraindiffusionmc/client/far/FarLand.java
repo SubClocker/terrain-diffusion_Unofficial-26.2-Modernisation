@@ -15,12 +15,19 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * The rings of far land around the player, filled in the background: first the mean heights of the coarse cells for all of
- * them, then the real ground from the middle outwards. Tiles are made one at a time, behind everything else the terrain
+ * The rings of far land around the player, filled in the background: first the mean heights of the coarse cells for the outer
+ * rings, then the real ground from the middle outwards. Tiles are made one at a time, behind everything else the terrain
  * models have to do; a thread of its own keeps the rings around the player meanwhile, however long a tile takes.
  * <p>
- * <b>What can be seen does not jump.</b> When better ground arrives for a place in view, it moves there by no more than
- * {@link #STEP} a second as seen from the eye; out of view it is there at once.
+ * <b>Better nothing than a wall.</b> The coarse cells (7.7 km) may lie a kilometre over or under the ground that belongs there:
+ * they are shown beyond the rings of real ground alone, never in place of a tile that is not made yet. There is nothing there
+ * until it is (NaN in the rings). A finer tile goes over into the coarser ground beside it within {@link #BLEND} of its points,
+ * and water is shown only where the finest tile there says so, at its height.
+ * <p>
+ * <b>One ground turns into another as a whole.</b> When better ground arrives, all of a ring goes over from what is shown to
+ * what is to be shown in {@link #CHANGE} seconds, every corner by the same share: each picture on the way is a mean of two
+ * grounds that fit together in themselves. (Until 29 December every patch moved at a speed of its own, from the sea's level up
+ * where nothing had been: walls stood between them, and the water over them, for up to hours.)
  */
 final class FarLand {
     /** Rings, from cells of one point of the terrain model (30 m) to 64 of them (1.9 km). */
@@ -30,18 +37,12 @@ final class FarLand {
     private static final int ALL = (1 << RINGS) - 1;
     /** How far the player may be from a ring's middle (cells) before it moves on; it moves by two patches of its own. */
     private static final int LOOSE = 40, SNAP = 2 * FarRing.PATCH;
-    /** The most a place in view moves in a second (radians): about one point of a 1080-line picture at 70 degrees. */
-    private static final double STEP = 0.0011;
+    /** Seconds in which better ground takes the place of what was shown. */
+    private static final double CHANGE = 6;
     private static final long PAUSE_MILLIS = 1000, AGAIN_MILLIS = 200;
 
-    /** The player as the drawing last saw it; {@code near}: how far the game's own chunks hide this land (blocks). */
-    record Eye(double x, double y, double z, double lookX, double lookZ, double halfView, double near) {
-        /** Whether a place may be in the picture (a wide guess: only the direction along the ground counts). */
-        boolean sees(double px, double pz, double around) {
-            double dx = px - x, dz = pz - z, d = Math.hypot(dx, dz);
-            if (d <= 2 * around) return true;
-            return dx * lookX + dz * lookZ >= d * Math.cos(Math.min(Math.PI, halfView + Math.asin(around / d)));
-        }
+    /** The player as the drawing last saw it. */
+    record Eye(double x, double y, double z) {
     }
 
     /** Where the tiles come from ({@link FarGround}). */
@@ -69,10 +70,25 @@ final class FarLand {
     private final int opened;
     private final double pixel;
     private final Map<Long, FarTile> tiles = new ConcurrentHashMap<>();
-    /** Tiles that could not be made: not asked for again. */
-    private final Set<Long> none = new HashSet<>();
+    /**
+     * Tiles that could not be made (a full disk, a drive that is away): they are left out, coarser real ground shows in their
+     * place, or nothing if there is none, and they are asked for again at the time given here, later and later up to {@link #RETRY_MOST}. Where there is
+     * no ground at all it is never.
+     */
+    private final Map<Long, Retry> none = new ConcurrentHashMap<>();
+
+    /** @param at the time ({@link System#nanoTime}) to ask again, {@code after} which wait (ns; 0: never) */
+    private record Retry(long at, long after) {
+        boolean due() {
+            return after != 0 && System.nanoTime() - at >= 0;
+        }
+    }
+
+    private static final long RETRY_MOST = 600_000_000_000L;
+    /** The first wait (ns); a test makes it shorter. */
+    static long retryFirst = 30_000_000_000L;
     private final int[] ringI = new int[RINGS], ringJ = new int[RINGS];
-    /** Where the ground of each ring is to be, and where it is on the way there (before the rings are joined). */
+    /** Where the ground of each ring is to be, and where it is on the way there (before the rings are joined); NaN where there is none. */
     private final float[][] target = new float[RINGS][], shown = new float[RINGS][];
     private final int[][] colour = new int[RINGS][];
     /** The water's surface ({@link FarRing#water}). */
@@ -81,7 +97,8 @@ final class FarLand {
     private final AtomicInteger stale = new AtomicInteger();
     /** Where the rings lie, for the thread that fetches: rows, columns. */
     private volatile int[][] placed;
-    private boolean moving;
+    /** Seconds until each ring shows what it is to show (0: it does). */
+    private final double[] left = new double[RINGS];
 
     private final LocalTerrainProvider.Wish wish = LocalTerrainProvider.Wish.background();
     private volatile boolean stopped;
@@ -194,7 +211,9 @@ final class FarLand {
         int left = 0, bl = 0, bi = 0, bj = 0;
         double best = Double.MAX_VALUE;
         Set<Long> needed = new HashSet<>();
-        int[] levels = {FarGround.COARSE, 0, 1, 3, 2};
+        // (the smooth ground carries all the finer one: where the inner two rings lie it comes before that)
+        int[] levels = {FarGround.COARSE, REAL, 0, 1, 2};
+        double inner = cell(1) * FarRing.CELLS / 2;
         for (int rank = 0; rank < levels.length; rank++) {
             int level = levels[rank], side = FarGround.side(level);
             int first = level == FarGround.COARSE ? RINGS - 1 : level;
@@ -205,9 +224,12 @@ final class FarLand {
                 for (int tj = (int) Math.floor((x0 - edge) / w); tj <= Math.floor((x0 + reach + edge) / w); tj++) {
                     long id = id(level, ti, tj);
                     needed.add(id);
-                    if (tiles.containsKey(id) || none.contains(id)) continue;
+                    if (tiles.containsKey(id)) continue;
+                    Retry r = none.get(id);
+                    if (r != null && !r.due()) continue;
                     left++;
-                    double d = rank * 1e9 + Math.hypot(Math.max(0, Math.abs((tj + 0.5) * w - e.x) - w / 2), Math.max(0, Math.abs((ti + 0.5) * w - e.z) - w / 2));
+                    double away = Math.hypot(Math.max(0, Math.abs((tj + 0.5) * w - e.x) - w / 2), Math.max(0, Math.abs((ti + 0.5) * w - e.z) - w / 2));
+                    double d = away + 1e9 * (level == REAL && away > inner ? 3.5 : rank);
                     if (d < best) {
                         best = d;
                         bl = level;
@@ -219,25 +241,29 @@ final class FarLand {
         }
         missing = left;
         tiles.keySet().retainAll(needed);
+        none.keySet().retainAll(needed);
         if (left == 0) return false;
         long id = id(bl, bi, bj);
         if (!FarGround.exists(bl, bi, bj)) {
-            none.add(id);
+            none.put(id, new Retry(0, 0));
             return true;
         }
         try {
             FarTile t = source.tile(bl, bi, bj, wish);
             if (opened != source.world()) throw new LocalTerrainProvider.Unwanted();
             tiles.put(id, t);
+            none.remove(id);
             made++;
-            // (coarse cells may show through in every ring, finished ground only in its own and those further in)
+            // (the coarse cells' climate gives every ring its snow; finished ground shows in its own ring and those further in)
             stale.accumulateAndGet(bl == FarGround.COARSE ? ALL : (2 << bl) - 1, (x, y) -> x | y);
         } catch (LocalTerrainProvider.Unwanted u) {
             throw u;
         } catch (Exception x) {
             if (stopped) throw new LocalTerrainProvider.Unwanted();
-            none.add(id);
-            FarView.LOG.warn("No distant land at level {}, tile {} {}: {}", bl, bj, bi, x.toString());
+            Retry before = none.get(id);
+            long after = before == null ? retryFirst : Math.min(RETRY_MOST, 2 * before.after());
+            none.put(id, new Retry(System.nanoTime() + after, after));
+            if (before == null) FarView.LOG.warn("No distant land yet at level {}, tile {} {}: {}", bl, bj, bi, x.toString());
         }
         return true;
     }
@@ -269,11 +295,11 @@ final class FarLand {
     void step(double seconds) {
         Eye e = eye;
         FarRing[] before = rings;
-        boolean moved = place(e, placed == null), change = moved | moving | before.length == 0;
+        boolean moved = place(e, placed == null), change = moved | before.length == 0;
+        for (double l : left) change |= l > 0;
         // (before the tiles are read: one that comes in while they are is seen in the next step)
         int anew = stale.getAndSet(0);
         if (!change && anew == 0) return;
-        moving = false;
         FarRing[] now = new FarRing[RINGS];
         int n = FarRing.CORNERS;
         // a ring that has moved on uncovers ground of the next one and covers some: all of them start from the last picture
@@ -285,24 +311,35 @@ final class FarLand {
                 float[] h = new float[n * n], w = FarRing.sea();
                 int[] c = new int[n * n];
                 fill(r, h, w, c);
-                same &= Arrays.equals(h, target[r]) && Arrays.equals(w, water[r]) && Arrays.equals(c, colour[r]);
+                if (!Arrays.equals(h, target[r])) left[r] = CHANGE;
+                same &= left[r] == 0 && Arrays.equals(w, water[r]) && Arrays.equals(c, colour[r]);
                 target[r] = h;
                 water[r] = w;
                 colour[r] = c;
             }
-            boolean first = shown[r] == null;
-            if (first) shown[r] = target[r].clone();
-            float[] s = shown[r], t = target[r];
-            for (int k = 0; k < n * n && moved; k++) if (Float.isNaN(s[k])) s[k] = t[k];
-            if (!first) same &= !approach(ring, s, t, e, seconds);
+            if (moved) left[r] = CHANGE;
+            if (shown[r] == null) shown[r] = target[r].clone();
+            if (left[r] > 0) same &= !approach(r, seconds);
             if (same) {
                 now[r] = before[r];
                 continue;
             }
-            ring.join(s, water[r], colour[r], outer);
+            ring.join(shown[r], over(water[r], shown[r], target[r]), colour[r], outer);
             now[r] = ring;
         }
         rings = now;
+    }
+
+    /** The water that is shown: a lake comes when its bed and its shore have arrived where they are to be, else it would stand over the land like a wall. */
+    private static float[] over(float[] water, float[] shown, float[] target) {
+        float sea = (float) FarWorld.SEA;
+        float[] out = water;
+        for (int k = 0; k < water.length; k++) {
+            if (water[k] == sea || !(Math.abs(shown[k] - target[k]) > ARRIVED)) continue;
+            if (out == water) out = water.clone();
+            out[k] = sea;
+        }
+        return out;
     }
 
     /** What the last picture had at the corners of a ring where it lies now: from the finest ring there was; NaN where none was. */
@@ -331,61 +368,68 @@ final class FarLand {
     }
 
     /** Moves the ground shown towards where it is to be; whether anything moved. */
-    private boolean approach(FarRing ring, float[] s, float[] t, Eye e, double seconds) {
-        int n = FarRing.CORNERS, w = FarRing.PATCH;
-        double around = ring.cell * w * 0.75;
-        boolean any = false;
-        for (int a = 0; a < FarRing.PATCHES; a++) {
-            for (int b = 0; b < FarRing.PATCHES; b++) {
-                double px = ring.x0() + (b + 0.5) * w * ring.cell, pz = ring.z0() + (a + 0.5) * w * ring.cell;
-                double to0 = Math.hypot(px - e.x, pz - e.z), d = Math.max(e.near, to0 - around);
-                float most = to0 + around > e.near && e.sees(px, pz, around) ? (float) (d * STEP * Math.min(seconds, 2)) : Float.MAX_VALUE;
-                // (each corner belongs to one patch; the last row and column to the last patches)
-                for (int r = a * w; r < (a + 1) * w + (a == FarRing.PATCHES - 1 ? 1 : 0); r++) {
-                    for (int c = b * w; c < (b + 1) * w + (b == FarRing.PATCHES - 1 ? 1 : 0); c++) {
-                        int k = r * n + c;
-                        float to = t[k] - s[k];
-                        if (to == 0) continue;
-                        any = true;
-                        if (Math.abs(to) <= most) {
-                            s[k] = t[k];
-                        } else {
-                            s[k] += Math.copySign(most, to);
-                            moving = true;
-                        }
-                    }
-                }
-            }
+    private boolean approach(int ring, double seconds) {
+        float[] s = shown[ring], t = target[ring];
+        if (Arrays.equals(s, t)) {
+            left[ring] = 0;
+            return false;
         }
-        return any;
+        // (land that appears, or goes, does it at once, and with it all of the ring: what was there already has a border that fits it then)
+        boolean all = seconds >= left[ring];
+        for (int k = 0; k < s.length && !all; k++) all = Float.isNaN(s[k]) != Float.isNaN(t[k]);
+        if (all) {
+            System.arraycopy(t, 0, s, 0, s.length);
+            left[ring] = 0;
+            return true;
+        }
+        float share = (float) (seconds / left[ring]);
+        for (int k = 0; k < s.length; k++) s[k] += share * (t[k] - s[k]);
+        left[ring] -= seconds;
+        return true;
     }
 
-    /** The ground of a ring from the best tiles there are, corner by corner. */
+    /**
+     * The ground of a ring, corner by corner: the smooth ground, and over it what there is of finer ground, each going over into
+     * the coarser one under it within {@link #BLEND} from where it ends. Without the smooth ground there is nothing (NaN), so no
+     * tile ever ends in the open or against another one of a different height.
+     */
     private void fill(int ring, float[] height, float[] water, int[] colour) {
         int n = FarRing.CORNERS;
-        int[] levels = ring < REAL ? new int[]{ring, 3, FarGround.COARSE} : ring == REAL ? new int[]{3, FarGround.COARSE} : new int[]{FarGround.COARSE};
-        // (finer or coarser finished ground does as well while its own is not there)
-        if (ring == 1) levels = new int[]{1, 2, 3, FarGround.COARSE};
-        if (ring == 0) levels = new int[]{0, 1, 2, 3, FarGround.COARSE};
+        // (the coarse cells only where the rings of real ground end)
         FarColours.Paint colours = paint;
-        Sampler[] from = new Sampler[levels.length];
-        for (int l = 0; l < levels.length; l++) from[l] = new Sampler(levels[l], colours);
+        Sampler under = new Sampler(ring > REAL ? FarGround.COARSE : REAL, colours);
+        Sampler[] over = new Sampler[Math.max(0, REAL - ring)];
+        for (int l = 0; l < over.length; l++) over[l] = new Sampler(ring + l, colours);
+        double[] share = new double[over.length];
         FarSnow white = snow;
         Cold cold = new Cold(white);
-        int snowRgb = colours == null ? FarColours.SNOW : colours.snow();
-        double metres = world.metresPerPixel();
         for (int r = 0, k = 0; r < n; r++) {
             double pi = (double) (ringI[ring] + r) * (1 << ring);
             for (int c = 0; c < n; c++, k++) {
                 double pj = (double) (ringJ[ring] + c) * (1 << ring);
-                for (Sampler s : from) {
-                    if (!s.at(pi, pj, this, height, water, colour, k)) continue;
-                    if (white != null && s.dry) {
-                        double share = white.cover(pj * metres, pi * metres, s.metres, cold.at(pi, pj));
-                        if (share > 0.01) colour[k] = whiten(colour[k], snowRgb, share);
-                    }
-                    break;
+                height[k] = Float.NaN;
+                colour[k] = FarRing.SOFT << 24;
+                // (the finest that covers all under it is where to begin; where it is all there is, nothing else is read)
+                if (!under.covers(pi, pj, this)) continue;
+                int first = 0;
+                while (first < over.length && (share[first] = over[first].covers(pi, pj, this) ? over[first].inside(pi, pj, this) : 0) < 1) first++;
+                Sampler s = first == over.length ? under : over[first];
+                s.read(pi, pj, this, white, cold);
+                float h = s.ground, level = s.level;
+                int seen = s.colour;
+                for (int l = first - 1; l >= 0; l--) {
+                    double w = share[l];
+                    if (w <= 0) continue;
+                    s = over[l];
+                    s.read(pi, pj, this, white, cold);
+                    h = (float) (w * s.ground + (1 - w) * h);
+                    seen = FarRing.mix(seen, s.colour, w);
+                    // (between two heights of the ground no water fits both, but the same lake in both)
+                    if (level != s.level) level = Float.NaN;
                 }
+                height[k] = h;
+                colour[k] = seen;
+                if (!Float.isNaN(level)) water[k] = level;
             }
         }
     }
@@ -433,7 +477,7 @@ final class FarLand {
 
     /** Reads one level of tiles between its points (Catmull-Rom, as the game does for its own ground). */
     private static final class Sampler {
-        final int level, side;
+        final int size, side;
         final double step;
         private long id = Long.MIN_VALUE;
         private FarTile tile;
@@ -441,16 +485,19 @@ final class FarLand {
         /** What {@link #at} found last: metres over the sea, and whether it is land, for the most part without water. */
         double metres;
         boolean dry;
+        /** The ground and, NaN where there is none, the water's surface (blocks over the sea); the colour, with what lies there. */
+        float ground, level;
+        int colour;
 
         Sampler(int level, FarColours.Paint paint) {
             this.paint = paint;
-            this.level = level;
+            this.size = level;
             this.side = FarGround.side(level);
             this.step = 1 << level;
         }
 
         private FarTile tile(FarLand land, int i, int j) {
-            long want = id(level, Math.floorDiv(i, side), Math.floorDiv(j, side));
+            long want = id(size, Math.floorDiv(i, side), Math.floorDiv(j, side));
             if (want != id) {
                 id = want;
                 tile = land.tiles.get(want);
@@ -458,8 +505,38 @@ final class FarLand {
             return tile;
         }
 
-        /** The ground at a place counted in the model's points; false where a tile is missing. */
-        boolean at(double pi, double pj, FarLand land, float[] height, float[] water, int[] colour, int k) {
+        /** How far a place that it {@link #covers} lies from the next one that it does not: 0 there, 1 from {@link #BLEND} points on. */
+        double inside(double pi, double pj, FarLand land) {
+            double u = pi / step - 0.5, v = pj / step - 0.5, best = BLEND;
+            int i = (int) Math.floor(u), j = (int) Math.floor(v), ti = Math.floorDiv(i, side), tj = Math.floorDiv(j, side);
+            double r = u - (double) ti * side, c = v - (double) tj * side;
+            // (it needs one point before the place and two after it)
+            double[] down = {r - 1, 0, side - 2 - r}, right = {c - 1, 0, side - 2 - c};
+            for (int a = -1; a <= 1; a++) {
+                for (int b = -1; b <= 1; b++) {
+                    double d = Math.max(down[a + 1], right[b + 1]);
+                    if (d < best && !land.tiles.containsKey(id(size, ti + a, tj + b))) best = d;
+                }
+            }
+            double w = Math.max(0, best) / BLEND;
+            return w * w * (3 - 2 * w);
+        }
+
+        /** Whether all the tiles are there that the ground at a place (counted in the model's points) is read from. */
+        boolean covers(double pi, double pj, FarLand land) {
+            int i = (int) Math.floor(pi / step - 0.5), j = (int) Math.floor(pj / step - 0.5);
+            return tile(land, i - 1, j - 1) != null && tile(land, i + 2, j + 2) != null && tile(land, i - 1, j + 2) != null && tile(land, i + 2, j - 1) != null;
+        }
+
+        /** The ground at a place it {@link #covers}, with its water and its colour under the snow of now. */
+        void read(double pi, double pj, FarLand land, FarSnow white, Cold cold) {
+            at(pi, pj, land);
+            if (white == null || !dry) return;
+            double metre = land.world.metresPerPixel(), part = white.cover(pj * metre, pi * metre, metres, cold.at(pi, pj));
+            if (part > 0.01) colour = whiten(colour, paint == null ? FarColours.SNOW : paint.snow(), part);
+        }
+
+        private void at(double pi, double pj, FarLand land) {
             double u = pi / step - 0.5, v = pj / step - 0.5;
             int i = (int) Math.floor(u), j = (int) Math.floor(v);
             double fu = u - i, fv = v - j, h = 0;
@@ -470,7 +547,6 @@ final class FarLand {
                 double wa = weight(a, fu);
                 for (int b = -1; b < 3; b++) {
                     FarTile t = tile(land, i + a, j + b);
-                    if (t == null) return false;
                     double w = wa * weight(b, fv);
                     int p = Math.floorMod(i + a, side) * side + Math.floorMod(j + b, side);
                     h += w * t.metres()[p];
@@ -493,10 +569,10 @@ final class FarLand {
             metres = h;
             dry = h > 0 && wet < 0.5;
             double ground = land.world.blocksOverSea(h);
+            level = Float.NaN;
             int seen = h <= 0 || c < 0 ? BED : c;
             if (wet > 1e-6) {
-                float level = (float) (top / wet);
-                water[k] = level;
+                level = (float) (top / wet);
                 if (wet >= 0.5 && wide >= WIDE) {
                     // a lake, or a river at least about two cells across: its surface over its bed
                     ground = Math.min(ground, level - DEPTH);
@@ -508,9 +584,8 @@ final class FarLand {
                     seen = FarRing.mix(seen, FRESH, wet);
                 }
             }
-            height[k] = (float) ground;
-            colour[k] = FarRing.SOFT << 24 | seen;
-            return true;
+            this.ground = (float) ground;
+            colour = FarRing.SOFT << 24 | seen;
         }
 
         private static double weight(int a, double f) {
@@ -523,6 +598,10 @@ final class FarLand {
     private static final int BED = 0xB9AC82, MUD = 0x6E6850, FRESH = 0x2C4F63;
     /** From which share of the 4 x 4 cells around a corner its water is wide enough to be drawn as such. */
     private static final double WIDE = 0.37;
+    /** So many of its points from the next place without it a tile is what is shown, and nothing of the coarser ground there. */
+    private static final double BLEND = 32;
+    /** Ground so near to where it is to be (blocks) may have its water. */
+    private static final float ARRIVED = 0.1f;
     /** A lake's bed is so far under its surface at least, dry land beside it so far over it (blocks). */
     private static final double DEPTH = 0.5, ASHORE = 0.3;
 }

@@ -1,0 +1,2 @@
+{"required": true, "package": "cubicproof.cost.mixin", "plugin": "cubicproof.cost.CostPlugin", "compatibilityLevel": "JAVA_21",
+ "mixins": ["ForcePackingMixin", "LightMeterMixin"], "injectors": {"defaultRequire": 1}}

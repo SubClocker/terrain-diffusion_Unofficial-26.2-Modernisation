@@ -9,7 +9,8 @@ import java.util.Arrays;
 
 /**
  * The rings of the distant view over made-up ground that can be worked out by hand: no gap and no double ground where two
- * rings meet, the right heights in the end, and no jump of anything in view while tiles arrive and the player moves.
+ * rings meet, the right heights in the end. And no wall at any time while tiles arrive and the player moves: where a tile
+ * is missing there is nothing, or coarser real ground that the finer one goes over into.
  */
 public final class FarLandCheck {
     private static final int N = FarRing.CORNERS;
@@ -19,8 +20,37 @@ public final class FarLandCheck {
 
     public static void main(String[] args) {
         for (double metresPerBlock : new double[]{3.75, 1}) run(metresPerBlock);
+        borders();
+        rim();
         System.out.println(failed == 0 ? "PASS" : "FAIL: " + failed);
         if (failed > 0) System.exit(1);
+    }
+
+    /**
+     * A ring full of narrow rivers, which are painted on ground raised to them, inside one with a valley 50 m deeper: where the ground
+     * goes over into the valley no water may stand over it. A lake that both rings have stays.
+     */
+    private static void rim() {
+        int n = N * N, over = 0, lake = 0, planted = 0;
+        float[] low = new float[n], high = new float[n], river = new float[n], bed = new float[n];
+        Arrays.fill(low, 50);
+        Arrays.fill(high, 100.3f);
+        Arrays.fill(river, 100);
+        Arrays.fill(bed, 95);
+        FarRing outer = new FarRing(-256, -256, 60), dry = new FarRing(-256, -256, 30), wet = new FarRing(-256, -256, 30), outerLake = new FarRing(-256, -256, 60);
+        outer.join(low, FarRing.sea(), new int[n], null);
+        dry.join(high, river, new int[n], outer);
+        outerLake.join(bed, river, new int[n], null);
+        wet.join(bed, river, new int[n], outerLake);
+        for (int k = 0; k < n; k++) {
+            if (dry.water[k] > dry.height[k]) over++;
+            // (the fault itself, planted: the water left at its own height wherever the ground goes)
+            if (river[k] > dry.height[k]) planted++;
+            if (wet.water[k] == 100 && wet.height[k] == 95) lake++;
+        }
+        String said = "where a ring goes over into the next: " + over + " corners with a painted river's water over the ground, " + (n - lake) + " of " + n + " corners of a lake lost; planted, the water left as it was: " + planted + " corners found";
+        System.out.println(said);
+        if (over > 0 || lake < n || planted == 0) failed++;
     }
 
     /** Round lakes of this radius (m) every so far, those on dry land; their beds are flat, so deep. */
@@ -46,8 +76,152 @@ public final class FarLandCheck {
         return 900 + 700 * Math.sin(x / 9000) * Math.cos(z / 7000) + 120 * Math.sin(x / 700 + 1) * Math.sin(z / 900) + 1200 * Math.sin(x / 41000);
     }
 
-    private static void run(double metresPerBlock) {
-        FarWorld world = new FarWorld() {
+    /** A tile of the made-up ground; smooth ground lies {@code off} metres over it. */
+    private static FarTile made(int level, int ti, int tj, double off) {
+        int n = FarGround.side(level);
+        double m = 30.0 * (1 << level);
+        float[] h = new float[n * n];
+        int[] colour = new int[n * n];
+        FarTile.Water water = level > FarGround.FINISHED ? null : new FarTile.Water(new byte[n * n], new short[n * n]);
+        for (int k = 0; k < n * n; k++) {
+            double x = (tj * (double) n + k % n + 0.5) * m, z = (ti * (double) n + k / n + 0.5) * m;
+            // (coarse cells: the mean, which is off by up to a few hundred metres here)
+            h[k] = (float) (level == FarGround.COARSE ? 900 + 1200 * Math.sin(x / 41000) : level > FarGround.FINISHED ? hills(x, z) + off : metres(x, z));
+            if (water != null && lake(x, z) > 0) {
+                water.surface()[k] = (short) lake(x, z);
+                water.share()[k] = -1;
+            }
+            colour[k] = h[k] <= 0 ? -1 : 0x406030;
+        }
+        return new FarTile(1 << level, n, h, water, colour, null, null);
+    }
+
+    /** Smooth ground 400 m too high, and one in four finished tiles never made: the ground has to go over from one into the other without a step, and no water may stand between. */
+    private static void borders() {
+        FarWorld world = world(1);
+        double over = 400;
+        FarLand land = new FarLand(world, new FarLand.Source() {
+            @Override
+            public FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) {
+                if (level <= FarGround.FINISHED && (ti + 2 * tj + level & 3) == 0) throw new IllegalStateException("planted: never made");
+                return made(level, ti, tj, over);
+            }
+
+            @Override
+            public int world() {
+                return 0;
+            }
+        });
+        FarLand.retryFirst = 60_000_000_000L;
+        land.eye = new FarLand.Eye(1234.5, 300, -40321.25);
+        land.step(1);
+        boolean more = true;
+        int nothing = 0;
+        double way = 0;
+        FarRing[] before = null;
+        for (int s = 0; s < 4000 && (more || moved(before, land.rings())); s++) {
+            before = land.rings();
+            more = land.fetch();
+            land.step(1);
+            if (s == 3) nothing = holes(land.rings())[0];
+            if (land.rings() != before) way = Math.max(way, step(land.rings())[0]);
+        }
+        FarRing[] end = land.rings();
+        double[] steps = step(end);
+        double step = steps[0], bare = steps[1], most = bare + 1.6 * over / 32 + 1;
+        int between = 0, high = 0, wet = 0;
+        for (int r = 0; r <= FarGround.FINISHED; r++) {
+            FarRing g = end[r];
+            for (int i = FarRing.JOIN; i < N - FarRing.JOIN - 1; i++) {
+                for (int j = FarRing.JOIN; j < N - FarRing.JOIN - 1; j++) {
+                    int k = i * N + j;
+                    double x = g.x0() + j * g.cell, z = g.z0() + i * g.cell, off = g.height[k] - hills(x, z);
+                    boolean water = g.water[k] > g.height[k];
+                    if (water) {
+                        wet++;
+                        if (toLake(x, z) > LAKE + 1.5 * 120 || g.water[k] != (float) world.waterOverSea(lake(Math.rint(x / APART) * APART, Math.rint(z / APART) * APART))) high++;
+                    }
+                    if (toLake(x, z) > LAKE + 3 * g.cell && hills(x, z) > 60 && off > 20 && off < over - 20) between++;
+                }
+            }
+        }
+        int[] h = holes(end);
+        System.out.printf("borders: %d corners between the two grounds, largest step from corner to corner %.1f m, on the way there %.1f (the hills' own %.1f, the two grounds are %.0f apart); %d under water, %d of them where no lake is or at another height; corners without ground at first %d, at the end %d, patches drawn with such a corner %d%n",
+                between, step, way, bare, over, wet, high, nothing, h[0], h[1]);
+        check(between > 10_000, "nothing between the two grounds");
+        check(step < most && way < most, "a step at a border");
+        check(wet > 1000 && high == 0, "water at a border");
+        check(nothing > 100_000 && h[0] == 0 && h[1] == 0, "places without ground");
+        // (planted: one corner on the other ground)
+        FarRing g = end[1];
+        int k = at(g, false, 1);
+        g.height[k] += (float) over;
+        check(step(end)[0] > most, "planted step");
+        g.height[k] = Float.NaN;
+        check(holes(end)[0] == 1 && holes(end)[1] == 1, "planted hole");
+        g.bounds();
+        check(holes(end)[1] == 0, "a patch with a planted hole is drawn");
+    }
+
+    /** The largest step from a corner to the next in the inner three rings away from lakes and the sea, and that of the hills there (m). */
+    private static double[] step(FarRing[] rings) {
+        double step = 0, bare = 0;
+        for (int r = 0; r <= FarGround.FINISHED; r++) {
+            FarRing g = rings[r];
+            for (int k = 0; k < N * (N - 1); k++) {
+                float h = g.height[k];
+                if (k % N == N - 1 || !(Math.abs(g.height[k + 1] - h) > step || Math.abs(g.height[k + N] - h) > step || k % 97 == 0)) continue;
+                double x = g.x0() + k % N * g.cell, z = g.z0() + k / N * g.cell, a = hills(x, z), b = hills(x + g.cell, z), c = hills(x, z + g.cell);
+                if (toLake(x, z) < LAKE + 3 * g.cell || a < 60 || b < 60 || c < 60) continue;
+                if (!Float.isNaN(h)) step = Math.max(step, Math.max(gap(h, g.height[k + 1]), gap(h, g.height[k + N])));
+                bare = Math.max(bare, Math.max(Math.abs(b - a), Math.abs(c - a)));
+            }
+        }
+        return new double[]{step, bare};
+    }
+
+    private static double gap(float a, float b) {
+        return Float.isNaN(b) ? 0 : Math.abs(a - b);
+    }
+
+    /** Corners of the rings of real ground where there is none, and patches that are drawn all the same. */
+    private static int[] holes(FarRing[] rings) {
+        int none = 0, drawn = 0;
+        for (int r = 0; r < 4; r++) {
+            for (int a = 0; a < FarRing.PATCHES; a++) {
+                for (int b = 0; b < FarRing.PATCHES; b++) {
+                    int here = 0;
+                    for (int i = 0; i <= FarRing.PATCH; i++) for (int j = 0; j <= FarRing.PATCH; j++) if (Float.isNaN(rings[r].height[(a * FarRing.PATCH + i) * N + b * FarRing.PATCH + j])) here++;
+                    if (here > 0 && rings[r].whole[a * FarRing.PATCHES + b]) drawn++;
+                }
+            }
+            for (float h : rings[r].height) if (Float.isNaN(h)) none++;
+        }
+        return new int[]{none, drawn};
+    }
+
+    /** Corners of the inner three rings that lie where neither the finished nor the smooth ground is: rough cells in their place, or a wall. */
+    private static int rough(FarRing[] rings, double metresPerBlock, int every) {
+        int wrong = 0, seen = 0;
+        for (int r = 0; r < 3; r++) {
+            FarRing g = rings[r];
+            for (int k = 0; k < N * N; k += every) {
+                int i = k / N, j = k % N;
+                if (Float.isNaN(g.height[k]) || Math.min(Math.min(i, N - 1 - i), Math.min(j, N - 1 - j)) < FarRing.JOIN) continue;
+                double x = (g.x0() + j * g.cell) * metresPerBlock, z = (g.z0() + i * g.cell) * metresPerBlock;
+                seen++;
+                if (Math.abs(g.height[k] * metresPerBlock - Math.max(0, hills(x, z))) > 6 && toLake(x, z) > LAKE + 3 * g.cell * metresPerBlock) wrong++;
+                if (toLake(x, z) > LAKE + 1.5 * g.cell * metresPerBlock && hills(x, z) > 50 && g.water[k] > g.height[k]) wrong++;
+            }
+        }
+        looked += seen;
+        return wrong;
+    }
+
+    private static long looked;
+
+    private static FarWorld world(double metresPerBlock) {
+        return new FarWorld() {
             @Override
             public double metresPerBlock() {
                 return metresPerBlock;
@@ -68,28 +242,23 @@ public final class FarLandCheck {
                 return 30;
             }
         };
-        int[] asked = {0};
+    }
+
+    private static void run(double metresPerBlock) {
+        FarWorld world = world(metresPerBlock);
+        int[] asked = {0}, failed = {0};
+        FarLand.retryFirst = 1;
         FarLand land = new FarLand(world, new FarLand.Source() {
             @Override
             public FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) {
                 // (every third one gives way first)
                 if (++asked[0] % 3 == 0) throw new LocalTerrainProvider.Unwanted();
-                int n = FarGround.side(level);
-                double m = 30.0 * (1 << level);
-                float[] h = new float[n * n];
-                int[] colour = new int[n * n];
-                FarTile.Water water = level > FarGround.FINISHED ? null : new FarTile.Water(new byte[n * n], new short[n * n]);
-                for (int k = 0; k < n * n; k++) {
-                    double x = (tj * (double) n + k % n + 0.5) * m, z = (ti * (double) n + k / n + 0.5) * m;
-                    // (coarse cells: the mean, which is off by up to a few hundred metres here)
-                    h[k] = (float) (level == FarGround.COARSE ? 900 + 1200 * Math.sin(x / 41000) : level > FarGround.FINISHED ? hills(x, z) : metres(x, z));
-                    if (water != null && lake(x, z) > 0) {
-                        water.surface()[k] = (short) lake(x, z);
-                        water.share()[k] = -1;
-                    }
-                    colour[k] = h[k] <= 0 ? -1 : 0x406030;
+                // (now and then the disk is full: it is left out and asked for again)
+                if (asked[0] % 7 == 0) {
+                    failed[0]++;
+                    throw new IllegalStateException("planted: no space left on device");
                 }
-                return new FarTile(1 << level, n, h, water, colour, null, null);
+                return made(level, ti, tj, 0);
             }
 
             @Override
@@ -98,15 +267,16 @@ public final class FarLandCheck {
             }
         });
         double x = 1234.5, z = -40321.25;
-        double jump = 0, seam = 0;
-        int steps = 0, gaps = 0, apart = 0;
+        double seam = 0;
+        int steps = 0, gaps = 0, apart = 0, rough = 0, empty = 0;
+        looked = 0;
         FarRing[] before = null;
         boolean more = true;
         for (int s = 0; s < 4000 && (more || moved(before, land.rings())); s++, steps++) {
             before = land.rings();
-            // walking at 60 blocks a second for the first seconds, looking along
+            // walking at 60 blocks a second for the first seconds
             if (s < WALK) x += 60;
-            FarLand.Eye e = new FarLand.Eye(x, 300, z, 1, 0, 0.8, 480);
+            FarLand.Eye e = new FarLand.Eye(x, 300, z);
             land.eye = e;
             try {
                 if (s == 0) land.step(1);
@@ -120,7 +290,10 @@ public final class FarLandCheck {
                 seam = Math.max(seam, seams(now));
                 apart += apart(now, e);
                 gaps += gaps(now);
-                if (before.length > 0) jump = Math.max(jump, jump(before, now, e));
+                int[] h = holes(now);
+                empty = Math.max(empty, h[0]);
+                gaps += h[1];
+                if (s % 5 == 0) rough += rough(now, metresPerBlock, 7);
             }
         }
         FarRing[] end = land.rings();
@@ -131,13 +304,22 @@ public final class FarLandCheck {
         check(l[0] > 1000 && l[1] == 0, "lakes");
         check(l[3] == 0, "land under water");
         check(apart == 0, "corners");
-        System.out.printf("%.2f m a block: %d steps, %d tiles; heights off by %.2f m at most (by ring %s); seams %.5f blocks; gaps or double ground %d; quickest move in view %.5f rad a second%n",
-                metresPerBlock, steps, land.made, worst, Arrays.toString(Arrays.stream(off).map(v -> Math.rint(v * 100) / 100).toArray()), seam, gaps, jump);
+        System.out.printf("%.2f m a block: %d steps, %d tiles; heights off by %.2f m at most (by ring %s); seams %.5f blocks; gaps or double ground %d%n",
+                metresPerBlock, steps, land.made, worst, Arrays.toString(Arrays.stream(off).map(v -> Math.rint(v * 100) / 100).toArray()), seam, gaps);
+        System.out.printf("  on the way there: at most %d corners without ground; %d of %d corners looked at on other ground than the real one%n", empty, rough, looked);
+        check(empty > 100_000 && looked > 300_000 && rough == 0, "rough ground, or none looked at");
+        int k0 = at(end[1], false, metresPerBlock);
+        float was0 = end[1].height[k0];
+        end[1].height[k0] += (float) (300 / metresPerBlock);
+        check(rough(end, metresPerBlock, 1) == 1, "planted rough ground");
+        end[1].height[k0] = was0;
+        check(holes(end)[0] == 0, "no ground at the end");
         check(worst < OFF, "heights");
         check(seam < 0.01, "seams");
         check(gaps == 0, "gaps");
-        check(jump < 0.0013, "jump");
         check(land.missing == 0, "all there");
+        System.out.printf("  %d times a tile could not be made at first%n", failed[0]);
+        check(failed[0] > 5, "no tile failed");
         planted(end, world, metresPerBlock);
     }
 
@@ -262,11 +444,16 @@ public final class FarLandCheck {
                     }
                     int k = i * N + j, q = a * N + b;
                     if (place(at, eye, r, 0, j) != place(at, eye, r + 1, 0, b) || place(at, eye, r, 1, i) != place(at, eye, r + 1, 1, a)
-                            || g.height[k] != o.height[q] || g.water[k] != o.water[q]) wrong++;
+                            || !(g.height[k] == o.height[q] || nothing(r, g.height[k], o.height[q])) || g.water[k] != o.water[q]) wrong++;
                 }
             }
         }
         return wrong;
+    }
+
+    /** Whether a ring has no ground at its edge, and rightly so: the next one out has none either, or is the first of the coarse cells. */
+    private static boolean nothing(int ring, double own, double outer) {
+        return Double.isNaN(own) && (Double.isNaN(outer) || ring == 3);
     }
 
     private static float place(float[] at, float[] eye, int ring, int axis, int corner) {
@@ -291,7 +478,10 @@ public final class FarLandCheck {
             for (int e = 0; e < N; e++) {
                 for (int[] p : new int[][]{{0, e}, {N - 1, e}, {e, 0}, {e, N - 1}}) {
                     double h = drawn(o, g.x0() + p[1] * g.cell, g.z0() + p[0] * g.cell);
-                    worst = Math.max(worst, Math.abs(h - g.height[p[0] * N + p[1]]));
+                    double own = g.height[p[0] * N + p[1]];
+                    // (beside a place without ground; whether a ring ends there together with the next one is seen corner by corner)
+                    if (Double.isNaN(h) || Double.isNaN(own)) continue;
+                    worst = Math.max(worst, Math.abs(h - own));
                 }
             }
         }
@@ -318,26 +508,5 @@ public final class FarLandCheck {
         v -= i;
         double a = r.height[k], b = r.height[k + 1], c = r.height[k + N], d = r.height[k + N + 1];
         return u + v <= 1 ? a + u * (b - a) + v * (c - a) : d + (1 - u) * (c - d) + (1 - v) * (b - d);
-    }
-
-    private static double drawn(FarRing[] rings, double x, double z) {
-        for (FarRing r : rings) {
-            double h = drawn(r, x, z);
-            if (!Double.isNaN(h)) return h;
-        }
-        return Double.NaN;
-    }
-
-    /** The largest move of the ground in view between two pictures a second apart, as an angle from the eye. */
-    private static double jump(FarRing[] a, FarRing[] b, FarLand.Eye e) {
-        if (a.length == 0) return 0;
-        double worst = 0;
-        for (double turn = -0.7; turn <= 0.7; turn += 0.1) {
-            for (double d = 600; d < 60000; d *= 1.05) {
-                double x = e.x() + d * Math.cos(turn), z = e.z() + d * Math.sin(turn), h = drawn(a, x, z), g = drawn(b, x, z);
-                if (!Double.isNaN(h) && !Double.isNaN(g)) worst = Math.max(worst, Math.abs(h - g) / d);
-            }
-        }
-        return worst;
     }
 }

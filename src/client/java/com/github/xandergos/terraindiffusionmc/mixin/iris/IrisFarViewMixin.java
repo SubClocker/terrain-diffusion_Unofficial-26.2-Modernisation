@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class IrisFarViewMixin {
     @ModifyReturnValue(method = "createStandardEnvironmentDefines", at = @At("RETURN"), remap = false)
     private static ImmutableList<StringPair> terrainDiffusion$farView(ImmutableList<StringPair> defines) {
-        if (!FarView.wanted()) return defines;
+        if (!FarView.tell()) return defines;
         return ImmutableList.<StringPair>builder().addAll(defines).add(new StringPair("TD_FAR_VIEW", "")).build();
     }
 }

@@ -11,9 +11,10 @@ import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.ToIntFunction;
 import net.minecraft.core.Direction;
@@ -36,11 +37,44 @@ import org.slf4j.LoggerFactory;
  * ({@link SettlementPlan#history}) to a little beyond that, and the plan is then taken back to its present entry. So the
  * plan at entry h + 1 differs from the plan at h by exactly that entry, and {@link SettlementPlan#next} says what comes.
  *
- * <p>Plans are made on the threads that generate chunks, never on the server's own ({@link #peek} is for everybody else).
+ * <p>Plans are made ahead of time where new ground comes near a place ({@link SettlementAhead}), else on the threads that
+ * generate chunks, never on the server's own ({@link #peek} is for everybody else).
  */
 public final class SettlementPlanner {
-    private static final ConcurrentHashMap<Long, Shared<SettlementPlan>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, Making> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final int MAX_CACHE = 24;
+
+    /** A plan being made or made, for the world that is open as it is begun. */
+    private static final class Making {
+        final Shared<SettlementPlan> plan = new Shared<>();
+        /** The entry it is made for, see {@link #size}. */
+        final int entry;
+        /** Whether somebody needs it. One that is only made in case ({@link LocalTerrainProvider.Behind#last}) is not told of or written down. */
+        volatile boolean asked;
+        /** When somebody last asked for it ({@link System#nanoTime}). */
+        volatile long used = System.nanoTime();
+        final Home home = Home.now();
+        private final SettlementBook book = SettlementBook.get();
+        private final Path maps = TownMap.folder();
+        /** Whether it is to be written down in the world's folder, and is not yet. */
+        private volatile boolean unwritten;
+
+        Making(int entry) {
+            this.entry = entry;
+        }
+
+        /** Writes it down if that is still to be done, before anybody builds anything of it. */
+        void write(SettlementPlan p) {
+            if (unwritten) synchronized (this) {
+                if (!unwritten) return;
+                if (book != null) book.note(p);
+                TownMap.note(p, maps);
+                RoadBook.note(home, p);
+                unwritten = false;
+            }
+        }
+    }
+
     /** The entry of its history a settlement has reached; null, or 0 for one of them: the first with as many buildings as it was founded for. */
     static volatile ToIntFunction<SettlementIndex.Settlement> size;
     /**
@@ -57,59 +91,93 @@ public final class SettlementPlanner {
         CACHE.clear();
     }
 
-    /** The plan of a settlement (made once; concurrent callers wait for the same plan). */
+    /**
+     * The plan of a settlement (made once; concurrent callers wait for the same plan). It is the same whoever asks first,
+     * and whenever.
+     */
     public static SettlementPlan plan(SettlementIndex.Settlement s) {
-        ToIntFunction<SettlementIndex.Settlement> now = size;
-        Shared<SettlementPlan> f = CACHE.get(s.id());
+        boolean needed = !LocalTerrainProvider.Behind.isLast();
+        Making f = CACHE.get(s.id());
+        if (f != null && needed && !f.asked && f.entry != entry(s)) {   // (it has grown since it was planned in case)
+            CACHE.remove(s.id(), f);
+            f = null;
+        }
         if (f == null) {
-            // the book and the folder of the world it is planned for, taken before the work begins
-            Home h = Home.now();
-            SettlementBook book = SettlementBook.get();
-            java.nio.file.Path maps = TownMap.folder();
-            if (s.world() != h.world()) return new SettlementPlan(s, true, "its world is closed");
-            Shared<SettlementPlan> mine = new Shared<>();
-            f = h.put(CACHE, s.id(), mine);
+            Making mine = new Making(entry(s));
+            if (s.world() != mine.home.world()) return new SettlementPlan(s, true, "its world is closed");
+            f = mine.home.put(CACHE, s.id(), mine);
             if (f == mine) {
-                if (CACHE.size() > MAX_CACHE) {
-                    for (Long k : new ArrayList<>(CACHE.keySet())) {
-                        if (CACHE.size() <= MAX_CACHE) break;
-                        if (k != s.id() && CACHE.get(k) != null && CACHE.get(k).isDone()) CACHE.remove(k);
-                    }
-                }
-                int before = RoadNetwork.misses();
-                SettlementPlan plan = null;
-                boolean whole = false;   // (asked once: what others are given as whole is written down too)
-                try {
-                    CastleRoads.decide(s);
-                    plan = new Run(s).run(now == null ? 0 : now.applyAsInt(s));
-                    whole = RoadNetwork.misses() == before && h.still();   // (the list could be read, and no part of it is of a world that was opened meanwhile)
-                    plan.less = !whole;
-                    if (plan.less) CACHE.remove(s.id(), mine);
-                    mine.done(plan, plan.less);
-                } catch (Throwable t) {
-                    if (!LocalTerrainProvider.letGo()) LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
-                    SettlementPlan none = new SettlementPlan(s, true, "planning failed: " + t);
-                    none.less = RoadNetwork.misses() != before || !h.still();
-                    if (none.less) CACHE.remove(s.id(), mine);
-                    mine.done(none, none.less);
-                }
-                if (whole) {
-                    if (book != null) book.note(plan);
-                    TownMap.note(plan, maps);
-                    RoadBook.note(h, plan);
-                }
+                shrink(s.id());
+                make(s, mine);
             }
         }
-        SettlementPlan p = f.join();
-        if (p.less && f.again()) return plan(s);
+        f.used = System.nanoTime();
+        if (needed) f.asked = true;
+        SettlementPlan p = f.plan.join();
+        if (p.less && f.plan.again()) return plan(s);
         if (p.less) SettlementIndex.miss();   // whoever made it: what is worked out from it is not to be kept either
+        else if (needed) f.write(p);
         return p;
     }
 
-    /** A plan already made, else null (never plans). */
+    private static int entry(SettlementIndex.Settlement s) {
+        ToIntFunction<SettlementIndex.Settlement> now = size;
+        return now == null ? 0 : now.applyAsInt(s);
+    }
+
+    private static void make(SettlementIndex.Settlement s, Making mine) {
+        int before = RoadNetwork.misses();
+        SettlementPlan p;
+        boolean failed = false;
+        try {
+            CastleRoads.decide(s);
+            p = new Run(s).run(mine.entry);
+        } catch (Throwable t) {
+            if (!LocalTerrainProvider.letGo()) LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
+            p = new SettlementPlan(s, true, "planning failed: " + t);
+            failed = true;
+        }
+        // (asked once: what others are given as whole is written down too; it is whole if the list could be read, and no part of
+        // it is of a world that was opened meanwhile)
+        boolean whole = RoadNetwork.misses() == before && mine.home.still();
+        p.less = !whole || failed && mine.plan.early();   // (what failed ahead of time is tried again by who needs it)
+        if (p.less) CACHE.remove(s.id(), mine);
+        mine.unwritten = whole && !failed;
+        try {
+            if (!mine.plan.early()) mine.write(p);
+        } finally {
+            mine.plan.done(p, p.less);
+        }
+    }
+
+    /** Lets go of the plans nobody has asked for the longest. */
+    private static void shrink(long keep) {
+        while (CACHE.size() > MAX_CACHE) {
+            Long old = null;
+            long now = System.nanoTime(), most = -1;
+            for (var e : CACHE.entrySet()) {
+                long age = now - e.getValue().used;
+                if (e.getKey() == keep || !e.getValue().plan.isDone() || age <= most) continue;
+                most = age;
+                old = e.getKey();
+            }
+            if (old == null) return;
+            CACHE.remove(old);
+        }
+    }
+
+    /** Whether one more plan fits in beside those somebody asked for within the last minute. */
+    static boolean room() {
+        long now = System.nanoTime();
+        int n = 0;
+        for (Making m : CACHE.values()) if (now - m.used < 60_000_000_000L) n++;
+        return n < MAX_CACHE - 4;
+    }
+
+    /** A plan already made and asked for, else null (never plans). */
     public static SettlementPlan peek(long id) {
-        CompletableFuture<SettlementPlan> f = CACHE.get(id);
-        return f != null && f.isDone() ? f.getNow(null) : null;
+        Making f = CACHE.get(id);
+        return f != null && f.asked && f.plan.isDone() ? f.plan.getNow(null) : null;
     }
 
     /** Bog and swamp by a terrain tile's biome id: roads there lie on logs. */
@@ -138,6 +206,39 @@ public final class SettlementPlanner {
             super(s);
         }
 
+        /** Made ahead of time: it ends when the world is closed. */
+        private final boolean early = LocalTerrainProvider.Behind.isCurrent();
+
+        private void goOn() {
+            if (early && LocalTerrainProvider.letGo()) throw new CancellationException("given up, the world is closed");
+        }
+
+        /** Asked before every house. */
+        @Override
+        int count() {
+            goOn();
+            return super.count();
+        }
+
+        // (and these in the course of the furnishing, which takes the longest at a stretch)
+
+        @Override
+        void yardThings() {
+            goOn();
+            super.yardThings();
+        }
+
+        @Override
+        void lamps() {
+            goOn();
+            super.lamps();
+        }
+
+        @Override
+        void signpost() {
+            goOn();
+            super.signpost();
+        }
 
         // ============================================================================================ the plan
 
@@ -198,10 +299,12 @@ public final class SettlementPlanner {
             grow(n, size, tr);
             p.placedBuildings = count();
             if (size > 0) p.targetBuildings = p.placedBuildings;
+            goOn();
             crossings.draw();
             closeGaps();
             l.smooth(24);
             l.even();
+            goOn();
             gatehouse(n);
             strips();
             kerbs();
@@ -209,10 +312,15 @@ public final class SettlementPlanner {
             leaveRoads();
             terraces.guard();
             if (!terraces.told().isEmpty()) p.notes.add(terraces.told());
+            goOn();
             Earthworks.run(l, pal, s.seed(), true, true);
+            goOn();
             furnish(n, tr);
+            goOn();
             finish(n);
+            goOn();
             land(n);
+            goOn();
             p.trades = Trades.guards(p, ways, l, trades(), p.placedBuildings, watch(p.placedBuildings));
             return p;
         }

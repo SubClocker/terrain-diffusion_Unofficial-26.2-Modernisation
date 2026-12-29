@@ -7,7 +7,9 @@
   "client": [
     "BlockRendererIrisPlantMixin",
     "BlockRendererShadeMixin",
-    "LevelSliceSourceMixin"
+    "LevelSliceSourceMixin",
+    "SectionTimesMixin",
+    "SectionWindowMixin"
   ],
   "injectors": {
     "defaultRequire": 0

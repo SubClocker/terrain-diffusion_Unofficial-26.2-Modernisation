@@ -54,6 +54,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         PresetEditor editor = (createWorldScreen, worldCreationContext) ->
                 new WorldScaleSettingsScreen(createWorldScreen);
         registerPresetEditor(editor);
+        WorldLeft.init();
         com.github.xandergos.terraindiffusionmc.client.trees.TreesClient.init();
 
         // regional weather: the server reports the weather where the player stands
@@ -133,6 +134,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         WeatherShaderBridge.init();
         com.github.xandergos.terraindiffusionmc.client.curve.WorldCurvature.init();
         com.github.xandergos.terraindiffusionmc.client.far.FarView.init();
+        com.github.xandergos.terraindiffusionmc.client.cubic.SodiumWindow.init();
         com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.init();
         com.github.xandergos.terraindiffusionmc.client.storm.LightningClient.init();
         ClientSettings.load();

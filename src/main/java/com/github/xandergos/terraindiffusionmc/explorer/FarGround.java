@@ -5,6 +5,8 @@ import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Land for the distant view, from what the explorer's map is made of and stores: whichever of the two asks first makes it
@@ -80,9 +82,12 @@ public final class FarGround {
         // the colour of the coarse cells around, those at sea left out
         int[] at = new int[(cells + 2) * (cells + 2)];
         int ci = ti * cells - 1, cj = tj * cells - 1;
+        Map<Long, FarTile> around = new HashMap<>();   // (at most four, asked for a hundred times)
         for (int r = 0; r < cells + 2; r++) {
             for (int c = 0; c < cells + 2; c++) {
-                FarTile t = coarse(Math.floorDiv(ci + r, ExplorerTiles.C), Math.floorDiv(cj + c, ExplorerTiles.C), wish);
+                int bi = Math.floorDiv(ci + r, ExplorerTiles.C), bj = Math.floorDiv(cj + c, ExplorerTiles.C);
+                FarTile t = around.get((long) bi << 32 ^ bj & 0xffffffffL);
+                if (t == null) around.put((long) bi << 32 ^ bj & 0xffffffffL, t = coarse(bi, bj, wish));
                 at[r * (cells + 2) + c] = t.colour()[Math.floorMod(ci + r, ExplorerTiles.C) * ExplorerTiles.C + Math.floorMod(cj + c, ExplorerTiles.C)];
             }
         }

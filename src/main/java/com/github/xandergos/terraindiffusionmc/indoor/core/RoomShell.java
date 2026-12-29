@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.indoor.core;
 
+import com.github.xandergos.terraindiffusionmc.cubic.WidePos;
+
 import java.util.Arrays;
 
 /**
@@ -189,20 +191,20 @@ public final class RoomShell {
         return solarSide[0] + solarSide[1] + solarSide[2] + solarSide[3] > 0f;
     }
 
-    /** Packs a cell as Minecraft's {@code BlockPos.asLong} does. */
+    /** Packs a cell as Minecraft's {@code BlockPos.asLong} does in the open world: in a tall one the wide way ({@link WidePos}). */
     public static long pack(int x, int y, int z) {
-        return ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | (y & 0xFFFL);
+        return WidePos.on ? WidePos.pack(x, y, z) : ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | (y & 0xFFFL);
     }
 
     public static int unpackX(long p) {
-        return (int) (p >> 38);
+        return WidePos.on ? WidePos.x(p) : (int) (p >> 38);
     }
 
     public static int unpackY(long p) {
-        return (int) (p << 52 >> 52);
+        return WidePos.on ? WidePos.y(p) : (int) (p << 52 >> 52);
     }
 
     public static int unpackZ(long p) {
-        return (int) (p << 26 >> 38);
+        return WidePos.on ? WidePos.z(p) : (int) (p << 26 >> 38);
     }
 }

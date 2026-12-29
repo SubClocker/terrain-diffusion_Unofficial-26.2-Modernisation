@@ -17,6 +17,7 @@ import com.github.xandergos.terraindiffusionmc.weather.snow.SnowBlocks;
 import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraFeature;
+import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -71,7 +72,38 @@ public final class TreeLife {
         return (float) (-Math.log(1 - q) * f.years / 3.2);
     }
 
+    /**
+     * Gives a tree of an earlier version the years of its height, once. One that came up in the shade had as large a share of a
+     * tall tree's years as of its height; but an old tree hardly grows, so at a third of its years it would be tall, and it shot
+     * up two blocks at every look. Seedlings and what somebody planted have counted their years since they were set.
+     */
+    static void own(TreeRecord t, TreeForm form, boolean seedling) {
+        if (t.is(TreeRecord.OWN_YEARS)) return;
+        t.flags |= TreeRecord.OWN_YEARS;
+        if (seedling || t.is(TreeRecord.PLANTED) || t.is(TreeRecord.DEAD)) return;
+        // (a tree that is well owes a block at the most)
+        if (heightAt(form, t.years, t.full) > t.height + 1f) t.years = yearsAt(form, t.height, t.full);
+    }
+
     // ------------------------------------------------------------------ the round
+
+    /**
+     * The trees of a chunk that has been loaded. Whose next look lies ahead keeps its time. Those whose time came while nobody
+     * was there are looked at one by one in the course of a day (their growth is made up for then): else a whole wood would stir
+     * before the eyes of whoever opens the world. Each has its own moment of every day, whenever and in what order chunks come.
+     */
+    static void opened(TreeRecord.Trees trees, long now) {
+        long day = (long) (DAY / Math.max(1, Math.min(20, TreeSettings.growthSpeed())));
+        for (TreeRecord t : trees.list) {
+            if (t.seen == 0 || t.next > now) continue;
+            long n = Math.floorDiv(now, day), at = moment(t, n, day);
+            t.next = at > now ? at : moment(t, n + 1, day);
+        }
+    }
+
+    private static long moment(TreeRecord t, long n, long day) {
+        return n * day + Math.floorMod(HashCommon.mix(t.seed + n * 0x9E3779B97F4A7C15L), day);
+    }
 
     /** Looks after all trees of a chunk that are due, each to the end at once (tests and tools). */
     static void look(ServerLevel level, LevelChunk chunk, TreeRecord.Trees trees) {
@@ -120,6 +152,7 @@ public final class TreeLife {
             t.next = now + 20L * DAY;
             return true;
         }
+        own(t, form, seedling);
         if (t.seen == 0) {
             // made with the land: it starts to live now
             t.seen = now;
@@ -206,7 +239,9 @@ public final class TreeLife {
     /** Sets when a tree is looked at again. */
     private static void rest(ServerLevel level, TreeRecord t, TreeForm form, float need, float rate) {
         float left = rate <= 0.0001f ? 5f : (yearsAt(form, Math.min(t.full * 0.98f, t.height + need), t.full) - t.years) / rate;
-        t.next = level.getGameTime() + later(level.getRandom(), Math.max(0.01f, Math.min(3f, left * 0.6f)));
+        // (who has been left alone for long makes up for it step by step, not in one go)
+        float least = left <= 0 ? 0.05f / Math.max(1f, (float) TreeSettings.growthSpeed()) : 0.01f;
+        t.next = level.getGameTime() + later(level.getRandom(), Math.max(least, Math.min(3f, left * 0.6f)));
     }
 
     private static float smooth(float a, float b, float x) {
@@ -228,7 +263,11 @@ public final class TreeLife {
         return (0.15f + 0.85f * t.fit) * season * light * shade;
     }
 
-    /** 1 in the open, down to what the species' tolerance of shade leaves under higher crowns. */
+    /**
+     * 1 in the open; under higher crowns a tree puts on little height, whatever its kind: a young beech, fir or spruce waits
+     * there for decades with some 5 cm a year (up to a fifth of its growth in the open), one that needs light hardly lives.
+     * What somebody planted gets on better, as if it were looked after.
+     */
     private static float overtopped(ServerLevel level, BlockPos foot, TreeRecord t, float tau) {
         float[] most = {0f};
         near(level, foot, t, (o, f, dx, dy, dz) -> {
@@ -237,7 +276,7 @@ public final class TreeLife {
             float d = (float) Math.sqrt(dx * dx + dz * dz) / r;
             most[0] = Math.max(most[0], 1f - smooth(0.6f, 1.1f, d));
         });
-        return 1f - most[0] * (0.92f - 0.6f * tau);
+        return 1f - most[0] * (t.is(TreeRecord.PLANTED) ? 0.92f - 0.6f * tau : 0.95f - 0.15f * tau);
     }
 
     private interface Other {

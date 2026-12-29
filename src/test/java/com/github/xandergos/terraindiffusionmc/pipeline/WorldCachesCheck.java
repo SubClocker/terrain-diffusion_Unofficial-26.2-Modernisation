@@ -100,10 +100,13 @@ public final class WorldCachesCheck {
                 "world.SharedContents.BY_VALUE");
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
+        not("compared with the world that is open, and emptied, before anything of them is used",
+                "village.SettlementAhead.home", "village.SettlementAhead.WANTED", "village.SettlementAhead.DONE");
         not("of the world that is open: set when it is opened, and taken away when it is closed",
                 "explorer.ExplorerCourses.world", "explorer.ExplorerCourses.folder", "explorer.ExplorerCourses.EARLY",
                 "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED",
-                "pipeline.KeptPlanet.place", "hydro.KeptDeltas.place", "world.KeptMouths.open", "pipeline.LocalTerrainProvider.world");
+                "pipeline.KeptPlanet.place", "hydro.KeptDeltas.place", "world.KeptMouths.open", "pipeline.LocalTerrainProvider.world",
+                "pipeline.StartProgress.stage");
         not("a method, handed over when the mod starts",
                 "world.KeptMouths.things");
         not("compares the server, and does not keep it; the wish is there only during the search",
@@ -131,7 +134,7 @@ public final class WorldCachesCheck {
                 "infinitetensor.InfiniteTensor.beforeWindow", "infinitetensor.InfiniteTensor.beforePiece");
         not("what is being made at this moment: each takes itself out when it is done",
                 "pipeline.LocalTerrainProvider.CLIMATE_REQUESTS", "pipeline.LocalTerrainProvider.TILE_REQUESTS",
-                "pipeline.LocalTerrainProvider.running", "pipeline.LocalTerrainProvider$Behind.current",
+                "pipeline.LocalTerrainProvider.running", "pipeline.LocalTerrainProvider$Behind.current", "pipeline.LocalTerrainProvider$Behind.last",
                 "pipeline.LocalTerrainProvider.aheadRuns");
         not("about players and creatures, put away as they leave or as the server stops",
                 "world.PlanetWrap.LAST_WRAP", "world.RiverFlowSync.SENT", "world.RiverFlowSync.LAST",
@@ -189,6 +192,7 @@ public final class WorldCachesCheck {
                 "weather.ClientWeather.latest2", "weather.ClientWeather.clientThread");
         not("chosen on the screen that makes a world, and taken from there by the world that opens next",
                 "world.AzonalBiomeToggles.PENDING", "world.ContinentSize.PENDING", "world.WorldBiomes.PENDING",
+                "world.RecreatedWorld.read", "world.RecreatedWorld.waiting", "world.RecreatedWorld.starting",
                 "world.WorldCalendar.PENDING_START_MONTH", "world.WorldDeadwood.PENDING", "world.WorldFarming.PENDING",
                 "world.WorldFlora.PENDING", "world.WorldPlanet.PENDING", "world.WorldRivers.PENDING",
                 "world.WorldScaleSelectionState.PENDING_SCALE", "world.WorldStructures.PENDING");

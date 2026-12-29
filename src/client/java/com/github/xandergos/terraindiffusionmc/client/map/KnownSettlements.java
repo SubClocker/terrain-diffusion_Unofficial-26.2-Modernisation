@@ -1,11 +1,11 @@
 package com.github.xandergos.terraindiffusionmc.client.map;
 
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
+import com.github.xandergos.terraindiffusionmc.client.WorldLeft;
 import com.github.xandergos.terraindiffusionmc.village.SettlementBook;
 import com.github.xandergos.terraindiffusionmc.village.SettlementsPayload;
 import com.github.xandergos.terraindiffusionmc.village.Sights;
 import com.github.xandergos.terraindiffusionmc.village.SightsPayload;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
 import net.minecraft.client.Minecraft;
@@ -53,10 +53,10 @@ public final class KnownSettlements {
             receive(payload);
             if (payload.found()) tell(payload.sights().stream().map(s -> name(s).getString()).toList());
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
+        WorldLeft.then(() -> {
             receive(new SettlementsPayload(true, false, java.util.List.of()));
             receive(new SightsPayload(true, false, java.util.List.of()));
-        }));
+        });
     }
 
     private static void tell(java.util.List<String> names) {

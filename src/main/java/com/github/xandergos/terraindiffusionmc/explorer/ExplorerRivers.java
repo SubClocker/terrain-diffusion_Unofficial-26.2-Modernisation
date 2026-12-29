@@ -1267,7 +1267,7 @@ final class ExplorerRivers {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("q", q >= 10 ? Math.round(q) : Math.round(q * 10) / 10.0);
         m.put("w", Math.round(HydroNetwork.width(q)));
-        m.put("d", Math.round(HydroNetwork.depth(q) * 10) / 10.0);
+        m.put("d", Math.round(HydroNetwork.bedDepth(q) * 10) / 10.0);
         return m;
     }
 

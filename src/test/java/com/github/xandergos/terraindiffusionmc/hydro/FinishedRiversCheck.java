@@ -122,6 +122,20 @@ public final class FinishedRiversCheck {
             check(most * 30 <= width / 2 && most <= 0.75, "a river %.0f m wide with bends: its line lies at most %.1f m from its middle, %d of %d points", width, most * 30, x.row().length, w.n);
         }
 
+        // a sharp corner between two long straight pieces: the drawn curve does not cut across it
+        for (float width : new float[]{5, 12, 25, 300}) for (double turn : new double[]{45, 90, 135}) {
+            RiverRouter.Reach corner = river(0, 90, 200, 90, 30, width, 1, false);
+            int at = corner.n / 2;
+            for (int k = at; k < corner.n; k++) {
+                corner.i[k] = corner.i[at] + (float) ((k - at) * Math.cos(Math.toRadians(turn)));
+                corner.j[k] = corner.j[at] + (float) ((k - at) * Math.sin(Math.toRadians(turn)));
+            }
+            FinishedRivers.Course x = FinishedRivers.of(new RiverRouter.CellRivers(CI, CJ, List.of(corner), List.of(), 0f, null), null).courses().get(0);
+            double most = 0;
+            for (double[] p : drawn(x)) most = Math.max(most, beside(corner, p[0], p[1]));
+            check(most <= Math.min(0.5, width / 120 + 0.05) + 0.1, "a corner of %.0f degrees in a river %.0f m wide: its line lies at most %.1f m from its middle, %d points", turn, width, most * 30, x.row().length);
+        }
+
         FinishedRivers none = FinishedRivers.of(new RiverRouter.CellRivers(CI, CJ, List.of(), List.of(), 0f, null), null);
         check(none.courses().isEmpty(), "a cell without rivers has a record without courses");
         RiverRouter r = new RiverRouter(null, null, 5);

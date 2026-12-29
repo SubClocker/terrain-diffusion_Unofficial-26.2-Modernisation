@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.surf;
 
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
+import com.github.xandergos.terraindiffusionmc.client.WorldLeft;
 import com.github.xandergos.terraindiffusionmc.client.shader.WeatherShaderBridge;
 import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaStates;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
@@ -10,7 +11,6 @@ import com.github.xandergos.terraindiffusionmc.world.RiverFlowSync;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.WaterDrag;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -142,7 +142,7 @@ public final class SurfManager {
 
     public static void init() {
         ClientTickEvents.END_CLIENT_TICK.register(SurfManager::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(SurfManager::reset));
+        WorldLeft.then(SurfManager::reset);
         SurfRenderer.init();
     }
 

@@ -290,7 +290,7 @@ public final class KeptDeltasCheck {
             check(d == null && m.growth.arms.size() > 3, "a delta of %d arms, grown in %.1f s and read in %.0f ms from %d KB: %s", m.growth.arms.size(), (t1 - t0) / 1e9, (t3 - t2) / 1e6,
                     size >> 10, d == null ? "the same in every field" : "differs in " + d);
             if (o != null) {
-                RiverDelta a = new RiverDelta(0, 0, 0, 0, r, 0, 3900f, m.growth, true), b = new RiverDelta(0, 0, 0, 0, o.river, 0, 3900f, o.growth, true);
+                RiverDelta a = new RiverDelta(0, 0, 0, 0, r, 0, 3900f, m.growth, 3), b = new RiverDelta(0, 0, 0, 0, o.river, 0, 3900f, o.growth, 3);
                 d = differ(a, b, "delta", 0);
                 check(d == null && a.arms.size() > 3, "laid into the world with %d arms: %s", a.arms.size(), d == null ? "the same in every field" : "differs in " + d);
             }

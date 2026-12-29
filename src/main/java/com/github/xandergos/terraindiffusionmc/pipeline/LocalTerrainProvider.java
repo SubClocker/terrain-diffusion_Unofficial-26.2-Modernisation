@@ -141,7 +141,7 @@ public final class LocalTerrainProvider {
      * ordered by {@link Job#priority}, then by arrival: what a person is waiting to see (the explorer,
      * the spawn search) and a change of world go first, then the game's tiles and the weather's
      * climate requests in the order they came; the distant view ({@link Wish#background}) after them, and
-     * last what is worked out ahead of the tiles ({@link #lookAhead}). Every job is a function of the world alone, so the
+     * last what is worked out ahead of the tiles ({@link #lookAhead}, {@link Behind#last}). Every job is a function of the world alone, so the
      * order changes how long each waits and nothing else.
      */
     private static final java.util.concurrent.ThreadPoolExecutor INFERENCE_EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(1, 1,
@@ -151,12 +151,13 @@ public final class LocalTerrainProvider {
         return t;
     });
     /**
-     * {@link Job} priorities: lower runs first. AHEAD is what nobody has asked for yet (deltas grown before a tile needs
+     * {@link Job} priorities: lower runs first. COMING, the tile a player flies towards, goes before BEHIND and BACKGROUND, because he stands before
+     * it in seconds, while nobody stands still for the other two. AHEAD is what nobody has asked for yet (deltas grown before a tile needs
      * them): it stays the last of all, also behind the distant view, starts only when nothing else waits and gives way to
      * anything before the next window of a model. Any other priority may be put in between, as long as AHEAD keeps the
      * highest number and what somebody waits for stays below BACKGROUND.
      */
-    private static final int INTERACTIVE = 0, TILE = 1, BEHIND = 2, BACKGROUND = 3, AHEAD = 4;
+    private static final int INTERACTIVE = 0, TILE = 1, COMING = 2, BEHIND = 3, BACKGROUND = 4, AHEAD = 5;
     private static final AtomicLong JOB_CLOCK = new AtomicLong();
     /** The task the inference thread is at; no other thread looks at it. */
     private static Job<?> running;
@@ -166,6 +167,10 @@ public final class LocalTerrainProvider {
         volatile int priority;   // (changed only while it is not in the queue)
         final long order = JOB_CLOCK.incrementAndGet();
         private final Wish wish;
+        /** Asked for ahead of time: by whom, or null. */
+        volatile Behind behind;
+        /** Asked for ahead of time, but by now somebody is held up without it. */
+        volatile boolean wanted;
 
         Job(Callable<T> task, int priority) {
             this(task, priority, null);
@@ -214,8 +219,8 @@ public final class LocalTerrainProvider {
         private final java.util.Set<Wish> wishes = new java.util.HashSet<>();
         private boolean needed;
 
-        Tile(Callable<HeightmapData> task) {
-            super(task, TILE);
+        Tile(Callable<HeightmapData> task, int priority) {
+            super(task, priority);
         }
 
         /** Somebody waits for it, with a wish or without (null). @return false when it has been let go: it is to be begun again */
@@ -315,6 +320,7 @@ public final class LocalTerrainProvider {
     public static void dropWorld() {
         world.drop();
         endAhead();
+        Coming.drop();
     }
 
     /** Whether {@link #dropWorld} was called and no world was opened since. */
@@ -343,8 +349,8 @@ public final class LocalTerrainProvider {
     public static boolean letGo() {
         Wish w = WISH.get();
         if (w != null && w.gone) return true;
-        Behind b = Behind.current;
-        return b != null && b.dropped && b.thread == Thread.currentThread();
+        Behind b = Behind.mine();
+        return b != null && b.dropped;
     }
 
     /** Whether land was refused to a thread since it last asked {@link #refused}. */
@@ -376,15 +382,18 @@ public final class LocalTerrainProvider {
     static {
         com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow = () -> {
             Job<?> r = RUNNING.get();
+            Coming.giveWay(r);
             if (r != null && (r.unwanted() || r.priority == BACKGROUND && othersWait()
                     // (whatever it is that waits, and however it came into the queue)
-                    || r.priority == AHEAD && !INFERENCE_EXECUTOR.getQueue().isEmpty())) throw new Unwanted();
+                    || r.priority == AHEAD && r.behind == null && !INFERENCE_EXECUTOR.getQueue().isEmpty())) throw new Unwanted();
             Behind.giveWay();   // (only for its own jobs: the distant view has a place of its own after them)
         };
         // (seconds may lie between two windows: the coast's and the glaciers' ground, the streams)
         com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforePiece = () -> {
             Job<?> r = RUNNING.get();
-            if (r != null && r.priority == AHEAD && (r.unwanted() || !INFERENCE_EXECUTOR.getQueue().isEmpty())) throw new Unwanted();
+            if (r == null || r.priority != AHEAD) return;
+            if (r.unwanted() || r.behind == null && !INFERENCE_EXECUTOR.getQueue().isEmpty()) throw new Unwanted();
+            Behind.giveWay();
         };
     }
 
@@ -444,9 +453,11 @@ public final class LocalTerrainProvider {
      */
     public static synchronized void startWorld(long seed) {
         if (world.gone) world = Wish.withTiles();
+        StartProgress.enter(StartProgress.Stage.MODELS);
         PipelineModels.awaitLoad();
         PipelineModels models = PipelineModels.getInstance();
         if (models == null) throw new IllegalStateException("PipelineModels failed to load");
+        StartProgress.enter(StartProgress.Stage.LAND);
         if (INSTANCE == null) {
             instancePlanet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
             instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
@@ -469,12 +480,18 @@ public final class LocalTerrainProvider {
         }
     }
 
+    /** Tiles that are being made or wait for it. */
+    public static int tilesWaiting() {
+        return PENDING.size();
+    }
+
     /**
      * The world is closed: whoever is still at work for it (chunks, villages, the explorer) puts nothing in from here on,
      * and nothing of it is left for the next one. The terrain then follows the settings that are set with no world open, as
      * soon as the tile being made is done; the server does not wait for that.
      */
     public static void closeWorld() {
+        StartProgress.enter(StartProgress.Stage.NONE);
         LocalTerrainProvider provider = INSTANCE;
         if (provider == null) return;
         dropWorld();
@@ -759,20 +776,32 @@ public final class LocalTerrainProvider {
         final int cjw = cj;
         long key = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.regionKey(ci, cj);
         if (CLIMATE_REQUESTS.size() >= MAX_CLIMATE_REQUESTS || !CLIMATE_REQUESTS.add(key)) return;
+        solveClimate(p, ci, cjw, key, world);
+    }
+
+    /**
+     * In a 1:1 world the weather looks as far as in any other, 500 km, but that is far beyond the land the player sees, and some thirty windows of the
+     * coarse model: there it comes after all land that somebody waits for, gives way to it before each window, and begins again when nobody waits.
+     * (What is made stays; the weather takes middling ground until it knows better, as it always did.)
+     */
+    private static void solveClimate(LocalTerrainProvider p, int ci, int cj, long key, Wish of) {
+        boolean last = com.github.xandergos.terraindiffusionmc.world.ExactPlaces.on();
         try {
             INFERENCE_EXECUTOR.execute(new Job<Void>(() -> {
+                boolean again = false;
                 try {
                     var h = p.pipeline.hydro();
-                    if (h != null && h.peekClimate(ci, cjw) == null) h.solveRegion(ci, cjw);
+                    if (h != null && h.peekClimate(ci, cj) == null) h.solveRegion(ci, cj);
                 } catch (Unwanted e) {
-                    // (the world is being closed)
+                    again = last && !of.gone;   // (else the world is being closed)
                 } catch (Throwable e) {
-                    LOG.warn("Could not solve the climate around coarse cell ({}, {})", ci, cjw, e);
+                    LOG.warn("Could not solve the climate around coarse cell ({}, {})", ci, cj, e);
                 } finally {
-                    CLIMATE_REQUESTS.remove(key);
+                    if (!again) CLIMATE_REQUESTS.remove(key);
                 }
+                if (again) solveClimate(p, ci, cj, key, of);
                 return null;
-            }, TILE, world));
+            }, last ? BACKGROUND : TILE, of));
         } catch (java.util.concurrent.RejectedExecutionException e) {
             CLIMATE_REQUESTS.remove(key);
         }
@@ -973,8 +1002,8 @@ public final class LocalTerrainProvider {
      * thread works for later ({@link Behind}).
      */
     private static <T> T submitToInferenceThread(Callable<T> task) throws Exception {
-        Behind b = Behind.current;
-        if (b != null && b.thread == Thread.currentThread()) return b.submit(task);
+        Behind b = Behind.mine();
+        if (b != null) return b.submit(task);
         Wish wish = WISH.get();
         Job<T> job = new Job<>(task, wish != null && wish.background ? BACKGROUND : INTERACTIVE, wish);
         if (wish == null) {
@@ -997,56 +1026,127 @@ public final class LocalTerrainProvider {
         }
     }
 
+    /** Moves a job asked for ahead of time forward; one that is running already, or done, is not in the queue any more. */
+    private static void advance(Job<?> j, int priority) {
+        if (j.priority == COMING && priority < COMING) Coming.need(j);
+        if (j.priority <= priority || !INFERENCE_EXECUTOR.remove(j)) return;
+        j.priority = priority;
+        INFERENCE_EXECUTOR.execute(j);
+    }
+
     /**
      * Work done ahead of time: everything its thread asks of the terrain models waits until no tile of the game is
      * waiting, and is laid aside between two windows of the models as soon as one comes, unless somebody needs it at once
-     * ({@link #hurry}). One at a time.
+     * ({@link #hurry}). One at a time, and beside it one in the {@link #last} place.
      */
     public static final class Behind implements AutoCloseable {
-        private static volatile Behind current;
+        private static volatile Behind current, last;
         private final Thread thread;
+        private final int place;
         private volatile Job<?> job;
         private volatile boolean hurried, dropped;
+        /** Something its thread has waited for that was made ahead of time too: by whom. */
+        private volatile Behind waitsFor;
 
-        private Behind(Thread thread) {
+        private Behind(Thread thread, int place) {
             this.thread = thread;
+            this.place = place;
         }
 
         /** @param worker the thread that works ahead of time, not started yet; it closes this at its end */
         public static synchronized Behind open(Thread worker) {
             if (current != null) throw new IllegalStateException("something is made ahead of time already");
-            return current = new Behind(worker);
+            return current = new Behind(worker, BEHIND);
+        }
+
+        /**
+         * The same for land that may turn out not to be needed: it stands behind everything else in the queue, also behind the
+         * distant view and what is made ahead with {@link #open}, and gives way between two pieces of ground too.
+         */
+        public static synchronized Behind last(Thread worker) {
+            if (last != null) throw new IllegalStateException("something is made in the last place already");
+            return last = new Behind(worker, AHEAD);
+        }
+
+        /** What the calling thread works ahead of time for, or null. */
+        public static Behind mine() {
+            Thread t = Thread.currentThread();
+            Behind b = current;
+            if (b != null && b.thread == t) return b;
+            b = last;
+            return b != null && b.thread == t ? b : null;
         }
 
         /** Whether the calling thread works ahead of time. */
         public static boolean isCurrent() {
-            Behind b = current;
+            return mine() != null;
+        }
+
+        /** Whether what the calling thread makes may turn out not to be needed ({@link #last}). */
+        public static boolean isLast() {
+            Behind b = last;
             return b != null && b.thread == Thread.currentThread();
         }
 
-        /** Somebody waits for what is being made ahead of time: it no longer lets the tiles go first. */
-        public static void hurry() {
-            Behind b = current;
-            if (b == null) return;
-            b.hurried = true;
-            b.raise();
+        /** The calling thread waits for what is made here ahead of time: until all of it is done it no longer lets the tiles go first. */
+        public void hurry() {
+            Behind me = mine();
+            if (me != null) {
+                me.waitsFor = this;
+                if (!me.hurried) return;   // (nobody waits yet for who works ahead himself)
+            }
+            if (hurried) return;
+            hurried = true;
+            thread.setPriority(Thread.NORM_PRIORITY);
+            raise();
+            Behind other = waitsFor;
+            if (other != null) other.hurry();
         }
 
         /** The world is closed: what is being made ahead of time ends with an exception. */
         public static void drop() {
-            Behind b = current;
-            if (b == null) return;
-            b.dropped = true;
-            Job<?> j = b.job;
-            if (j != null && INFERENCE_EXECUTOR instanceof java.util.concurrent.ThreadPoolExecutor e && e.getQueue().remove(j)) j.cancel(false);
+            for (Behind b : new Behind[]{current, last}) {
+                if (b == null) continue;
+                b.dropped = true;
+                b.end();
+            }
+        }
+
+        private void end() {
+            Job<?> j = job;
+            // (a tile may have others who wait for it: it is let go with the world, see Wish)
+            if (j != null && !(j instanceof Tile) && INFERENCE_EXECUTOR.remove(j)) j.cancel(false);
         }
 
         private void raise() {
             Job<?> j = job;
-            // (one that is running already, or done, is not in the queue any more)
-            if (j == null || j.priority != BEHIND || !((java.util.concurrent.ThreadPoolExecutor) INFERENCE_EXECUTOR).getQueue().remove(j)) return;
-            j.priority = INTERACTIVE;
-            INFERENCE_EXECUTOR.execute(j);
+            if (j == null) return;
+            j.wanted = true;
+            advance(j, soon(j));
+        }
+
+        /** Its thread waits for a job that somebody else has queued. */
+        private void waitsFor(Job<?> j) {
+            job = j;
+            if (hurried) raise();
+            else if (j.priority == COMING) j.behind = this;   // (as long as nobody else waits for it, it gives way as before)
+            else advance(j, place);
+        }
+
+        /** Its thread waits for a tile, which may be made to its end for others when the world is closed: the thread ends at once then. */
+        private HeightmapData get(Tile t, Wish wish) throws Exception {
+            while (true) {
+                try {
+                    return t.get(200, java.util.concurrent.TimeUnit.MILLISECONDS);
+                } catch (java.util.concurrent.TimeoutException e) {
+                    if (dropped || wish.gone) throw new Unwanted();
+                }
+            }
+        }
+
+        /** The place of what somebody waits for: a tile stands among the game's own. */
+        private static int soon(Job<?> j) {
+            return j instanceof Tile ? TILE : INTERACTIVE;
         }
 
         /** Ends a task made ahead of time; it is asked for again and finds the windows made so far. */
@@ -1058,23 +1158,19 @@ public final class LocalTerrainProvider {
 
         /** Before every window of the models. */
         private static void giveWay() {
-            if (!Thread.currentThread().getName().equals("terrain-diffusion-inference")) return;
-            Job<?> r = running;
-            Behind b = current;
-            if (r == null || r.priority != BEHIND || b == null) return;
-            if (b.dropped) throw new java.util.concurrent.CancellationException("the world is closed");
-            if (!b.hurried && ((java.util.concurrent.ThreadPoolExecutor) INFERENCE_EXECUTOR).getQueue().peek() instanceof Job<?> n && n.priority < BEHIND) throw new GaveWay();
+            Job<?> r = RUNNING.get();
+            Behind b = r == null ? null : r.behind;
+            if (b == null) return;
+            // (a tile is let go when nobody waits for it any more, see Tile)
+            if (b.dropped && !(r instanceof Tile)) throw new java.util.concurrent.CancellationException("the world is closed");
+            if (!r.wanted && !b.hurried && INFERENCE_EXECUTOR.getQueue().peek() instanceof Job<?> n && n.priority < r.priority) throw new GaveWay();
         }
 
         private <T> T submit(Callable<T> task) throws Exception {
             while (true) {
                 if (dropped) throw refuseAhead();
-                Job<T> j = new Job<>(task, hurried ? INTERACTIVE : BEHIND);
-                INFERENCE_EXECUTOR.execute(j);
-                job = j;
-                // (asked for between the lines above)
-                if (hurried) raise();
-                if (dropped) drop();
+                Job<T> j = new Job<>(task, place);
+                queue(j);
                 try {
                     return j.get();
                 } catch (java.util.concurrent.ExecutionException e) {
@@ -1083,11 +1179,25 @@ public final class LocalTerrainProvider {
             }
         }
 
+        /** Puts a job that nobody has queued yet into its place. */
+        private void queue(Job<?> j) {
+            j.behind = this;
+            j.priority = place;
+            INFERENCE_EXECUTOR.execute(j);
+            job = j;
+            if (hurried) raise();   // (before, or since the lines above)
+            else if (j.wanted) advance(j, TILE);
+            if (dropped) end();
+        }
+
         @Override
         public void close() {
             synchronized (Behind.class) {
                 if (current == this) current = null;
+                if (last == this) last = null;
             }
+            job = null;   // (what was made with it remembers who made it)
+            waitsFor = null;
         }
     }
 
@@ -1441,23 +1551,84 @@ public final class LocalTerrainProvider {
     }
 
     private HeightmapData genHeightmap(CacheKey key, int i1, int j1, int i2, int j2) {
-        boolean ahead = Behind.isCurrent();
-        Wish own = WISH.get(), wish = ahead ? world : own != null && own.tiles ? own : null;
+        Behind ahead = Behind.mine();
+        Wish own = WISH.get(), wish = ahead != null ? world : own != null && own.tiles ? own : null;
         try {
-            while (true) {
-                HeightmapData data = genHeightmap(key, i1, j1, i2, j2, wish);
+            for (boolean again = false; ; again = true) {
+                if (ahead != null && ahead.dropped) throw refuseAhead();
+                HeightmapData data = genHeightmap(key, i1, j1, i2, j2, wish, ahead, again);
                 if (data != null) return data;
             }
         } catch (Unwanted e) {
-            throw ahead ? refuseAhead() : e;
+            throw ahead != null ? refuseAhead() : e;
         }
     }
 
-    /** @return the tile, or null when it was let go by all who waited before: to be asked for again */
-    private HeightmapData genHeightmap(CacheKey key, int i1, int j1, int i2, int j2, Wish wish) {
+    /**
+     * @param ahead what the calling thread works ahead of time for, or null
+     * @param again whether it has asked for this tile just now
+     * @return the tile, or null when it was let go by all who waited before, or gave way to others: to be asked for again
+     */
+    private HeightmapData genHeightmap(CacheKey key, int i1, int j1, int i2, int j2, Wish wish, Behind ahead, boolean again) {
+        Tile task = tileJob(key, i1, j1, i2, j2, TILE);
+        Tile existing = (Tile) PENDING.putIfAbsent(key, task);
+        Tile toRun = existing == null ? task : existing;
+        if (!toRun.waitedFor(wish) || toRun.priority == COMING && toRun.state() == Future.State.FAILED) {
+            PENDING.remove(key, toRun);
+            return null;
+        }
+        if (wish != null) {
+            try {
+                wish.waitsFor(toRun);
+            } catch (Unwanted e) {
+                if (existing == null) {
+                    task.letGo();
+                    // (somebody who needs it may have come to wait for it already)
+                    if (task.isCancelled()) PENDING.remove(key, task);
+                    else INFERENCE_EXECUTOR.execute(task);
+                }
+                throw e;
+            }
+        }
+        if (existing == null) {
+            int regionWidth = j2 - j1;
+            int regionHeight = i2 - i1;
+            if (!again) LOG.info(
+                    "Terrain Diffusion ({}) uncached region requested: ({}, {})-({}, {}) size {}x{}",
+                    OnnxModel.getResolvedInferenceProvider(), j1, i1, j2, i2, regionWidth, regionHeight);
+            if (ahead != null) ahead.queue(toRun);
+            else {
+                INFERENCE_EXECUTOR.execute(toRun);
+                endAhead();
+            }
+        } else if (ahead != null) ahead.waitsFor(toRun);
+        else {
+            toRun.wanted = true;   // (it may have been asked for ahead of time, or be made ahead of a player)
+            advance(toRun, TILE);
+        }
+        try {
+            return ahead == null ? toRun.get() : ahead.get(toRun, wish);
+        } catch (Unwanted e) {
+            throw e;   // (the tile goes on for the others)
+        } catch (Exception e) {
+            PENDING.remove(key, toRun);
+            if (e instanceof java.util.concurrent.CancellationException || e.getCause() instanceof Unwanted) {
+                if (wish != null && wish.gone) throw refuse();
+                return null;   // (the others let it go just when this thread came)
+            }
+            // (what gave way, and what was given up with the work it was asked for)
+            if (e.getCause() instanceof Behind.GaveWay || e.getCause() instanceof java.util.concurrent.CancellationException) return null;
+            throw new RuntimeException("Terrain tile failed: " + key, e);
+        } finally {
+            if (wish != null) wish.doneWith(toRun);
+        }
+    }
+
+    /** The work of making a tile; it puts the tile into the cache and itself out of {@link #PENDING}. */
+    private Tile tileJob(CacheKey key, int i1, int j1, int i2, int j2, int priority) {
         int scale = key.scale();
         Tile[] self = new Tile[1];
-        Tile task = self[0] = new Tile(() -> {
+        return self[0] = new Tile(() -> {
             // another world may have been opened since this tile was asked for: then it belongs to
             // no world any more, so it is computed for the caller but not kept
             boolean current = key.ofThisWorld() && pipeline.getSeed() == key.seed()
@@ -1493,50 +1664,99 @@ public final class LocalTerrainProvider {
             if (current) {
                 CACHE.put(key, new CacheEntry(data, new AtomicLong(CACHE_CLOCK.incrementAndGet())));
                 evictLruTo(MAX_CACHE_SIZE);
+                StartProgress.tileMade();
             }
             PENDING.remove(key, self[0]);
-            lookAhead(i1, j1, i2, j2);
+            if (self[0].wanted || self[0].priority <= COMING) lookAhead(i1, j1, i2, j2);   // (the deltas grow round the tiles somebody came to)
             return data;
-        });
-        Tile existing = (Tile) PENDING.putIfAbsent(key, task);
-        Tile toRun = existing == null ? task : existing;
-        if (!toRun.waitedFor(wish)) {
-            PENDING.remove(key, toRun);
-            return null;
+        }, priority);
+    }
+
+    /**
+     * Tiles made ahead of a player who moves, one at a time. They come after all that the game waits for, and are laid aside between two
+     * windows of the models when such a thing comes. As soon as the game asks for the very tile, it counts as one of the game's. One that
+     * nobody needs any more is let go.
+     */
+    public static final class Coming {
+        private static Tile job;
+        private static Wish wish;
+        private static int x, z;
+
+        static {
+            WorldCaches.also(Coming.class, "job", Coming::forget);
+            WorldCaches.also(Coming.class, "wish", Coming::forget);
         }
-        if (wish != null) {
-            try {
-                wish.waitsFor(toRun);
-            } catch (Unwanted e) {
-                if (existing == null) {
-                    task.letGo();
-                    // (somebody who needs it may have come to wait for it already)
-                    if (task.isCancelled()) PENDING.remove(key, task);
-                    else INFERENCE_EXECUTOR.execute(task);
-                }
-                throw e;
+
+        private Coming() {
+        }
+
+        private static synchronized void forget() {
+            drop();
+            job = null;
+            wish = null;
+        }
+
+        /** Has the tile made that holds the block (bx, bz), after dropping another that is being made ahead and that nobody waits for. */
+        public static synchronized void ask(int bx, int bz) {
+            LocalTerrainProvider p = INSTANCE;
+            if (p == null || worldDropped()) return;
+            int size = TerrainDiffusionConfig.tileSize(), shift = Integer.numberOfTrailingZeros(size);
+            int x0 = bx >> shift << shift, z0 = bz >> shift << shift;
+            if (instancePlanet) {
+                x0 = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrapBlockX(x0);
+                long zp = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.poleBlocks();
+                // (over a pole a tile is put together from others: the game makes those itself)
+                if (z0 < -zp + POLE_BAND || z0 + size > zp - POLE_BAND) return;
             }
-        }
-        if (existing == null) {
-            int regionWidth = j2 - j1;
-            int regionHeight = i2 - i1;
-            LOG.info(
-                    "Terrain Diffusion ({}) uncached region requested: ({}, {})-({}, {}) size {}x{}",
-                    OnnxModel.getResolvedInferenceProvider(), j1, i1, j2, i2, regionWidth, regionHeight);
-            INFERENCE_EXECUTOR.execute(toRun);
-            endAhead();
-        }
-        try {
-            return toRun.get();
-        } catch (Exception e) {
-            PENDING.remove(key, toRun);
-            if (e instanceof java.util.concurrent.CancellationException || e.getCause() instanceof Unwanted) {
-                if (wish != null && wish.gone) throw refuse();
-                return null;   // (the others let it go just when this thread came)
+            boolean busy = job != null && !job.isDone();
+            if (busy && x == x0 && z == z0) return;
+            if (busy) drop();
+            CacheKey key = new CacheKey(z0, x0, z0 + size, x0 + size, WorldScaleManager.getCurrentScale(), instanceSeed, worldOptions());
+            if (CACHE.containsKey(key)) return;
+            Wish w = new Wish();
+            Tile t = p.tileJob(key, z0, x0, z0 + size, x0 + size, COMING);
+            t.waitedFor(w);
+            w.waitsFor(t);
+            if (PENDING.putIfAbsent(key, t) instanceof Tile made) {
+                advance(made, COMING);   // (what is planned ahead of the ground may have asked for it, in the last place)
+                return;
             }
-            throw new RuntimeException("Terrain tile failed: " + key, e);
-        } finally {
-            if (wish != null) wish.doneWith(toRun);
+            job = t;
+            wish = w;
+            x = x0;
+            z = z0;
+            INFERENCE_EXECUTOR.execute(t);
+        }
+
+        /** The corner (x, z) of the tile that is being made ahead and that nobody waits for yet, or null. */
+        public static synchronized int[] at() {
+            return job != null && !job.isDone() && job.priority == COMING ? new int[]{x, z} : null;
+        }
+
+        /** Lets the tile go that is being made ahead, unless the game waits for it by now. */
+        public static synchronized void drop() {
+            if (job == null || job.priority != COMING) return;
+            wish.drop();
+            // (the game may have come to wait for it just now: then it goes on)
+            if (!job.isCancelled()) return;
+            PENDING.values().remove(job);
+            job = null;
+        }
+
+        /** The game waits for this tile now: it takes its place among the game's. */
+        private static synchronized void need(Job<?> t) {
+            if (t.priority != COMING) return;
+            boolean waits = INFERENCE_EXECUTOR.remove(t);
+            t.priority = TILE;
+            if (waits) INFERENCE_EXECUTOR.execute(t);
+        }
+
+        /** Before every window of the models, on the thread that makes it: something waits that goes before. */
+        private static void giveWay(Job<?> r) {
+            if (r == null || r.priority != COMING || !(INFERENCE_EXECUTOR.getQueue().peek() instanceof Job<?> n) || n.priority >= COMING) return;
+            synchronized (Coming.class) {
+                if (r == job) drop();
+            }
         }
     }
 
@@ -2029,12 +2249,13 @@ public final class LocalTerrainProvider {
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
         float[][] mud = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches() ? WaterContext.delta(H, W, i1, j1, scale) : null;
         float[] noBeach = mud == null ? null : cropInner(elevOutBig, H, W);
-        CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()
-                ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
-                        elevBig, bH, bW, i1n - P, j1n - P, climateRelief, climate, H, W, i1, j1, scale,
-                        pipeline.deltas().sheltered(BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null,
-                                i1n - P, j1n - P, bH, bW),
-                        scale < 2 ? null : CoastStep.dips(pipeline, elevBig, i1n - P, j1n - P, bH, bW)) : null;
+        boolean beaches = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches(), metre = scale == com.github.xandergos.terraindiffusionmc.world.WorldScaleManager.METRE;
+        byte[] lagoon = !beaches && !metre ? null
+                : pipeline.deltas().sheltered(BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null, i1n - P, j1n - P, bH, bW);
+        boolean[] dips = (beaches || metre) && scale >= 2 ? CoastStep.dips(pipeline, elevBig, i1n - P, j1n - P, bH, bW) : null;
+        if (metre) SeaBed.apply(elevOutBig, rivers == null ? null : rivers.water(), dips, lagoon, mud == null ? null : mud[0], bH, bW, i1n - P, j1n - P, H, W, i1, j1, scale);
+        CoastStep.Result coast = beaches ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
+                elevBig, bH, bW, i1n - P, j1n - P, climateRelief, climate, H, W, i1, j1, scale, lagoon, dips, rivers()) : null;
         float[] elevOut = cropInner(elevOutBig, H, W);
         if (coast != null && mud != null) RiverDeltas.muddy(coast.zones(), elevOut, noBeach, mud);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;
