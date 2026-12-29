@@ -99,6 +99,29 @@ tiles and the hillsides beside the river use the blocks of the world, the overvi
 shape. In preview 37 all of them shared the one that was asked for first: in rivers under 45 m wide (180 m after a look at the
 map) the rapids could be missing from tiles made later. The build checks this (`rapidsCheck`).
 
+### Steep water: from pool to pool
+
+Where a river falls by a block and more within its own width, an even fall gathered in rapids is not enough: every block of it still
+made a sill, and a gorge that falls 131 m over 600 m was a flight of 34 of them from bank to bank. Real rivers do not come down
+like that. In 1965 the Colorado was sounded through the Grand Canyon: *50 percent of the total decrease in elevation takes place in only 9
+percent of the total river distance*, and its pools, most of the river, fall by less than 2 m in a kilometre (Leopold 1969). In new
+worlds such a stretch now falls in drops of whole height with level pools between them:
+
+- **Where:** at least one block, and at least 3.75 m, within the river's width, over a stretch of at least two blocks, on rivers from 15 m and
+  four blocks of width on. The rest of the river, and falls that were there before ([[Rivers and Lakes]]), stay as they are.
+- **Drops:** two to sixteen blocks high, about 1.5 widths apart but unevenly (by up to 30 %), at the steepest spot nearby and not in a
+  sharp bend. A drop that would be only one block high goes in with the next. Where so few drops would be higher than sixteen blocks, there are more.
+- **Pools:** each stands at one level, the one the river had at its lower end. So the water is only ever lowered, by one drop at most, and never
+  stands over ground that did not hold it before. At the edge of a cell the pool above stands at the edge's level, and the drop follows
+  just behind it.
+- **Banks:** by the water they follow each pool. Away from it the valley's side rises, by at most 1.5 blocks a column, to the even slope between
+  one drop and the next, so it knows nothing of the drops. Only at a drop itself rock stands beside it, no farther than two thirds of its height.
+
+The 1.5 widths, the unevenness and the heights are our own choice. From a search summary, the pages not opened: steps and pools are described for
+channels of 3 to 8 % (Montgomery and Buffington 1997) up to 20 or 30 m wide (Church 1992); for wide rivers as steep as this we found no
+measured spacing. Worlds of one block to the metre are left out: there two blocks are any riffle. Older worlds keep the rivers they have. The build checks the
+drops, pools and banks on made-up rivers (`steepWaterCheck`).
+
 ## Bed material: the Shields criterion and downstream fining
 
 The median grain size of the bed (D50) is the size that the bankfull flow can only just move. This is the mobile
@@ -234,7 +257,7 @@ The banks get single stones by the same rule, as many as the bed beside them has
   of river mouths. *JGR Earth Surface*, 117, F01002.
 - Lapotre, M. G. A., & Lamb, M. P. (2015). Hydraulics of floods upstream of horseshoe canyons and waterfalls. *JGR Earth Surface*, 120,
   1227–1250.
-- Leopold, L. B. (1969). *The rapids and the pools: Grand Canyon*. USGS Professional Paper 669-D.
+- Leopold, L. B. (1969). *The rapids and the pools: Grand Canyon*. USGS Professional Paper 669-D. https://pubs.usgs.gov/publication/pp669D
 - Leopold, L. B., Wolman, M. G., & Miller, J. P. (1964). *Fluvial Processes in Geomorphology*. Freeman.
 - Li, Z., & Garcia, M. H. (2021). pyRiverBed: a Python framework to generate synthetic riverbed topography for
   constant-width meandering rivers. *Computers & Geosciences*, 152, 104755.

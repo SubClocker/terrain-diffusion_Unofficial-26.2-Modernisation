@@ -55,6 +55,11 @@ public final class SteepWaterCheck {
         return r.level[k] + (d > 0f ? Math.max(0f, Math.min(1f, (s - r.along[k]) / d)) : 0f) * (r.level[k + 1] - r.level[k]);
     }
 
+    /** The block it stands in: the tiles keep whole metres. */
+    private static int block(float level, float bm) {
+        return (int) Math.floor(Math.floor(level) / bm);
+    }
+
     /** Lays a river's steep water and looks at it block by block; {@code drops}: how many there should be, from and to. */
     private static void look(String name, Reach r, int scale, int from, int to) {
         float bm = RES / scale;
@@ -68,7 +73,7 @@ public final class SteepWaterCheck {
             float was = at(r, s), is = at(x, s);
             up = Math.max(up, is - was);
             down = Math.max(down, was - is);
-            int d = (int) Math.floor(at(x, Math.max(0f, s - bm)) / bm) - (int) Math.floor(is / bm);
+            int d = block(at(x, Math.max(0f, s - bm)), bm) - block(is, bm);
             boolean in = false;
             for (SteepWater.Stretch t : steep) in |= s - bm >= t.a() - bm && s <= t.b();
             if (d < 0) uneven++;
@@ -91,7 +96,8 @@ public final class SteepWaterCheck {
         check(high <= SteepWater.MOST_DROP + 1, "%s: no drop over %d blocks (%d)", name, SteepWater.MOST_DROP, high);
         check(down <= (high + 1) * bm, "%s: lowered by one drop at most (%.1f m of %.1f)", name, down, high * bm);
         check(x.level[0] == r.level[0] && x.level[x.n - 1] == r.level[r.n - 1], "%s: the levels of its ends stay", name);
-        if (drops > 1) check(least >= SteepWater.LEAST_POOL * bm - 1.01f * bm && most <= Math.max((1.5f + 2f * SteepWater.UNEVEN * 1.5f) * w, 2f * SteepWater.LEAST_POOL * bm) * 1.5f, "%s: pools of a length", name);
+        // (as far apart as the unevenness lets two be; twice that where a drop of one block went in with the next)
+        if (drops > 1) check(least >= (SteepWater.LEAST_POOL - 1.01f) * bm && most <= 2f * Math.max(SteepWater.APART * (1f + 2f * SteepWater.UNEVEN) * w, 2f * SteepWater.LEAST_POOL * bm), "%s: pools of a length (%.1f to %.1f widths)", name, least / w, most / w);
         if (drops > 0) banks(name, r, x, steep, bm, end);
         // laid once more, nothing is left to do
         List<Reach> again = new ArrayList<>(all);

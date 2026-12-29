@@ -251,9 +251,9 @@ public final class SteepWater {
         return false;
     }
 
-    /** The block a level (m) lies in. */
+    /** The block water at a level (m) stands in: a tile keeps its heights in whole metres. */
     private static int blocks(float level, float bm) {
-        return (int) Math.floor(level / bm);
+        return (int) Math.floor(Math.floor(level) / bm);
     }
 
     /** What the reach's vertices have of {@code v} at s (m along it). */
