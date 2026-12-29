@@ -624,6 +624,20 @@ public final class ShaderPackInstaller {
         edits.add(new Edit(ao, mean, far + "    if (is_lod) {\n        ao = vec2(1.0, 0.0);\n        bent_normal = view_normal;\n    }\n#endif\n\n" + mean));
         edits.add(new Edit(gtao, none, none + far + "    if (is_lod) return vec2(1.0, 0.0);\n#endif\n"));
         edits.add(new Edit(c1, lod, air));
+        // that haze is the air's colour already: the pack's own fog, which ends at the horizon like a table's edge where no ground stops it, is not laid over it once more
+        String vl = "            fog_scattering = fog[0];\n            fog_transmittance = fog[1];\n", plain = "            eye_skylight,\n            1.0\n        );\n\n        fragment_color *= analytic_fog[1];\n";
+        edits.add(new Edit("shaders/program/c0_vl.fsh", vl, vl + on + """
+                            float td_air = td_far_haze(normalize(scene_pos)) * (depth0 == 1.0 ? 1.0 : is_lod ? td_far_dim(scene_pos.xz) : 0.0);
+                            fog_scattering *= 1.0 - td_air;
+                            fog_transmittance = mix(fog_transmittance, vec3(1.0), td_air);
+                #endif
+                """));
+        edits.add(new Edit(c1, plain, "            eye_skylight,\n            1.0\n        );\n\n#ifdef TD_FAR_VIEW " + tag + """
+                        float td_air = td_far_haze(direction_world) * (is_sky ? 1.0 : front_is_lod_terrain ? td_far_dim(front_position_scene.xz) : 0.0);
+                        analytic_fog[0] *= 1.0 - td_air;
+                        analytic_fog[1] = mix(analytic_fog[1], vec3(1.0), td_air);
+                #endif
+                """ + "        fragment_color *= analytic_fog[1];\n"));
         edits.add(new Edit(c1, water, water + on + """
                                 float td_dim = td_far_dim(lod_position_world.xz - cameraPosition.xz);
                                 if (td_dim > 0.0) fragment_color = mix(fragment_color, td_far_air(direction_world), td_dim);

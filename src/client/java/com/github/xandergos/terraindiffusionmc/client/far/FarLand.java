@@ -94,6 +94,8 @@ final class FarLand {
     private final int[][] colour = new int[RINGS][];
     /** The water's surface ({@link FarRing#water}). */
     private final float[][] water = new float[RINGS][];
+    /** Where coarser ground stands in for the ring's own ({@link FarRing#standing}): as the ground is to be, and as it is shown. */
+    private final byte[][] standIn = new byte[RINGS][], standing = new byte[RINGS][];
     /** Rings to be filled anew, a bit each. */
     private final AtomicInteger stale = new AtomicInteger();
     /** Where the rings lie, for the thread that fetches: rows, columns. */
@@ -311,8 +313,16 @@ final class FarLand {
             if ((anew >> r & 1) != 0 || target[r] == null) {
                 float[] h = new float[n * n], w = FarRing.sea();
                 int[] c = new int[n * n];
-                fill(r, h, w, c);
+                byte[] s = new byte[n * n], old = standing[r];
+                fill(r, h, w, c, s);
                 if (!Arrays.equals(h, target[r])) left[r] = CHANGE;
+                standIn[r] = s;
+                // (until the finer ground has taken its place the coarser one is what is seen)
+                standing[r] = s;
+                if (left[r] > 0 && !moved && old != null) {
+                    standing[r] = s.clone();
+                    for (int k = 0; k < s.length; k++) standing[r][k] = (byte) Math.max(s[k], old[k]);
+                }
                 same &= left[r] == 0 && Arrays.equals(w, water[r]) && Arrays.equals(c, colour[r]);
                 target[r] = h;
                 water[r] = w;
@@ -321,14 +331,24 @@ final class FarLand {
             if (moved) left[r] = CHANGE;
             if (shown[r] == null) shown[r] = target[r].clone();
             if (left[r] > 0) same &= !approach(r, seconds);
+            if (left[r] == 0 && standing[r] != standIn[r]) {
+                standing[r] = standIn[r];
+                same = false;
+            }
             if (same) {
                 now[r] = before[r];
                 continue;
             }
+            ring.standing = any(standing[r]) ? standing[r] : null;
             ring.join(shown[r], over(water[r], shown[r], target[r]), colour[r], outer);
             now[r] = ring;
         }
         rings = now;
+    }
+
+    private static boolean any(byte[] of) {
+        for (byte b : of) if (b != 0) return true;
+        return false;
     }
 
     /** The water that is shown: a lake comes when its bed and its shore have arrived where they are to be, else it would stand over the land like a wall. */
@@ -394,7 +414,7 @@ final class FarLand {
      * the coarser one under it within {@link #BLEND} from where it ends. Without the smooth ground there is nothing (NaN), so no
      * tile ever ends in the open or against another one of a different height; only the open sea is known without it.
      */
-    private void fill(int ring, float[] height, float[] water, int[] colour) {
+    private void fill(int ring, float[] height, float[] water, int[] colour, byte[] standing) {
         int n = FarRing.CORNERS;
         // (the coarse cells only where the rings of real ground end)
         FarColours.Paint colours = paint;
@@ -422,6 +442,7 @@ final class FarLand {
                 }
                 int first = 0;
                 while (first < over.length && (share[first] = over[first].covers(pi, pj, this) ? over[first].inside(pi, pj, this) : 0) < 1) first++;
+                standing[k] = (byte) (first == 0 ? 0 : first < over.length ? FarRing.ROUGH : FarRing.SMOOTH);
                 Sampler s = first == over.length ? under : over[first];
                 s.read(pi, pj, this, white, cold);
                 // (where no water can be shown, the ground is what is seen from above: the water of a deep lake painted on it)

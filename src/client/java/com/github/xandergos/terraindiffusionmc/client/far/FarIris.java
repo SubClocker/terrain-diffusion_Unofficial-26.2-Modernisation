@@ -390,10 +390,10 @@ public final class FarIris {
     /** Looks where the ground that is drawn now has gaps; the pack's own programs hear of it with their next picture. */
     private static void gaps(Vec3 eye) {
         long now = System.nanoTime();
-        float[] g = gap.look(held, eye.x, eye.z, Math.min(1, (now - gapAt) / 1e9));
+        double over = eye.y - com.github.xandergos.terraindiffusionmc.client.shader.WeatherShaderBridge.seaLevelY();
+        float[] g = gap.look(held, eye.x, over, eye.z, Math.min(1, (now - gapAt) / 1e9));
         gapAt = now;
         for (int k = 0; k < GAPS.length; k++) GAPS[k].set(g, 16 * k);
-        double over = eye.y - com.github.xandergos.terraindiffusionmc.client.shader.WeatherShaderBridge.seaLevelY();
         horizon = (float) Math.sqrt(Math.max(1, over) * WorldCurvature.TWICE_RADIUS / metres());
     }
 

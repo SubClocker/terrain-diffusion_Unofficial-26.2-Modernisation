@@ -36,6 +36,10 @@ final class FarRing {
     final boolean[] wet = new boolean[PATCHES * PATCHES];
     /** Whether there is ground at every corner of the patch: only then it is drawn. */
     final boolean[] whole = new boolean[PATCHES * PATCHES];
+    /** What stands in for a corner's own ground until that is made: finished ground with points farther apart, or the smooth ground, which may lie two hundred metres over what belongs there. */
+    static final byte ROUGH = 1, SMOOTH = 2;
+    /** The corners with ground that stands in for this ring's own, 0 where it is its own; null: all of it is. */
+    byte[] standing;
 
     FarRing(int i0, int j0, double cell) {
         this.i0 = i0;
