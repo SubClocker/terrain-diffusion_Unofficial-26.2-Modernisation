@@ -89,6 +89,9 @@ final class Dh {
         }
         long last = data();
         Proof.say(which + ": " + heap(ctx));
+        // (from 120 m up the ground lies under the lower edge of the picture)
+        sp.getServer().runCommand(String.format(Locale.ROOT, "tp @a %d 60 %d -90 30", x + 300, z));
+        ctx.waitTicks(60);
         Path picture = ctx.takeScreenshot("dh_" + (ALONE ? "alone_" : "rests_") + which.replace(' ', '_'));
         Proof.say(which + ": " + columns + " columns stood; after 300 m of flight its data " + first + " -> " + last + " bytes; " + state() + "; picture " + picture.getFileName());
         if (!ALONE) Real.must(last == first, which + ": its data did not grow: " + first + " -> " + last + " bytes");
