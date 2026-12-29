@@ -554,6 +554,11 @@ public final class ClientSettings {
     public static final boolean WORLD_CURVE_OFFERED = false;
 
     private static WorldCurve worldCurve = WorldCurve.OFF;
+
+    /** How the land beyond the chunks looks in worlds of 1 block = 1 metre: as the ground near the player does (Smooth Terrain), as blocks, or smooth. */
+    public enum FarLook { LIKE_SMOOTH_TERRAIN, BLOCKS, SMOOTH }
+
+    private static FarLook farLook = FarLook.LIKE_SMOOTH_TERRAIN;
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
     private static boolean wavesPlayerScale = true;
@@ -702,6 +707,19 @@ public final class ClientSettings {
 
     public static void setFarLand(boolean on) {
         farLand = on;
+    }
+
+    public static FarLook farLook() {
+        return farLook;
+    }
+
+    public static void setFarLook(FarLook look) {
+        farLook = look;
+    }
+
+    /** Whether that land is drawn as blocks now. */
+    public static boolean farBlocks() {
+        return farLook == FarLook.BLOCKS || farLook == FarLook.LIKE_SMOOTH_TERRAIN && SmoothTerrain.mode() == SmoothTerrain.Mode.OFF;
     }
 
     public static boolean heatShimmer() {

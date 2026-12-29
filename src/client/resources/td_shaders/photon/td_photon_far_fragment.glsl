@@ -5,6 +5,8 @@
  */
 #include "/include/global.glsl"
 
+const int TD_FAR_LOOK = 0;          // (see there)
+
 layout(location = 0) out vec4 td_far_surface;
 
 /* RENDERTARGETS: 1 */
@@ -16,6 +18,8 @@ uniform vec3 uFarSea;               // the water's colour (sRGB)
 in vec3 td_far_normal;
 in vec2 td_far_cell;
 flat in int td_far_column;
+flat in vec4 td_far_one;
+flat in int td_far_side;
 #endif
 
 uniform vec2 view_pixel_size;
@@ -39,14 +43,24 @@ void main() {
     vec3 colour = uFarSea, normal = vec3(0.0, 1.0, 0.0);
     float lies = float(MATERIAL_WATER) / 255.0;
 #else
+    vec3 colour, normal;
+    float lies;
+    if (TD_FAR_LOOK == 1) {
+        if (td_far_one.a < 0.0) discard;
+        colour = td_far_one.rgb;
+        lies = td_far_one.a;
+        normal = td_far_side == 0 ? vec3(0.0, 1.0, 0.0) : td_far_side == 1 ? vec3(1.0, 0.0, 0.0) : td_far_side == 2 ? vec3(-1.0, 0.0, 0.0)
+            : vec3(0.0, 0.0, td_far_side == 3 ? 1.0 : -1.0);
+    } else {
     // the colour between the four corners around, what lies there from the nearest one
     ivec2 c = ivec2(floor(td_far_cell)) + ivec2(td_far_column, 0);
     vec2 f = fract(td_far_cell);
-    vec3 colour = mix(
+    colour = mix(
         mix(texelFetch(uFarColourTex, c, 0).rgb, texelFetch(uFarColourTex, c + ivec2(1, 0), 0).rgb, f.x),
         mix(texelFetch(uFarColourTex, c + ivec2(0, 1), 0).rgb, texelFetch(uFarColourTex, c + ivec2(1, 1), 0).rgb, f.x), f.y);
-    float lies = texelFetch(uFarColourTex, ivec2(floor(td_far_cell + 0.5)) + ivec2(td_far_column, 0), 0).a;
-    vec3 normal = normalize(td_far_normal);
+    lies = texelFetch(uFarColourTex, ivec2(floor(td_far_cell + 0.5)) + ivec2(td_far_column, 0), 0).a;
+    normal = normalize(td_far_normal);
+    }
 #endif
 
     td_far_surface = vec4(
