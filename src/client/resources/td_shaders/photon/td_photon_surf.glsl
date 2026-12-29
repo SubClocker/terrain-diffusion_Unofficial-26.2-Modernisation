@@ -358,6 +358,13 @@ float td_surf_comb = 0.0;   // the streaks at this pixel, -1..1
 vec3 td_surf_wave = vec3(0.0, 1.0, 0.0);   // the water's normal at this pixel, its waves and ripples
 vec3 td_surf_focus = vec3(0.0);              // what the caustics add to the sun's light that comes back from the ground
 
+// Photon shows its own sand under water brighter than the light that is left of the sun's half would make it here: by this much,
+// measured in the game on one stretch of sea with the surf and without it. Sand only, told by its yellow, not the dark beds.
+const float TD_SAND_BED = 1.9;
+float td_bed_pale(vec3 bed) {
+    return mix(1.0, TD_SAND_BED, (1.0 - smoothstep(1.12, 1.30, bed.r / max(bed.g, 1e-4))) * (1.0 - smoothstep(0.75, 0.84, bed.b / max(bed.g, 1e-4))));
+}
+
 /*
     The ground as it is seen through td_surf_way blocks of water, in light that came down through the water (the sun's share
     of it: Photon tints that alone). Seen where the line of sight, bent by the waves at this pixel, comes down on it: so its
@@ -385,7 +392,7 @@ vec3 td_surf_ground() {
         float wave = fract(q.y * 2.6 + bend);
         marks = seen * (smoothstep(0.0, 0.62, wave) - smoothstep(0.62, 1.0, wave) - 0.5) * smoothstep(0.35, 0.75, td_surf_vnoise(q * vec2(0.11, 0.23), 124u));
     }
-    vec3 bed = td_bed_colour * (1.0 + 0.16 * grain + 0.14 * marks) * exp(-a * td_surf_way), down = exp(-a * 1.2 * z);
+    vec3 bed = td_bed_colour * td_bed_pale(td_bed_colour) * (1.0 + 0.16 * grain + 0.14 * marks) * exp(-a * td_surf_way), down = exp(-a * 1.2 * z);
 #if defined TD_PHOTON_CAUSTICS_INCLUDED && defined WATER_CAUSTICS
     if (td_surf_eye < 48.0 && z < 6.0) {
         // (a wave stands higher than the sea's level, by which the sea is told from a lake)

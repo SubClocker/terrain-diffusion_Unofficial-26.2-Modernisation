@@ -338,8 +338,11 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 - Behind a rock that stands alone in the sea the waves close again by their spread of directions, not by true
   diffraction.
 - The sheet does not cast shadows, and Distant Horizons' water, further off than the surf reaches, stays flat.
-- From high above, the bed drawn near you is somewhat darker than the ground seen through the water further out; the one goes over into the
-  other between 64 and 100 blocks from you.
+- With the patched Photon the bed drawn near you goes over into the ground seen through the water further out between 64 and 100 blocks
+  from you, and the two do not match to the last. Photon shows sand under water brighter than our reckoning, so sand is drawn 1.9 times as
+  bright (one number, measured in the game on one stretch of sea). What is left: in water one block deep the near part is 5 to 16 % darker
+  on the screen than the far one, at four blocks up to 15 % brighter; deeper it was not measured. Red sand goes without this number, as the
+  mesh cannot tell it from dirt.
 
 ## Planned: the long waves as real hills
 
