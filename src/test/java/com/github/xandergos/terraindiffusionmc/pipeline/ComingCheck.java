@@ -32,6 +32,8 @@ public class ComingCheck {
     private static Field running;
     private static Map<?, ?> pending;
     private static int size, base;
+    /** Tiles between two places: each has windows of its own (they are 8 tiles wide), and those of the coarse model are found again. */
+    private static final int APART = 12;
     private static final List<Character> order = Collections.synchronizedList(new ArrayList<>());
     private static final List<Throwable> end = Collections.synchronizedList(new ArrayList<>());
     /** What happens as X's first window is about to be made. */
@@ -63,25 +65,25 @@ public class ComingCheck {
         for (var e : pending.entrySet()) if (e.getValue() == r) {
             var m = e.getKey().getClass().getDeclaredMethod("j1");
             m.setAccessible(true);
-            return (char) ('X' + ((int) m.invoke(e.getKey()) - base) / (50 * size));
+            return (char) ('X' + ((int) m.invoke(e.getKey()) - base) / (APART * size));
         }
         return '-';   // (let go)
     }
 
     private static LocalTerrainProvider.HeightmapData fetch(char c) {
-        int x = base + (c - 'X') * 50 * size;
+        int x = base + (c - 'X') * APART * size;
         return LocalTerrainProvider.getInstance().fetchHeightmap(0, x, size, x + size);
     }
 
     private static void ask(char c) {
-        LocalTerrainProvider.Coming.ask(base + (c - 'X') * 50 * size + 5, 5);
+        LocalTerrainProvider.Coming.ask(base + (c - 'X') * APART * size + 5, 5);
     }
 
     /** Starts it and comes back when it waits for its tile. */
     private static Thread waits(Thread t) {
         t.start();
         try {
-            for (int k = 0; k < 2000 && t.getState() != Thread.State.WAITING; k++) Thread.sleep(5);
+            for (int k = 0; k < 2000 && t.getState() != Thread.State.WAITING && t.getState() != Thread.State.TIMED_WAITING; k++) Thread.sleep(5);
         } catch (InterruptedException e) {
             throw new IllegalStateException(e);
         }
@@ -122,7 +124,7 @@ public class ComingCheck {
     /** New ground, nothing in the queue. */
     private static void fresh() throws InterruptedException {
         for (int k = 0; k < 6000 && (!queue.getQueue().isEmpty() || queue.getActiveCount() > 0); k++) Thread.sleep(20);
-        base += 400 * size;
+        base += 3 * APART * size;
         order.clear();
         end.clear();
     }
@@ -137,7 +139,7 @@ public class ComingCheck {
         Field cs = WorldScaleManager.class.getDeclaredField("currentScale");
         cs.setAccessible(true);
         cs.set(null, 8);
-        FeatureVersions.applyNew();
+        FeatureVersions.applyClassic();   // (the queue is the same; the steps of the ground that came later take most of the time)
         ContinentSize.set(ContinentSize.SUPERCONTINENT);
         WorldRivers.set(false);
         WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.SUPERCONTINENT, 8);
@@ -233,8 +235,34 @@ public class ComingCheck {
             }, view));
             if (player) ask('X');
             go.countDown();
+            until(() -> order.contains('v'));
             check(player ? "a tile the plan has asked for comes before the distant view when a player flies towards it" : "else after it", over(all) && order(player ? "X+v" : "vX+"));
         }
+
+        // the world is closed while a thread of the game waits for the tile as well, one that does not let go with the world
+        fresh();
+        all.clear();
+        long[] after = {-1};
+        then = () -> {
+            all.add(waits(game('X')));
+            Thread p = waits(plan());
+            all.add(p);
+            long t = System.nanoTime();
+            LocalTerrainProvider.dropWorld();
+            try {
+                p.join(5000);
+            } catch (InterruptedException e) {
+                end.add(e);
+            }
+            after[0] = p.isAlive() ? 5000 : (System.nanoTime() - t) / 1_000_000;
+        };
+        ask('X');
+        until(() -> after[0] >= 0);
+        for (Thread t : all) t.join(120_000);
+        boolean told = end.size() == 1 && end.get(0) instanceof CancellationException && after[0] < 1000;
+        end.clear();
+        check("the world is closed, but the game still waits: the plan is told after " + after[0] + " ms, the tile is made", told && order("X+"));
+        LocalTerrainProvider.startWorld(1);
 
         // the world is closed
         fresh();

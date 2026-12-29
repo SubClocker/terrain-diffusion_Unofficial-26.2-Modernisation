@@ -1133,6 +1133,17 @@ public final class LocalTerrainProvider {
             else advance(j, place);
         }
 
+        /** Its thread waits for a tile, which may be made to its end for others when the world is closed: the thread ends at once then. */
+        private HeightmapData get(Tile t, Wish wish) throws Exception {
+            while (true) {
+                try {
+                    return t.get(200, java.util.concurrent.TimeUnit.MILLISECONDS);
+                } catch (java.util.concurrent.TimeoutException e) {
+                    if (dropped || wish.gone) throw new Unwanted();
+                }
+            }
+        }
+
         /** The place of what somebody waits for: a tile stands among the game's own. */
         private static int soon(Job<?> j) {
             return j instanceof Tile ? TILE : INTERACTIVE;
@@ -1596,7 +1607,9 @@ public final class LocalTerrainProvider {
             advance(toRun, TILE);
         }
         try {
-            return toRun.get();
+            return ahead == null ? toRun.get() : ahead.get(toRun, wish);
+        } catch (Unwanted e) {
+            throw e;   // (the tile goes on for the others)
         } catch (Exception e) {
             PENDING.remove(key, toRun);
             if (e instanceof java.util.concurrent.CancellationException || e.getCause() instanceof Unwanted) {

@@ -732,7 +732,7 @@ def climateBehindCheck = tasks.register('climateBehindCheck', JavaExec) {
 }
 check.dependsOn climateBehindCheck
 
-// One tile asked for ahead of a player and by the plan of a settlement: neither holds up what the game waits for, nor loses it by the other (half a minute; see the class).
+// One tile asked for ahead of a player and by the plan of a settlement: neither holds up what the game waits for, nor loses it by the other (a minute of computing; see the class).
 def comingCheck = tasks.register('comingCheck', JavaExec) {
     group = 'verification'
     description = 'Fails when a tile made ahead of a player and for the plan of a settlement holds up the game, or is lost.'
@@ -740,7 +740,8 @@ def comingCheck = tasks.register('comingCheck', JavaExec) {
     mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ComingCheck'
     def folder = layout.buildDirectory.dir('coming-check').get().asFile
     args folder.path
-    maxHeapSize = '600m'
+    maxHeapSize = '480m'
+    jvmArgs '-XX:+UseSerialGC'
     doFirst { folder.deleteDir(); folder.mkdirs() }   // (as above)
 }
 check.dependsOn comingCheck
