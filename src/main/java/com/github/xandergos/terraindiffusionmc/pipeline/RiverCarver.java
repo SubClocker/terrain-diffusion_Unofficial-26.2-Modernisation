@@ -254,6 +254,8 @@ final class RiverCarver {
 
     /** Relief version 7: the most (m) a bank is built up over the ground to keep water in. */
     private static final float LIP_M = 2f;
+    /** Highest bank (blocks) that holds a pool of steep water over lower ground beside it: three, and what the whole metres take. */
+    private static final float POOL_BANK = 3.3f;
     /** Relief version 7: slope of the natural levee a river's filled flood plain ends in ({@link #valleyBank}). */
     static final float LEVEE_SLOPE = 0.08f;
 
@@ -604,6 +606,7 @@ final class RiverCarver {
                         if (steps != null) {
                             if (rapids == null || rapids.length <= id) rapids = rapids == null ? new Rapids[id + 4] : Arrays.copyOf(rapids, id + 4);
                             rapids[id] = steps;
+                            if (steps.lips() != null) byLips(near, steps.lips(), id, cr0, cr1, cc0, cc1, oz, ox, W, scale);
                         }
                         if (blend == null) blend = new BedBlend(H * W);
                         blend.add(r, bedProf, cr0, cr1, cc0, cc1, oz, ox, W, scale);
@@ -755,7 +758,10 @@ final class RiverCarver {
                 h = v7 && natural && near.plain[p] >= 0f ? valleyBank(near, p, sides == null ? L : beside(sides, near, steps, p, L), ground, bm, bx, bz)
                         : natural ? shapedBank(near, p, ground, bm, bx, bz, v7) : classicBank(near, p, ground, bm);
                 // (relief version 7) a bank is built up no more than a lip over the ground
-                if (v7) h = Math.min(h, ground + LIP_M + fill);
+                if (v7) {
+                    if (sides != null && lipM != null) lipM[p] = fill += holds(sides, near, p, bm);
+                    h = Math.min(h, ground + LIP_M + fill);
+                }
                 if (v4) {
                     // a river at the sea's level holds no water above it: its banks only cut
                     if (yw <= sea) h = Math.min(h, ground);
@@ -1563,7 +1569,30 @@ final class RiverCarver {
         if (steps != null) s = steps.shifted(s, Math.max(-1f, Math.min(1f, near.nl[p] / near.hw[p])));
         float under = sides[id].under(s, near.d[p] - near.hw[p]);
         near.cut[p] += under;
-        return level + (sides[id].deep(s) - under);
+        return sides[id].pool(s, level) + (sides[id].deep(s) - under);
+    }
+
+    /**
+     * How much more (m) than a lip the bank stands over the ground to hold a pool that lies in front of a drop: up to {@link #POOL_BANK} blocks, a
+     * block less with every block from the water. Lower ground than that ends the pool ({@link SteepWater}).
+     */
+    private static float holds(SteepWater.Sides[] sides, Near near, int p, float bm) {
+        int id = near.rid[p];
+        if (id >= sides.length || sides[id] == null || !sides[id].pools(near.along[p])) return 0f;
+        return Math.max(0f, Math.min(POOL_BANK, POOL_BANK + 1f - (near.d[p] - near.hw[p]) / bm) * bm - LIP_M);
+    }
+
+    /** Puts a river's columns near its drops from pool to pool where they stand by the lines of those ({@link SteepWater.Lips#along}). */
+    private static void byLips(Near near, SteepWater.Lips lips, int id, int r0, int r1, int c0, int c1, int oz, int ox, int w, int scale) {
+        float[] across = new float[1];
+        for (int y = r0; y < r1; y++) {
+            for (int x = c0, p = y * w + c0; x < c1; x++, p++) {
+                if (near.rid[p] != id) continue;
+                across[0] = near.nl[p];
+                near.along[p] = lips.along((oz + y + 0.5f) / scale, (ox + x + 0.5f) / scale, near.along[p], across);
+                near.nl[p] = across[0];
+            }
+        }
     }
 
     /** The same for the river that is the second nearest from now on. */
@@ -1575,7 +1604,7 @@ final class RiverCarver {
     private static void beside(SteepWater.Sides q, Near near, int p, float s, float out) {
         if (q == null || !(out > 0f)) return;
         float under = q.under(s, out);
-        near.level2[p] += q.deep(s) - under;
+        near.level2[p] = q.pool(s, near.level2[p]) + (q.deep(s) - under);
         near.cut2[p] += under;
     }
 

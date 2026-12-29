@@ -111,16 +111,30 @@ worlds such a stretch now falls in drops of whole height with level pools betwee
   four blocks of width on. The rest of the river, and falls that were there before ([[Rivers and Lakes]]), stay as they are.
 - **Drops:** two to sixteen blocks high, about 1.5 widths apart but unevenly (by up to 30 %), at the steepest spot nearby and not in a
   sharp bend. A drop that would be only one block high goes in with the next. Where so few drops would be higher than sixteen blocks, there are more.
-- **Pools:** each stands at one level, the one the river had at its lower end. So the water is only ever lowered, by one drop at most, and never
-  stands over ground that did not hold it before. At the edge of a cell the pool above stands at the edge's level, and the drop follows
-  just behind it.
+- **Lips:** a lip is worn back fastest where most of the water goes over (Gilbert 1907; Lapotre and Lamb 2015), and it breaks along the rock's
+  joints. So it does not run straight from bank to bank like a weir: its middle stands back upstream by up to 17 % of the river's width, and the
+  pieces between its joints by up to 8 % more, on rivers from about ten blocks of width on. Where the joints are is fixed by the world's seed. At
+  the edge of a cell a lip is straight. Some large blocks lie at its foot, no farther from it than it is high.
+- **Pools:** each stands at one level, the one the river had at its lower end. So the water is only ever lowered, by one drop at most (above the
+  place of a bowed lip also by what the river fell over the bow), and never stands over ground that did not hold it before. At the edge of a
+  cell the pool above stands at the edge's level, and the drop follows just behind it.
+- **Where the bank is low:** a level pool needs a bank as high as itself. Where the land within two blocks of the water lies more than two and a
+  half blocks under a pool, as at the end of a gorge that opens to the sea, the pool ends before it: its lip moves upstream to where the bank still
+  holds, and the lips above move with it, never closer than six blocks or 0.3 widths. A bank that is lower by up to three blocks is built up to
+  the water instead. Without this the water stood on the edge of the bank and poured down its side: four such curtains of 12 to 49 blocks length and up to
+  10 blocks height at the gorge below, in rivers before this rule too. Now none there is longer than two blocks; at three other places
+  three of 3 to 4 blocks are left, each at the corner of a drop.
 - **Banks:** by the water they follow each pool. Away from it the valley's side rises, by at most a block a column more than its own slope, to the
   even slope between one drop and the next, and there it knows nothing of the drops. Only at a drop itself rock stands beside it, no farther than it is high.
+  Measured in finished blocks at a gorge of 600 m³/s that falls 131 m over 600 m: the new walls of more than three blocks stand beside the lowest fall, within
+  its own height, and along the beach's edge at the sea. On a mountainside as steep as the river (241 blocks over 600), steps of more than three blocks 8 to 40
+  blocks from the water became a tenth more. What counts as "at the drop" is two blocks from the lip's line. Our first measure let rock count as the drop's as far as
+  the drop is high, and with it a wall of four blocks that we put two blocks beside a lip of eleven was not found; with this one it is.
 
-The 1.5 widths, the unevenness and the heights are our own choice. From a search summary, the pages not opened: steps and pools are described for
+The 1.5 widths, the unevenness, the heights and the two shares of the width by which a lip stands back, and what a bank may lack before a pool ends, are our own choice. From a search summary, the pages not opened: steps and pools are described for
 channels of 3 to 8 % (Montgomery and Buffington 1997) up to 20 or 30 m wide (Church 1992); for wide rivers as steep as this we found no
 measured spacing. Worlds of one block to the metre are left out: there two blocks are any riffle. Older worlds keep the rivers they have. The build checks the
-drops, pools and banks on made-up rivers (`steepWaterCheck`).
+drops, pools and banks on made-up rivers (`steepWaterCheck`), and their lips (`steepLipsCheck`).
 
 ## Bed material: the Shields criterion and downstream fining
 

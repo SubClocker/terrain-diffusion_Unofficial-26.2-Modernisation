@@ -350,7 +350,7 @@ public final class Waterfalls {
 
     /** Per-vertex arrays of {@link RiverRouter.Reach} this class copies; any other one fails loudly. */
     private static final Set<String> VERTEX_ARRAYS = Set.of("i", "j", "level", "halfWidth", "depth", "bank",
-            "reachLimit", "along", "curvature", "braid", "detail", "discharge", "floor", "plain", "side", "cut", "fill");
+            "reachLimit", "along", "curvature", "braid", "detail", "discharge", "floor", "plain", "side", "cut", "fill", "under");
     private static volatile boolean checked;
 
     /**
@@ -389,6 +389,7 @@ public final class Waterfalls {
         x.side = r.side == null ? null : ins(r.side, a, t);
         x.cut = r.cut == null ? null : ins(r.cut, a, t);
         x.fill = r.fill == null ? null : ins(r.fill, a, t);
+        x.under = r.under == null ? null : ins(r.under, a, t);
         x.kind = r.kind;
         return x;
     }

@@ -38,9 +38,18 @@ public final class SteepWater {
     private static final float DROP_M = 3f;
     /** Most the river may turn within its width where a drop stands: from bank to bank the water would drop at different places. */
     private static final float TURN = 0.35f;
+    /** Shortest pool (widths) where a lip went upstream: two lips bowed and broken by joints must not meet. */
+    private static final float NARROW = 0.3f;
+    /** How far (blocks) the land right beside a pool may lie under its water: a bank holds that much. Beyond, the water would pour out sideways. */
+    private static final float HANGS = 2.5f;
     private static final float RES = RiverRouter.RES;
 
     private SteepWater() {
+    }
+
+    /** The ground (m) at a place, counted from where the courses' positions are. */
+    interface Ground {
+        float at(float i, float j);
     }
 
     /** A steep stretch of a reach, from {@code a} to {@code b} (m along it). */
@@ -79,6 +88,11 @@ public final class SteepWater {
         if (!Float.isNaN(a)) add(r, idx, a, b, bm, out);
     }
 
+    /** Leaves out the stretches where the cell's courses, as they lie in their valleys, get a waterfall. */
+    static void leaveFalls(List<Stretch> steep, RiverRouter.CellRivers in, float bm) {
+        for (Stretch f : Waterfalls.zones(in, bm)) steep.removeIf(s -> s.reach == f.reach && s.a < f.b && f.a < s.b);
+    }
+
     /** Takes a stretch in, without the gentle water at its ends that only lay within a width of the steep. */
     private static void add(RiverRouter.Reach r, int idx, float a, float b, float bm, List<Stretch> out) {
         float la = at(r, r.level, a), lb = at(r, r.level, b), off = Math.min(0.25f * bm, 0.02f * (la - lb));
@@ -93,16 +107,22 @@ public final class SteepWater {
      * @param reaches  the cell's courses with their settled levels; those that change are replaced
      * @param steep    their steep stretches
      * @param oi       what the courses' positions are counted from
+     * @param valleys  the same courses as they lie in their valleys, as wide as the blocks get them
+     * @param ground   the ground those lie in; null: any bank holds
      * @return the reaches that changed (now in {@code reaches})
      */
-    static List<RiverRouter.Reach> lay(List<RiverRouter.Reach> reaches, List<Stretch> steep, int oi, int oj, float bm) {
+    static List<RiverRouter.Reach> lay(List<RiverRouter.Reach> reaches, List<Stretch> steep, int oi, int oj, float bm, List<RiverRouter.Reach> valleys, Ground ground) {
         List<RiverRouter.Reach> changed = new ArrayList<>();
         for (int idx = 0; idx < reaches.size(); idx++) {
             RiverRouter.Reach r = reaches.get(idx), x = r;
             for (Stretch t : steep) {
                 if (t.reach != idx) continue;
                 float[] lips = lips(r, t, oi, oj, bm);
-                if (lips != null) x = stairs(x, r, lips, t.b);
+                if (lips == null) continue;
+                float[] pools = new float[lips.length];
+                for (int m = 0; m < lips.length; m++) pools[m] = at(r, r.level, m + 1 < lips.length ? lips[m + 1] : t.b);
+                int many = ground == null ? lips.length : hold(valleys.get(idx), lips, pools, ground, bm);
+                x = stairs(x, r, Arrays.copyOf(lips, many), pools, t.b);
             }
             if (x == r) continue;
             reaches.set(idx, x);
@@ -165,16 +185,69 @@ public final class SteepWater {
         return out;
     }
 
+    /**
+     * Ends each pool where the land beside it no longer holds it. The river ran down evenly there, and by low ground its water stood over
+     * its bank and came down with it at the very edge; a pool as high as the river was at the lip poured over that edge all along it. So
+     * the lip goes upstream to where the low bank begins, those above it move together as they stood, and every pool keeps its level.
+     *
+     * @param v     the course in its valley
+     * @param lips  where the water drops; changed
+     * @param pools the level of the pool below each; changed
+     * @return how many drops are left: a pool with no room above its low bank goes, and the drop before it falls on to the next
+     */
+    private static int hold(RiverRouter.Reach v, float[] lips, float[] pools, Ground ground, float bm) {
+        int n = lips.length;
+        for (int m = 1, kept = 0, tries = 0; m < n; m++) {
+            float level = pools[m - 1], was = lips[m], to = was, top = lips[0];
+            for (float s = lips[m - 1] + 0.5f * bm; s < to; s += bm) if (bank(v, s, ground, bm) < level - HANGS * bm) to = s - bm;
+            if (to == was) continue;
+            float room = Math.max(LEAST_POOL * bm, NARROW * 2f * at(v, v.halfWidth, was)), over = m > 1 ? pools[m - 2] : at(v, v.level, top);
+            to = Math.max(to, lips[kept] + (m - kept) * room);
+            if (to >= was || to - lips[m - 1] < room && tries >= n) {
+                // no room for all of them: one pool less, if that makes no drop higher than the highest
+                if (blocks(over, bm) - blocks(pools[m], bm) > MOST_DROP) continue;
+                pools[m - 1] = pools[m];
+                System.arraycopy(lips, m + 1, lips, m, n - m - 1);
+                System.arraycopy(pools, m + 1, pools, m, n - m - 1);
+                n--;
+                m--;
+                continue;
+            }
+            float from = lips[kept], share = (to - from) / (was - from);
+            for (int k = kept + 1; k < m; k++) lips[k] = from + (lips[k] - from) * share;
+            lips[m] = to;
+            if (m > kept + 1 && tries++ < n) m = kept;   // (those moved may have come by low land in turn)
+            else kept = m;
+        }
+        return n;
+    }
+
+    /** The lower bank (m) of a river at s (m along it): the ground a block and two blocks from its water, on either side. */
+    private static float bank(RiverRouter.Reach r, float s, Ground ground, float bm) {
+        int k = 0;
+        while (k + 2 < r.n && r.along[k + 1] < s) k++;
+        while (k > 0 && r.along[k + 1] - r.along[k] < 1f) k--;
+        float di = r.i[k + 1] - r.i[k], dj = r.j[k + 1] - r.j[k], l = (float) Math.sqrt(di * di + dj * dj);
+        if (!(l > 0f)) return Float.MAX_VALUE;
+        float i = at(r, r.i, s), j = at(r, r.j, s), hw = at(r, r.halfWidth, s), low = Float.MAX_VALUE;
+        for (int a = -1; a <= 1; a += 2)
+            for (int b = 1; b <= 2; b++) {
+                float o = a * (hw + b * bm) / (RES * l);
+                low = Math.min(low, ground.at(i + dj * o, j - di * o));
+            }
+        return low;
+    }
+
     /** How high (blocks) the water drops at a lip: from the level it comes to it with to that at the next. */
     private static int high(RiverRouter.Reach r, List<Float> lips, int m, float end, float bm) {
         return blocks(at(r, r.level, lips.get(m)), bm) - blocks(at(r, r.level, m + 1 < lips.size() ? lips.get(m + 1) : end), bm);
     }
 
-    /** Reach x (reach r, perhaps with staircases already) with drops at {@code lips} and pools between them, the last one to {@code end}. */
-    private static RiverRouter.Reach stairs(RiverRouter.Reach x, RiverRouter.Reach r, float[] lips, float end) {
+    /** Reach x (reach r, perhaps with staircases already) with drops at {@code lips}, below each a pool at the level given, the last one to {@code end}. */
+    private static RiverRouter.Reach stairs(RiverRouter.Reach x, RiverRouter.Reach r, float[] lips, float[] pools, float end) {
         if (x == r) x = Waterfalls.copy(r);
         for (int m = lips.length - 1; m >= 0; m--) {
-            float s = lips[m], to = m + 1 < lips.length ? lips[m + 1] : end, pool = at(r, r.level, to), over = at(r, r.level, s);
+            float s = lips[m], to = m + 1 < lips.length ? lips[m + 1] : end, pool = pools[m], over = m > 0 ? pools[m - 1] : at(r, r.level, s);
             x = with(x, s);
             x = with(x, s + LIP_M);
             for (int k = 0; k < x.n; k++) if (x.along[k] > s && x.along[k] < to) x.level[k] = Math.min(x.level[k], pool);
@@ -189,6 +262,8 @@ public final class SteepWater {
         for (int k = 0; k < laid.n; k++) x = with(x, laid.along[k]);
         if (!Arrays.equals(x.along, laid.along)) return null;
         System.arraycopy(laid.level, 0, x.level, 0, laid.n);
+        x.under = new float[x.n];
+        for (int k = 0; k < x.n; k++) x.under[k] = Math.max(0f, at(valley, valley.level, x.along[k]) - x.level[k]);
         return x;
     }
 
@@ -214,11 +289,16 @@ public final class SteepWater {
      * the water before. Only at the drop itself does a wall of rock stand beside it, no longer than it is high.
      */
     public static final class Sides {
-        /** The drops, downstream: where (m along the reach), how high (m), how far it is to the end of the pool below. */
-        private final float[] at, high, way;
+        /** The drops, downstream: where (m along the reach), the level above (m), how high (m), how far it is to the end of the pool below. */
+        private final float[] at, top, high, way;
+        /** How far under the even course the water stands ({@link RiverRouter.Reach#under}), and where (m along the reach); null: taken to even out along each pool. */
+        private final float[] under, along;
 
-        private Sides(float[] at, float[] high, float[] way) {
+        private Sides(float[] at, float[] top, float[] high, float[] way, RiverRouter.Reach r) {
+            this.under = r.under;
+            this.along = r.along;
             this.at = at;
+            this.top = top;
             this.high = high;
             this.way = way;
         }
@@ -229,11 +309,12 @@ public final class SteepWater {
             int m = 0;
             for (int k = 0; k + 1 < r.n; k++) if (drop(r, k)) m++;
             if (m == 0) return null;
-            float[] at = new float[m], high = new float[m], way = new float[m];
+            float[] at = new float[m], top = new float[m], high = new float[m], way = new float[m];
             m = 0;
             for (int k = 0; k + 1 < r.n; k++) {
                 if (!drop(r, k)) continue;
                 at[m] = r.along[k];
+                top[m] = r.level[k];
                 high[m] = r.level[k] - r.level[k + 1];
                 // to the end of its pool, where the river was at that level before
                 int e = k + 1;
@@ -241,13 +322,35 @@ public final class SteepWater {
                 way[m] = Math.max(bm, Math.min(r.along[e] - r.along[k], 3f * APART * r.halfWidth[k]));
                 m++;
             }
-            return new Sides(at, high, way);
+            return new Sides(at, top, high, way, r);
+        }
+
+        /**
+         * The level of the pool at s, where a column of water has {@code level}: the water of a block a drop runs through stands below it all
+         * over, and land that went by it there ran down the valley's side in a groove along the line of the drop.
+         */
+        public float pool(float s, float level) {
+            int k = above(s);
+            if (k >= 0 && level > top[k] - 0.5f * high[k]) return top[k] - high[k];
+            return ++k < at.length && level < top[k] - 0.5f * high[k] ? top[k] : level;
+        }
+
+        /** Whether a pool lies at s (m along the reach). */
+        public boolean pools(float s) {
+            int k = above(s);
+            return k >= 0 && s - at[k] <= way[k];
         }
 
         /** How far (m) the water stands under the river's even course at s (m along the reach). */
         public float deep(float s) {
             int k = above(s);
-            return k < 0 ? 0f : Math.max(0f, high[k] * (1f - (s - at[k]) / way[k]));
+            if (k < 0) return 0f;
+            if (under == null) return Math.max(0f, high[k] * (1f - (s - at[k]) / way[k]));
+            int v = Arrays.binarySearch(along, s);
+            if (v < 0) v = -v - 2;
+            if (v < 0 || v + 1 >= along.length) return under[Math.max(0, Math.min(v, along.length - 1))];
+            float d = along[v + 1] - along[v];
+            return under[v] + (d > 0f ? (s - along[v]) / d : 0f) * (under[v + 1] - under[v]);
         }
 
         /**
@@ -263,6 +366,203 @@ public final class SteepWater {
         private int above(float s) {
             int k = Arrays.binarySearch(at, s);
             return k >= 0 ? k - 1 : -k - 2;
+        }
+    }
+
+    /** Most a lip bends back in the middle, and most it stands uneven between its joints, by the river's width (both chosen): a quarter of it together. */
+    static final float BOW = 0.17f, JOINTS = 0.08f;
+    /** How wide the pieces between two joints are: by the river's width, and in blocks at the least (chosen). */
+    private static final float PIECE = 0.08f, PIECES = 0.12f, PIECE_LEAST = 3f;
+    /** Rivers (blocks wide) from which on lips begin to bend, and from which on they do in full. */
+    private static final float BENDS = 6f, BENT = 14f;
+
+    /**
+     * The line each drop runs along from bank to bank. Straight across it looks like a weir somebody built. A real lip wears back
+     * fastest where most of the water goes over, so it bows upstream in the middle (Gilbert 1907 on the Horseshoe Fall), and it breaks
+     * off along the joints of its rock, piece by piece. It never stands farther down than laid, only up to a quarter of the width
+     * farther up, so the water is still only lowered; and it is straight where the level is held close by: at the edge of the cell.
+     */
+    public static final class Lips {
+        /** The drops, downstream: where (m along the reach), how high (m), over which way (m) above and below the water runs along with them. */
+        private final float[] at, high, up, down;
+        /** How far (m) each stands back: at most in the middle of its bow, and by its joints; where that middle is (-1 to 1). */
+        private final float[] bow, uneven, middle;
+        /** The point of the river's middle each stands at (native px), the way the river takes over it (a unit vector), and its width (m). */
+        private final float[] ci, cj, ti, tj, wide;
+        /** The joints of each (-1 to 1 across the river), and how far (0 to 1) the piece after each stands back at its left and right end. */
+        private final float[][] joint, left, right;
+
+        private Lips(int m) {
+            at = new float[m];
+            high = new float[m];
+            up = new float[m];
+            down = new float[m];
+            bow = new float[m];
+            uneven = new float[m];
+            middle = new float[m];
+            ci = new float[m];
+            cj = new float[m];
+            ti = new float[m];
+            tj = new float[m];
+            wide = new float[m];
+            joint = new float[m][];
+            left = new float[m][];
+            right = new float[m][];
+        }
+
+        /** Those of a reach whose level is held at {@code held} (m along it, upwards, its ends among them), or null where it has no such drop. */
+        public static Lips of(RiverRouter.Reach r, float[] held) {
+            float bm = RiverRouter.RES / WorldScaleManager.getCurrentScale();   // (the world's, as in Sides)
+            int m = 0;
+            for (int k = 0; k + 1 < r.n; k++) if (drop(r, k)) m++;
+            if (m == 0) return null;
+            Lips l = new Lips(m);
+            m = 0;
+            for (int k = 0; k + 1 < r.n; k++) {
+                if (!drop(r, k)) continue;
+                float s = r.along[k], w = 2f * r.halfWidth[k], above = s - held[0], below = held[held.length - 1] - s, mouth = Float.MAX_VALUE;
+                for (int q = 1; q + 1 < held.length && held[q] <= s; q++) mouth = s - held[q];
+                l.at[m] = s;
+                l.high[m] = r.level[k] - r.level[k + 1];
+                // (never past the end of the reach nor half way to the next drop; and by the bank not past the mouth of what flows in there)
+                float free = Math.min(0.9f * above, m > 0 ? 0.5f * (s - l.at[m - 1]) : Float.MAX_VALUE);
+                float much = Math.min(RiverRouter.smoothstepPublic(clamp01((w / bm - BENDS) / (BENT - BENDS))), free / ((BOW + JOINTS) * w));
+                int salt = Math.round(4f * r.level[k]) * 64;
+                l.bow[m] = BOW * (0.8f + 0.2f * random(r, k, salt)) * w * much;
+                l.uneven[m] = Math.min(JOINTS * w * much, 0.9f * mouth);
+                l.middle[m] = 0.5f * random(r, k, salt + 1) - 0.25f;
+                l.up[m] = Math.min(w, above);
+                l.down[m] = Math.min(w, below);
+                l.ci[m] = r.i[k];
+                l.cj[m] = r.j[k];
+                l.wide[m] = w;
+                float di = SteepWater.at(r, r.i, s + 0.25f * w) - SteepWater.at(r, r.i, s - 0.25f * w);
+                float dj = SteepWater.at(r, r.j, s + 0.25f * w) - SteepWater.at(r, r.j, s - 0.25f * w), dl = Math.max(1e-6f, (float) Math.hypot(di, dj));
+                l.ti[m] = di / dl;
+                l.tj[m] = dj / dl;
+                l.pieces(m, r, k, salt, Math.max(PIECE, PIECE_LEAST * bm / w), Math.max(PIECES, 0.5f * PIECE_LEAST * bm / w));
+                m++;
+            }
+            return l;
+        }
+
+        /** The joints of drop m, {@code least} to {@code least + more} of the width apart. */
+        private void pieces(int m, RiverRouter.Reach r, int k, int salt, float least, float more) {
+            float[] j = new float[(int) Math.ceil(1f / least) + 1], a = new float[j.length], b = new float[j.length];
+            int n = 0;
+            for (float u = -1f; u < 1f - least && n < j.length; n++) {
+                j[n] = u;
+                a[n] = random(r, k, salt + 4 + 3 * n);
+                b[n] = clamp01(a[n] + 0.6f * (random(r, k, salt + 5 + 3 * n) - 0.5f));
+                u += 2f * (least + more * random(r, k, salt + 6 + 3 * n));
+            }
+            joint[m] = Arrays.copyOf(j, n);
+            left[m] = Arrays.copyOf(a, n);
+            right[m] = Arrays.copyOf(b, n);
+        }
+
+        private static float random(RiverRouter.Reach r, int k, int salt) {
+            return Waterfalls.hash(16.0 * r.i[k], 16.0 * r.j[k], salt);
+        }
+
+        /** How far (m) upstream of its place on the middle's course drop k stands, u of the half width from the middle (-1 to 1). */
+        public float back(int k, float u) {
+            float c = middle[k], v = (u - c) / (u < c ? -1f - c : 1f - c);
+            int q = Arrays.binarySearch(joint[k], u);
+            if (q < 0) q = Math.max(0, -q - 2);
+            float a = joint[k][q], b = q + 1 < joint[k].length ? joint[k][q + 1] : 1f, t = b > a ? clamp01((u - a) / (b - a)) : 0f;
+            return bow[k] * (1f - v * v) + uneven[k] * (left[k][q] + t * (right[k][q] - left[k][q]));
+        }
+
+        private static float ease(float x) {
+            return RiverRouter.smoothstepPublic(clamp01(x));
+        }
+
+        /**
+         * How far (m) along the river a column lies, native px (i, j) from the course's origin, where its nearest piece of the course says
+         * {@code s}: near a drop as far as it stands from the line across the river there. (Where
+         * the river widens, columns above a drop belong to the wider piece below it, and a bent lip ran on up the river in a slot.) A drop
+         * at the very start of the reach is left out: what lies above it is another river's.
+         *
+         * @param across in and out: how far (m) from the middle of the river, as {@code (i - i0) * dj - (j - j0) * di} is signed
+         */
+        public float along(float i, float j, float s, float[] across) {
+            // the nearest line above the column and the nearest below it
+            int above = -1, below = -1;
+            float a0 = 0f, b0 = 0f, a1 = 0f, b1 = 0f;
+            for (int k = 0; k < at.length; k++) {
+                if (up[k] <= 0f || Math.abs(s - at[k]) > 2f * wide[k]) continue;
+                float y = (i - ci[k]) * RiverRouter.RES, x = (j - cj[k]) * RiverRouter.RES, a = y * ti[k] + x * tj[k], b = y * tj[k] - x * ti[k];
+                if (a >= 0f && (above < 0 || a < a0)) {
+                    above = k;
+                    a0 = a;
+                    b0 = b;
+                } else if (a < 0f && (below < 0 || a > a1)) {
+                    below = k;
+                    a1 = a;
+                    b1 = b;
+                }
+            }
+            if (above < 0 && below < 0) return s;
+            int best = below < 0 || above >= 0 && a0 <= -a1 ? above : below;
+            float a = best == above ? a0 : a1, b = best == above ? b0 : b1, place = at[best] + a;
+            if (above >= 0 && below == above + 1) {
+                // between two lines, which need not run alongside: from one to the other
+                float f = a0 / Math.max(1e-3f, a0 - a1);
+                place = at[above] + f * (at[below] - at[above]);
+                b = b0 + f * (b1 - b0);
+            }
+            // half a width from the drop its nearest place counts again; in the river itself only where that is as far on the same side of it
+            float w = wide[best], by = s - at[best], out = Math.abs(b) / w;
+            float g = (1f - ease((Math.abs(a) / w - 0.35f) / 0.3f)) * (1f - ease(2f * out - 2f));
+            if (a * by <= 0f || Math.abs(by) < Math.abs(a)) g = Math.max(g, (1f - ease((Math.abs(a) / w - 1.2f) / 0.3f)) * (1f - ease((out - 0.55f) / 0.3f)));
+            g *= 1f - ease(2f * Math.abs(by) / w - 3f);
+            across[0] += g * (b - across[0]);
+            float to = s + g * (place - s), first = at[0] + 0.1f;
+            return up[0] <= 0f && s > first ? Math.max(first, to) : to;   // (above a drop at its start the reach has no water to give)
+        }
+
+        /**
+         * The place (m along the middle) whose level the water at s and u takes: the drops stand where they do across the river, the
+         * pools reach from one to the next. Farther from them than a width it is {@code other}.
+         */
+        public float way(float s, float u, float other) {
+            int k = Arrays.binarySearch(at, s);
+            if (k < 0) k = -k - 1;
+            float next = 0f;
+            for (; k < at.length; k++) {
+                next = at[k] - back(k, u);
+                if (next >= s) break;
+            }
+            float last = k > 0 ? at[k - 1] - back(k - 1, u) : 0f;
+            if (k > 0 && k < at.length && next - last <= down[k - 1] + up[k]) {
+                float a = at[k - 1] + 2f * LIP_M, b = at[k];
+                return a + (s - last) / Math.max(1e-3f, next - last) * (b - a);
+            }
+            float to = other;
+            if (k > 0) {
+                float t = RiverRouter.smoothstepPublic(clamp01((s - last) / Math.max(1e-3f, down[k - 1])));
+                to = Math.max(at[k - 1] + 2f * LIP_M, at[k - 1] + s - last + t * (to - (at[k - 1] + s - last)));
+            }
+            if (k < at.length) {
+                float ease = up[k] - (at[k] - next), t = RiverRouter.smoothstepPublic(clamp01((next - s) / Math.max(1e-3f, ease)));
+                to = Math.min(at[k], at[k] - next + s + t * (to - (at[k] - next + s)));
+            }
+            return to;
+        }
+
+        /**
+         * How far below the last drop above it a place lies on the middle's course: 0 at its foot, 1 as far from it as it is high (three
+         * blocks at the least) and more in the rest of its pool; -1 beyond that, a width below it.
+         */
+        public float foot(float s, float bm) {
+            int k = Arrays.binarySearch(at, s);
+            k = k >= 0 ? k - 1 : -k - 2;
+            return k < 0 || s - at[k] > down[k] ? -1f : (s - at[k]) / Math.max(3f * bm, high[k]);
+        }
+
+        private static float clamp01(float x) {
+            return Math.max(0f, Math.min(1f, x));
         }
     }
 

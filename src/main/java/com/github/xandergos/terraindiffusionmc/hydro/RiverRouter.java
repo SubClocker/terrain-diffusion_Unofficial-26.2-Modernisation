@@ -488,6 +488,8 @@ public final class RiverRouter {
         public float[] side;
         /** Relief version 7: deepest (m) the ground beside the channel may be cut, or null ({@link ValleyShape}). */
         public float[] cut;
+        /** How far (m) a river that falls from pool to pool stands under its even course, or null ({@link SteepWater}). */
+        public float[] under;
         /**
          * Diagnostics: how the reach was laid: 0 as before relief version 7, 1 down the finished
          * ground (relief version 7), 2 as before where relief version 7 could not (a ridge), 3 a
@@ -578,6 +580,7 @@ public final class RiverRouter {
             o.fill = fill;
             o.side = side;
             o.cut = cut;
+            o.under = under;
             o.kind = kind;
             o.oxbowAge = oxbowAge;
             o.meandered = meandered;
@@ -2350,8 +2353,8 @@ public final class RiverRouter {
         // (the falls are chosen among the courses as they lie in their valleys)
         CellRivers as = new CellRivers(ci, cj, new ArrayList<>(reaches), res.lakes, res.pondRise, res.info);
         ValleyShape.apply(as.reaches, fg, in(ci), in(cj), later);
-        for (SteepWater.Stretch f : Waterfalls.zones(as, bm)) steep.removeIf(s -> s.reach() == f.reach() && s.a() < f.b() && f.a() < s.b());
-        List<Reach> made = SteepWater.lay(reaches, steep, res.oi, res.oj, bm);
+        SteepWater.leaveFalls(steep, as, bm);
+        List<Reach> made = SteepWater.lay(reaches, steep, res.oi, res.oj, bm, as.reaches, fg == null ? null : fg::atCubic);
         if (made.isEmpty()) return null;
         res.notes.append(" [steep water ").append(made.size()).append("]");
         Reach[] laid = reaches.toArray(new Reach[0]), out = new Reach[laid.length];
