@@ -845,7 +845,7 @@ public final class GrowthCheck {
     }
 
     /** The game's lists, and a world whose list of places does not need the terrain models. */
-    static void prepare(String game) throws Exception {
+    public static void prepare(String game) throws Exception {
         com.github.xandergos.terraindiffusionmc.pipeline.StandInModels.files(Path.of(game));
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
@@ -875,7 +875,7 @@ public final class GrowthCheck {
     }
 
     /** The rolling country with its rivers, in a climate by its number, far and wide. */
-    static void country(int air) {
+    public static void country(int air) {
         ground = "country";
         seed = 100 + air;
         climate(CLIMATE[air]);

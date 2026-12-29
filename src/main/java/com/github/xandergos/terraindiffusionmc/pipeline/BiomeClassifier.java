@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.weather.Seasons;
 import com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 
@@ -1102,7 +1103,8 @@ public final class BiomeClassifier {
             case FEN -> x.t < 3f ? NO : 0.15f * inv(x.riverDist, 60, 200) - 0.05f;                            // alder carr: milder, by water
             case DEEPWATER_SWAMP -> x.tropical() ? NO : 0.25f * r(x.tpiS, -2, 3) - 0.1f;                     // bottomland: low rises
             // polar
-            case ICE_SHEET -> 0.15f * r(x.slope, 0.02f, 0.1f) - 0.1f;                                         // blue ice: wind-scoured slopes
+            case ICE_SHEET -> 0.15f * r(x.slope, 0.02f, 0.1f) - 0.1f                                          // blue ice: wind-scoured slopes,
+                    - (ExactPlaces.on() ? 0.3f * r(x.slope, 0.2f, 0.35f) + 0.1f * r(x.tpiS, 10, 40) : 0f);    // in worlds of 1:1 gentle ones only and no crests
             case ICE_SHELF -> 0.3f * r(x.t, -18, -8) - 0.15f;                                                 // melt ponds: mildest shelves
             case PACK_ICE -> 0.3f * inv(x.t, -14, -6) - 0.15f;                                                // multiyear ice: coldest
             case NUNATAKS -> 0.25f * inv(x.slope, 0.4f, 0.9f) - 0.1f;                                         // dry valleys: floors

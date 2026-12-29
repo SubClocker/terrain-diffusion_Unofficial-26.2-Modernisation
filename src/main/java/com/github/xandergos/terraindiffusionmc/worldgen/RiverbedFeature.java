@@ -7,6 +7,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.HeightmapData;
 import com.github.xandergos.terraindiffusionmc.pipeline.Riverbed;
 import com.github.xandergos.terraindiffusionmc.pipeline.Talus;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
@@ -81,6 +82,12 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
      */
     private static final int RING = BedStones.REACH + 1 + SHORE;
     private static final FastNoiseLite PATCH = noise(0x8EDB, 1f / 7f), ZONE = noise(0x20E5, 1f / 23f);
+    /** The damp strip of a metre world, blocks: as many metres as {@link #SHORE} blocks at scale 8. */
+    private static final int SHORE_METRES = 11;
+    /** Where the ground of a metre world's banks is damp: patches of 2 to 6 m. */
+    private static final FastNoiseLite DAMP = noise(0x3D61, 1f / 9f);
+    /** Which ground lies in them: up to four kinds take turns along one wave, so it has to be longer than {@link #PATCH}'s. */
+    private static final FastNoiseLite DAMP_KIND = noise(0x51C7, 1f / 15f);
 
     /** The character of the country a river runs through. */
     private enum Climate { ARID, COLD, TEMPERATE, WET }
@@ -91,7 +98,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
 
     /** The chunk and the ring of columns round it, from the terrain tiles. */
     private static final class Window {
-        final int n = 16 + 2 * RING, x0, z0;
+        final int ring = WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE ? Math.max(RING, SHORE_METRES) : RING, n = 16 + 2 * ring, x0, z0;
         /** Top water block, {@link Integer#MIN_VALUE} where there is no river or lake water. */
         final int[] wTop = new int[n * n];
         /** Current: angle in the high byte, strength in the low; 0 in a lake. */
@@ -106,8 +113,8 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         short[] talus;
 
         Window(int cx, int cz) {
-            x0 = cx - RING;
-            z0 = cz - RING;
+            x0 = cx - ring;
+            z0 = cz - ring;
         }
 
         int k(int x, int z) {
@@ -192,6 +199,10 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
                 } else if (win.bar[k]) {
                     placed |= barGround(level, pos, x, z, top, nearestFlow(win, x, z), win.bed[k], cl);
                 } else {
+                    if (WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE) {
+                        placed |= shoreMetres(level, pos, x, z, top, win, cl);
+                        continue;
+                    }
                     int[] near = nearestWater(win, x, z);
                     if (near != null) placed |= shoreGround(level, pos, x, z, top, near[0], near[2], cl, seed);
                 }
@@ -293,6 +304,41 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         level.setBlock(pos, dampGround(cl, PATCH.at(x, z), ZONE.at(x, z)), 2);
         return true;
     }
+
+    /**
+     * The damp ground of a metre world. There a block is small against a patch of mud: rolled for each block by itself, as above, the bank
+     * becomes a chequerboard. The strip is as wide in metres and as much of it is damp, but in patches.
+     */
+    private boolean shoreMetres(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int top, Window win, Climate cl) {
+        int best = Integer.MAX_VALUE, wl = 0;
+        for (int oz = -SHORE_METRES; oz <= SHORE_METRES; oz++) {
+            for (int ox = -SHORE_METRES; ox <= SHORE_METRES; ox++) {
+                int d = ox * ox + oz * oz;
+                if (d >= best || d > SHORE_METRES * SHORE_METRES || !win.water(x + ox, z + oz)) continue;
+                best = d;
+                wl = win.wTop[win.k(x + ox, z + oz)];
+            }
+        }
+        int above = top - wl;
+        if (best == Integer.MAX_VALUE || above < 0 || above > 2 || !damp(x, z, (float) Math.sqrt(best), above)) return false;
+        if (!shoreSoil(level.getBlockState(pos.set(x, top, z)))) return false;
+        level.setBlock(pos, dampKind(cl, x, z), 2);
+        return true;
+    }
+
+    private static BlockState dampKind(Climate cl, int x, int z) {
+        return dampGround(cl, DAMP_KIND.at(x, z), ZONE.at(x, z));
+    }
+
+    /** Whether a metre world's bank is damp {@code dist} metres from the water and {@code above} metres over it. */
+    static boolean damp(int x, int z, float dist, int above) {
+        float chance = Math.max(0f, 1f - dist * (0.8f / SHORE_METRES)) * (above == 2 ? 0.6f : 1f);
+        // (the noise's values are not spread evenly; this makes them so, near enough that the share is the chance)
+        float v = DAMP.at(x, z);
+        return 0.5f + 0.5f * (float) Math.tanh(DAMP_SPREAD * v) < chance;
+    }
+
+    private static final float DAMP_SPREAD = 1.9f;
 
     // ------------------------------------------------------------------
     // Pass 2: rocks and driftwood

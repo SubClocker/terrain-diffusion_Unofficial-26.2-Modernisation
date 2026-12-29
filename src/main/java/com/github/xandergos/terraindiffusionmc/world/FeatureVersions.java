@@ -59,6 +59,7 @@ public final class FeatureVersions {
         WorldPatches.set(WorldPatches.CURRENT);
         WorldCastles.set(WorldCastles.CURRENT);
         WorldStructures.set(WorldStructures.pendingOrDefault());
+        RecreatedWorld.applyLand();
     }
 
     /** A played world without saved settings: the classic versions. */
@@ -89,6 +90,7 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.CURRENT);
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.CURRENT);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.pendingOrDefault());
+        RecreatedWorld.take();
     }
 
     /** Stores the classic versions in the settings of a played world that had none. */

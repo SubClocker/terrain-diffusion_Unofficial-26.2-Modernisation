@@ -1026,4 +1026,14 @@ public final class HydroNetwork {
         if (WorldTerrain.naturalRivers()) return (float) Math.pow(Math.max(q, 0f), 0.45);
         return 0.4f * (float) Math.pow(Math.max(q, 0f), 0.4);
     }
+
+    /**
+     * Depth (m) of the bed at the centre line, pools and bends come on top. In a world of 1 block = 1 metre a river is as deep as real ones,
+     * 0.4 Q^0.4 on average over its width (6 m^3/s: 0.8 m; 200: 3.3 m; 1000: 6.3 m); the bed of a straight stretch is h (1 - u^6), 6/7 h on
+     * average, so the middle gets 7/6 of that. Everywhere else it is {@link #depth}. Only the bed goes by it: the water's level, how far a river
+     * has cut into the land and its lakes stay with {@link #depth}.
+     */
+    public static float bedDepth(float q) {
+        return com.github.xandergos.terraindiffusionmc.world.ExactPlaces.on() ? 0.467f * (float) Math.pow(Math.max(q, 0f), 0.4) : depth(q);
+    }
 }

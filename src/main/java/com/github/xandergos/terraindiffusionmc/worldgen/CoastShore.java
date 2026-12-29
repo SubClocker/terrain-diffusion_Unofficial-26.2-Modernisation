@@ -119,6 +119,13 @@ public final class CoastShore {
                 }
                 return GRAVEL;
             }
+            case CoastStep.FROST_STRAND: {
+                // gravel, and in patches the angular stones that the frost has split off the rock behind
+                if (d > 3) return null;
+                float h = hash01(x, z, 5);
+                if (d > 0 || h >= (patch(x, z) > 0.15f ? 0.55f : 0.2f)) return GRAVEL;
+                return volc ? BLACKSTONE : hash01(x, z, 11) < 0.6f ? COBBLE : ANDESITE;
+            }
             case CoastStep.GREY_DUNE: {
                 if (d > 4) return null;
                 float n = patch(x, z) + 0.25f * (hash01(x, z, 7) - 0.5f);

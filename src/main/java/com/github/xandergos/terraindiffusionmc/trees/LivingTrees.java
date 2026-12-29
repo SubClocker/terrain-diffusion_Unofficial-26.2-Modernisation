@@ -118,7 +118,9 @@ public final class LivingTrees {
 
     public static void register() {
         ServerChunkEvents.CHUNK_LOAD.register((level, chunk, fresh) -> {
-            if (level.dimension() == Level.OVERWORLD && chunk.hasAttached(TREES)) watch(level).add(chunk);
+            if (level.dimension() != Level.OVERWORLD || !chunk.hasAttached(TREES)) return;
+            TreeLife.opened(chunk.getAttached(TREES), level.getGameTime());
+            watch(level).add(chunk);
         });
         ServerChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> {
             Watch w = WATCH.get(level);
@@ -234,7 +236,7 @@ public final class LivingTrees {
         t.years = years;
         t.full = full;
         t.height = height;
-        t.flags = flags;
+        t.flags = flags | TreeRecord.OWN_YEARS;
         if (level instanceof ServerLevel s) t.seen = s.getGameTime();
         TreeRecord.Trees all = of(chunk, true);
         all.list.removeIf(o -> o.x == t.x && o.z == t.z && o.y == t.y);

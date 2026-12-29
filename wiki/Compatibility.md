@@ -21,6 +21,7 @@ What Terrain Diffusion (unofficial 26.2 modernisation) needs, which other mods i
 | **Fabric API** | 0.152.2+26.2 or newer for 26.2, **required** |
 | **Java** | **25** or newer (Minecraft 26.x requires it) |
 | RAM | about 2.8 GB for the models, on top of Minecraft's memory allocation and outside it (measured with the models on the CPU). Only with `inference.offload_models=true`, about 1.1 GB inside the allocation |
+| Minecraft's memory allocation | 4 GB is comfortable, 2 GB is tight. Besides Minecraft itself the mod keeps its land in there: about 850 MB after ten minutes of flight and two places on the Explorer's map (one test run without the game: an Earth-sized planet at scale 8, a view of 16 chunks, stand-ins for the terrain models) |
 | VRAM | about 1.5 to 2.5 GB on GPU builds (see `inference.offload_models` on [[All Settings]]) |
 | Disk / network | the models (about 2.3 GB) are downloaded on the first launch, so start the game online at least once |
 

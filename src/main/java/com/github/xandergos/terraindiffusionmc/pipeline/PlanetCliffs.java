@@ -51,6 +51,8 @@ final class PlanetCliffs {
     /** Stride (native pixels) of the lattice the hint is read on. */
     static final int HS = 8;
     private static final float PX = 30f;
+    /** Metre worlds: rise of the strand between the water and the foot of a cliff (chosen, no source). */
+    private static final float STRAND = 1f / 50f;
     /** Calls, tiles changed and time (ns): {calls, changed, total ns}. */
     public static final long[] TIMES = new long[3];
 
@@ -89,6 +91,8 @@ final class PlanetCliffs {
     static void apply(float[][] up, int scale, int upI0, int upJ0, float[] nat, int nH, int nW, int ni0, int nj0,
                       int ti0, int tj0, int ti1, int tj1, int keepPx, PlanetMap pm, RiverRouter router) {
         if (!ON || pm == null || pm.orogeny == null || scale < 2) return;
+        // with larger blocks the strip before a cliff is one level with the sea; at a metre a block it would be a plate, up to 140 m wide
+        boolean metre = scale == com.github.xandergos.terraindiffusionmc.world.WorldScaleManager.METRE;
         long t0 = System.nanoTime();
         TIMES[0]++;
         int uH = up.length, uW = up[0].length;
@@ -275,20 +279,26 @@ final class PlanetCliffs {
                 }
                 // the cliffed coast
                 float H = w00 * hc[q] + w01 * hc[q + 1] + w10 * hc[q + RW] + w11 * hc[q + RW + 1];
+                float foot = 0f, in = Math.min(1f, e / 0.75f);
                 if (H > 0.5f) {
                     float x = PX * (w00 * dist[q] + w01 * dist[q + 1] + w10 * dist[q + RW] + w11 * dist[q + RW + 1]);
                     float t = w00 * toe[q] + w01 * toe[q + 1] + w10 * toe[q + RW] + w11 * toe[q + RW + 1];
                     float xx = x - t;
+                    if (metre && x > 0f) {
+                        foot = STRAND * Math.min(x, t) * smooth(0.5f, 5f, H);
+                        in = Math.min(1f, x / 10f);
+                        if (xx <= 0f && foot > g) g = foot;
+                    }
                     if (xx > 0f && x < REACH_M) {
                         float k = w00 * face[q] + w01 * face[q + 1] + w10 * face[q + RW] + w11 * face[q + RW + 1];
                         float f = w00 * top[q] + w01 * top[q + 1] + w10 * top[q + RW] + w11 * top[q + RW + 1];
                         float wf = H * k, uu = xx / wf;
                         float xb0 = t + wf + 60f, xb1 = Math.min(REACH_M, xb0 + Math.max(450f, 8f * H));
-                        float T = H * rise(uu) * (1f + 0.12f * f * smooth(0.6f, 1.6f, uu)) * (1f - smooth(xb0, xb1, x));
+                        float T = (foot + H * rise(uu) * (1f + 0.12f * f * smooth(0.6f, 1.6f, uu))) * (1f - smooth(xb0, xb1, x));
                         if (T > g) g = T;
                     }
                 }
-                float lift = (g - e) * Math.min(1f, e / 0.75f);
+                float lift = (g - e) * in;
                 if (lift <= 0.01f) continue;
                 if (rd != null) {
                     float d = w00 * rd[q] + w01 * rd[q + 1] + w10 * rd[q + RW] + w11 * rd[q + RW + 1];
@@ -324,7 +334,7 @@ final class PlanetCliffs {
      * at most {@link #RIVER_PX} pixels away (elsewhere, and outside those rows and columns, far); null when there is
      * no water within reach.
      */
-    private static float[] riverDistance(RiverRouter router, float[] nat, int nH, int nW, int ni0, int nj0,
+    static float[] riverDistance(RiverRouter router, float[] nat, int nH, int nW, int ni0, int nj0,
                                          int li0, int lj0, int RH, int RW, int k0, int m0, int k1, int m1) {
         if (router == null || k0 >= k1 || m0 >= m1) return null;
         float far = RIVER_PX * PX;
