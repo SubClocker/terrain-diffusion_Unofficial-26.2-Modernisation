@@ -535,7 +535,8 @@ The map explorer's previews of other seeds are not kept.
   the pair turned towards that trench and off the collision.
 - **High plateaus are rougher than Earth's, and too high in cold latitudes.** Limits were set before the flow in the hot
   crust was judged; it misses those marked with a star. Heights are means over 7.7 km cells; the scatter is that of the
-  cells about their mean over 100 km.
+  cells about their mean over 100 km. This first table is the surface as the erosion leaves it, before volcanoes and other
+  landforms are set on it; what the worlds get is in the second one.
 
   | | Limit | Earth | World 5225971578199142948 | World 1669759442707265981 without the flow | with it |
   |---|---|---|---|---|---|
@@ -545,6 +546,15 @@ The map explorer's previews of other seeds are not kept.
   | Highest mean over 100 km | at most 5,700 m | 5,522 m | 5,613 m | 5,822 m* | 5,898 m* |
   | Largest nearly flat piece above 5,400 m | at most 2,000 km² | 152 | 526 | 644 | 2,895* |
   | Way down from 4,000 to 1,000 m, steepest quarter of the edges | at most 5 % wider with the flow | | 99 km (99 without) | 81 km | 88 km* |
+
+  | What the worlds get (within 56 degrees of the equator) | Limit | Earth | World 5225971578199142948 | World 1669759442707265981 |
+  |---|---|---|---|---|
+  | Scatter at 5,000-5,500 m | 190-290 m | 238 m | 374 m* | 377 m* |
+  | Ground above 6,000 m | at most 20,000 km² | 5,000 | 23,000* | 22,000* |
+
+  So the high plateaus stay more than half as rough again as Earth's, and there is four to five times as much ground above 6,000 m.
+  Cold ranges get no extra glacial ridges and troughs here: the erosion has cut the valleys of this size already, and with both
+  the scatter was 424 and 464 m.
 
   Two causes were found. Rivers cut into the plateaus: ground they lower by less than 25 m/Myr scatters like Earth's
   (250 and 299 m against 258, 100-200 km from low ground), ground they lower faster by about 400 m. And beyond 40 degrees

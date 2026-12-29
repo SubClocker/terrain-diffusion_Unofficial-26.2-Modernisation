@@ -488,6 +488,15 @@ final class PlanetLandforms implements java.io.Serializable {
      * ranges and plateaus are changed in place where a province replaces them.
      */
     void apply(double col, double row, double[] pu, double[] r) {
+        apply(col, row, pu, r, false);
+    }
+
+    /**
+     * @param cut whether the ranges were cut by rivers at this map's own resolution (the large relief): their valleys
+     *            and ridges are there, and the glacial ones are not laid over them a second time. (With both, cells
+     *            about 5,000-5,500 m scattered by 424 and 464 m on two planets instead of 374 and 377, Earth's by 238.)
+     */
+    void apply(double col, double row, double[] pu, double[] r, boolean cut) {
         double rugMul = 1, add = 0, a = r[0], b = r[1], env = r[2], plat = r[5];
         // the grid frame
         double px = pu[0] * cosShift + pu[1] * sinShift, py = pu[1] * cosShift - pu[0] * sinShift, pz = pu[2];
@@ -584,7 +593,7 @@ final class PlanetLandforms implements java.io.Serializable {
         double gl = 0;
         if (glac && env > 500) {
             gl = PlanetMap.bilinear(gCold, col, row) * smooth(700, 1800, env);
-            if (gl > 0) b *= 1 + gl * 0.6 * (Math.pow(0.5 + 0.5 * sph(nGlac, pu, 0), 2.2) - GLAC_MEAN);
+            if (gl > 0 && !cut) b *= 1 + gl * 0.6 * (Math.pow(0.5 + 0.5 * sph(nGlac, pu, 0), 2.2) - GLAC_MEAN);
         }
         r[0] = a;
         r[1] = b;

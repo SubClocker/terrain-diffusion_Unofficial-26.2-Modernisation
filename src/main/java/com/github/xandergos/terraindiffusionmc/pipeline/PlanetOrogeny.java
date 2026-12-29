@@ -827,7 +827,7 @@ final class PlanetOrogeny implements java.io.Serializable {
         // a cliffed coast stands high from the shore on: a coastal upland of 100 to 500 m, uneven along the coast
         else if (cliff > 0.05) a = Math.max(a, cliff * (110 + 420 * smooth(-0.35, 0.4, sph(nBelt, pu, 97))) * (0.85 + 0.3 * sph(nH1, pu)) - Math.max(0, base + env));
         double[] r = {a, env, Math.max(0, env), 0, 1, plat, 0};
-        if (landforms != null && open > 1e-3) landforms.apply(col, row, pu, r);
+        if (landforms != null && open > 1e-3) landforms.apply(col, row, pu, r, fine > 0);
         // (a province that replaces the plateau takes it out of the relief)
         // (the eroded surface already comes down to its coasts: only the polar regions take it away)
         double rise = fine > 0 ? latWeight(row) * env + open * (r[1] - env - (plat - r[5])) : open * (r[1] - (plat - r[5]));
