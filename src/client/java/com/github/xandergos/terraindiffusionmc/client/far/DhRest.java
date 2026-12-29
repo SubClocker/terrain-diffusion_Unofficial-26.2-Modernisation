@@ -20,8 +20,8 @@ import org.slf4j.LoggerFactory;
 final class DhRest {
     private static final Logger LOG = LoggerFactory.getLogger(DhRest.class);
     private static final String WHO = "Terrain Diffusion, world of 1 block = 1 metre";
-    /** The most blocks from the lowest to the highest that the game allows by itself; Distant Horizons can count to 4,096. */
-    private static final int ORDINARY = 4064;
+    /** The lowest bottom of a world that the game allows by itself. (What Distant Horizons calls the highest block is the number of blocks from the bottom to the top.) */
+    private static final int LOWEST = -2032;
     private static volatile boolean resting, failed;
 
     private DhRest() {
@@ -54,7 +54,7 @@ final class DhRest {
     }
 
     private static void look(IDhApiLevelWrapper level) {
-        if (level.getMaxHeight() - level.getMinHeight() <= ORDINARY || resting) return;
+        if (level.getMinHeight() >= LOWEST || resting) return;
         // (before Iris hears of it: it loads the pack anew when Distant Horizons stops drawing, and that once is to do for both)
         if (level.getLevelType() == EDhApiLevelType.SERVER_LEVEL) FarView.metres();
         IDhApiConfig configs = DhApi.Delayed.configs;
@@ -63,7 +63,7 @@ final class DhRest {
                 & configs.graphics().renderingEnabled().setValue(false, WHO);
         resting = true;
         if (!done) throw new IllegalStateException("its settings cannot be overridden");
-        LOG.info("Distant Horizons rests in this world: it is {} blocks high", level.getMaxHeight() - level.getMinHeight());
+        LOG.info("Distant Horizons rests in this world: its bottom lies at {}", level.getMinHeight());
     }
 
     private static void giveBack() {
