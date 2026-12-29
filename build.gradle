@@ -635,6 +635,16 @@ def treeYearsCheck = tasks.register('treeYearsCheck', JavaExec) {
 }
 check.dependsOn treeYearsCheck
 
+// The colours of grass, leaves and water in every biome, alone and beside others, through the colour blend (some seconds; see the class).
+def biomeTintCheck = tasks.register('biomeTintCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a blended biome colour lies outside its biomes\' own, such as black grass in a swamp.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.tint.BiomeTintCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn biomeTintCheck
+
 // What the server's thread asks of the terrain may not wait for a tile that is not at hand (half a minute; see the class).
 def serverWaitsCheck = tasks.register('serverWaitsCheck', JavaExec) {
     group = 'verification'
