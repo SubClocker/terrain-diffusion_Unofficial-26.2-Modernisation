@@ -431,6 +431,8 @@ time of the terrain models, which is far longer, is in none of these numbers.
 
 - The finest shape is about 7.5 m for hills (3.75 m in badlands) and one block for rock faces. Smaller rills, single
   boulders and overhangs deeper than a few blocks are not part of this model.
+- Alcoves in preview 40 are those of preview 39. Hollows that follow the layers of the rock were tried and came out too rarely:
+  18 of 82 expected ones at 3.75 m a block.
 - Real rock faces are rougher than these at 15 m (half as rough in the Canyonlands), the badlands less steep than real
   ones (2 % over 45° for 8 %), and the very steepest ground (over 70°) is still scarcer than in the
   Canyonlands or the Grand Canyon.
