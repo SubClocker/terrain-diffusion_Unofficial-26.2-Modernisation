@@ -92,11 +92,37 @@ public final class SteepWaterCheck {
         check(down <= (high + 1) * bm, "%s: lowered by one drop at most (%.1f m of %.1f)", name, down, high * bm);
         check(x.level[0] == r.level[0] && x.level[x.n - 1] == r.level[r.n - 1], "%s: the levels of its ends stay", name);
         if (drops > 1) check(least >= SteepWater.LEAST_POOL * bm - 1.01f * bm && most <= Math.max((1.5f + 2f * SteepWater.UNEVEN * 1.5f) * w, 2f * SteepWater.LEAST_POOL * bm) * 1.5f, "%s: pools of a length", name);
+        if (drops > 0) banks(name, r, x, steep, bm, end);
         // laid once more, nothing is left to do
         List<Reach> again = new ArrayList<>(all);
         if (steep.isEmpty()) check(x == r, "%s: left as it was", name);
         List<SteepWater.Stretch> more = SteepWater.stretches(again, bm);
         if (!Boolean.getBoolean("fault")) for (SteepWater.Stretch t : more) if (!SteepWater.drops(x, t.a() - 1f, t.b(), bm)) check(false, "%s: steep water left over at %.0f m", name, t.a());
+    }
+
+    /** The land beside it: at the water it goes by the pool, away from it there is no wall where the water drops, and it climbs to nothing the river was not at before. */
+    private static void banks(String name, Reach r, Reach x, List<SteepWater.Stretch> steep, float bm, float end) {
+        SteepWater.Sides sides = SteepWater.Sides.of(x, bm);
+        float wall = 0f, over = 0f, off = 0f, across = 0f;
+        for (float s = bm; s < end; s += bm) {
+            float up = at(x, s - bm), here = at(x, s);
+            off = Math.max(off, Math.abs(side(sides, s, 0f, here) - here));
+            for (int o = 1; o < 60; o++) {
+                float out = o * bm, a = side(sides, s - bm, out, up), b = side(sides, s, out, here);
+                // (rock stands beside a drop as far as two thirds of its height)
+                if (out > (up - here) / SteepWater.ROCK) wall = Math.max(wall, Math.abs(a - b));
+                across = Math.max(across, Math.abs(b - side(sides, s, out - bm, here)));
+                over = Math.max(over, b - at(r, Math.max(0f, s - 4f * r.halfWidth[0])));
+            }
+        }
+        check(off == 0f, "%s: by the water its banks go by the pool (%.2f m)", name, off);
+        check(wall <= 3f * bm, "%s: no wall of over 3 blocks beside it but the rock at a drop (%.1f blocks)", name, wall / bm);
+        check(across <= 2f * bm, "%s: its banks rise from the water by no wall (%.1f blocks)", name, across / bm);
+        check(over <= 0.01f, "%s: its banks go by no level but its own (%.2f m)", name, over);
+    }
+
+    private static float side(SteepWater.Sides sides, float s, float out, float level) {
+        return Boolean.getBoolean("walls") ? level : sides.level(s, out, level);
     }
 
     public static void main(String[] args) throws Exception {

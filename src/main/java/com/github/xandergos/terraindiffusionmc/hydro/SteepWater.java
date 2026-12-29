@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.hydro;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -20,7 +21,7 @@ import java.util.List;
  * <p>A short stretch gets one drop. Where {@link Waterfalls} makes a fall, that stays as it is. Worlds of one block to the metre
  * are left out: two blocks are a riffle there.
  */
-final class SteepWater {
+public final class SteepWater {
     /** Fall (m) within the river's own width from which on it comes down in drops and pools; at least a block, too, or there are no sills to gather. */
     static final float WITHIN_M = 3.75f;
     /** Narrowest river (m, and blocks) that does: on a brook a block wide every sill is a little fall already. */
@@ -189,10 +190,63 @@ final class SteepWater {
         return x;
     }
 
+    /** Steepest the land beside a pool rises towards the next one above, by its distance from the water: the rock beside a drop ends within its height over this. */
+    static final float ROCK = 1.5f;
+    /** Below a drop the land beside a pool begins to rise like that a little farther from the water with every so many metres downstream. */
+    private static final float FLOOR = 3f;
+
+    /**
+     * The land beside a river that drops from pool to pool. By the water it follows each pool, but a valley's sides know nothing of
+     * where the water drops: farther out they run on evenly, from the level above a drop to that above the next, as they did beside
+     * the water before. Only at the drop itself does a wall of rock stand beside it, no longer than two thirds of its height.
+     */
+    public static final class Sides {
+        /** The drops, downstream: where (m along the reach), how high (m), how far it is to the next. */
+        private final float[] at, high, way;
+
+        private Sides(float[] at, float[] high, float[] way) {
+            this.at = at;
+            this.high = high;
+            this.way = way;
+        }
+
+        /** Those of a reach, or null where it has no such drop. */
+        public static Sides of(RiverRouter.Reach r, float bm) {
+            int m = 0;
+            for (int k = 0; k + 1 < r.n; k++) if (drop(r, k, bm)) m++;
+            if (m == 0) return null;
+            float[] at = new float[m], high = new float[m], way = new float[m];
+            m = 0;
+            for (int k = 0; k + 1 < r.n; k++) {
+                if (!drop(r, k, bm)) continue;
+                at[m] = r.along[k];
+                high[m] = r.level[k] - r.level[k + 1];
+                way[m] = Math.max(LEAST_POOL * bm, 2f * APART * r.halfWidth[k]);
+                if (m > 0) way[m - 1] = Math.min(way[m - 1] * 1.5f, at[m] - at[m - 1]);
+                m++;
+            }
+            return new Sides(at, high, way);
+        }
+
+        /** The level (m) the land {@code out} metres from the water goes by at s (m along the reach), where the water stands at {@code level}. */
+        public float level(float s, float out, float level) {
+            if (!(out > 0f) || !(s > at[0])) return level;
+            int k = Arrays.binarySearch(at, s);
+            k = k >= 0 ? k - 1 : -k - 2;
+            float d = s - at[k];
+            return level + Math.max(0f, Math.min(high[k] * (1f - d / way[k]), ROCK * (out - d / FLOOR)));
+        }
+    }
+
+    /** Whether the reach drops as laid here between vertex k and the next. */
+    private static boolean drop(RiverRouter.Reach r, int k, float bm) {
+        return r.along[k + 1] - r.along[k] < 2f * LIP_M && r.level[k] - r.level[k + 1] > bm;
+    }
+
     /** Whether reach r drops as laid here anywhere from {@code a} to {@code b} (m along it). */
     static boolean drops(RiverRouter.Reach r, float a, float b, float bm) {
         for (int k = 0; k + 1 < r.n; k++) {
-            if (r.along[k] >= a && r.along[k] <= b && r.along[k + 1] - r.along[k] < 2f * LIP_M && r.level[k] - r.level[k + 1] > bm) return true;
+            if (r.along[k] >= a && r.along[k] <= b && drop(r, k, bm)) return true;
         }
         return false;
     }
