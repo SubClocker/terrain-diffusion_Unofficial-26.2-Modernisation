@@ -3,7 +3,6 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
 import com.github.xandergos.terraindiffusionmc.village.building.Stonework;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
-import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -637,16 +636,17 @@ abstract class PlanStreets extends PlanMarket {
 
     private void flood(int x, int z, byte id) {
         if (!t.in(x, z) || t.wet(x, z)) return;
-        IntArrayFIFOQueue q = new IntArrayFIFOQueue();
-        q.enqueue(t.i(x, z));
-        bank[t.i(x, z)] = id;
-        while (!q.isEmpty()) {
-            int i = q.dequeueInt(), cx = i % t.w, cz = i / t.w;
+        int[] q = new int[t.w * t.h];   // every column comes to it once at most
+        int n = 1;
+        q[0] = t.i(x, z);
+        bank[q[0]] = id;
+        for (int k = 0; k < n; k++) {
+            int i = q[k], cx = i % t.w, cz = i / t.w;
             for (int d = 0; d < 4; d++) {
                 int nx = cx + (d == 0 ? 1 : d == 1 ? -1 : 0), nz = cz + (d == 2 ? 1 : d == 3 ? -1 : 0), j = nz * t.w + nx;
                 if (nx < 0 || nz < 0 || nx >= t.w || nz >= t.h || bank[j] != 0 || t.wy[j] != Terrain.DRY) continue;
                 bank[j] = id;
-                q.enqueue(j);
+                q[n++] = j;
             }
         }
     }
