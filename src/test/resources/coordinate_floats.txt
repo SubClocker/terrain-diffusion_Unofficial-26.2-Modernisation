@@ -59,6 +59,7 @@ hydro/RiverRouter.java | lowerToStreams | 2 | counted from the corner of a squar
 hydro/RiverRouter.java | markLake | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | meanderBelt | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | meetEntries | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | moved | 2 | from one square of 16 cells to the one beside it (RiverRouter.frame): both count from a corner near by
 hydro/RiverRouter.java | ni | 1 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | nj | 1 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | onFloor | 6 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
@@ -122,7 +123,6 @@ pipeline/PlanetMap.java | field | 1 | no place: a weight or a height
 pipeline/PlanetMap.java | reliefWeight | 1 | no place: a weight or a height
 pipeline/PlanetOrogeny.java | raise | 1 | no place: a height, between cells of 7.7 km
 pipeline/PlanetOrogeny.java | rugged | 1 | no place: a share, between cells of 7.7 km
-pipeline/PlanetTectonics.java | plumes | 2 | no place: a share that falls with the distance from a middle
 pipeline/Reefs.java | blocks | 1 | no place: the height of the reef
 pipeline/Reefs.java | piece | 1 | no place: the height of the reef
 pipeline/Reefs.java | share | 1 | no place: a share of the ground, from the distance to the ring
@@ -220,3 +220,4 @@ worldgen/periglacial/TileTerrain.java | heightM | 1 | no place: a height read fr
 worldgen/rock/RockHistory.java | home | 6 | no place: age, height above a bed's base, how thick the bed is, and a direction of length 1, worked out in double
 worldgen/rock/RockHistory.java | point | 2 | no place: distance to a fault (up to 500 m) and how broken the rock is, worked out in double
 worldgen/soil/SoilInputs.java | heightM | 1 | no place: a height read from the tile, or a place within it
+pipeline/SpringField.java | placed | 2 | no place: the warmth of a spring, from the height and the climate there

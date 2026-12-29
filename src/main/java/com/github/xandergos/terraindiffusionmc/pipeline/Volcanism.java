@@ -850,17 +850,14 @@ public final class Volcanism {
         }
     }
 
-    /** The endless field as the world of a seed has it. */
-    static Field endless(long seed) {
-        return ENDLESS;
-    }
-
     /**
      * Place (km) in the endless field of the origin of a seed's endless world. Whoever reads the field's parts by themselves (the
      * three methods below) adds it to a place in the world first.
      */
     static double[] endlessOrigin(long seed) {
-        return new double[]{0, 0};
+        if (!WorldRock.history()) return new double[]{0, 0};
+        Moved m = new Moved(seed);
+        return new double[]{m.x0, m.z0};
     }
 
     /** Geothermal fields {x, z (m), whether CO2-rich} in the square of column cj and row ci of {@code side} metres of the endless world with this {@link #endlessOrigin}. */

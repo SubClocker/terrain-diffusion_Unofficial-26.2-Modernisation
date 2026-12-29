@@ -159,6 +159,7 @@ public final class SpringFieldCheck {
 
     /** In endless worlds the springs of geothermal fields lie where the biomes see those fields, wherever the seed has moved them. */
     private static void volcanoes() {
+        com.github.xandergos.terraindiffusionmc.world.WorldRock.set(com.github.xandergos.terraindiffusionmc.world.WorldRock.HISTORY);   // (only there the seed moves them)
         long seed = 4242;
         SpringField.World w = SpringField.endless(seed, 1);
         Volcanism.Field field = Volcanism.endless(seed);
