@@ -519,7 +519,7 @@ final class RiverCarver {
                                     if (key < kOld) {
                                         if (near.rid[p] >= 0 && kOld < near.best2[p]) {
                                             near.demote(p, v4, v7);
-                                            if (sides != null) near.level2[p] = beside(sides, near, null, p, near.level2[p]);
+                                            if (sides != null) beside(sides, near, p);
                                         }
                                     } else {
                                         if (key < near.best2[p]) {
@@ -529,12 +529,12 @@ final class RiverCarver {
                                             near.cap2[p] = capHere;
                                             if (v7) {
                                                 near.level2[p] = lerp(from, r.level[k + 1], t);
-                                                if (sides != null && sides[id] != null) near.level2[p] = sides[id].level(lerp(r.along[k], r.along[k + 1], t), d - hw, near.level2[p]);
                                                 near.reach2[p] = reach;
                                                 near.fill2[p] = r.fill == null ? 0f : lerp(r.fill[k], r.fill[k + 1], t);
                                                 near.plain2[p] = r.plain == null ? -1f : lerp(r.plain[k], r.plain[k + 1], t);
                                                 near.side2[p] = r.side == null ? 0f : lerp(r.side[k], r.side[k + 1], t);
                                                 near.cut2[p] = r.cut == null ? 1e6f : lerp(r.cut[k], r.cut[k + 1], t);
+                                                if (sides != null) beside(sides[id], near, p, lerp(r.along[k], r.along[k + 1], t), d - hw);
                                                 near.slope2[p] = slope;
                                                 near.outer2[p] = outer(lerp(r.curvature[k], r.curvature[k + 1], t), near.hw2[p],
                                                         lerp(r.detail[k], r.detail[k + 1], t), (pi - ai) * dj - (pj - aj) * di);
@@ -1552,13 +1552,31 @@ final class RiverCarver {
         return sides;
     }
 
-    /** The level (m) the land at a pixel goes by, beside a river whose water stands at {@code level} there ({@link SteepWater.Sides}). */
+    /**
+     * The level (m) the land at a pixel goes by, beside a river whose water stands at {@code level} there ({@link SteepWater.Sides}); as far as
+     * the land goes by a deeper one than the river's even course, it may be cut that much deeper.
+     */
     private static float beside(SteepWater.Sides[] sides, Near near, Rapids steps, int p, float level) {
         int id = near.rid[p];
         if (id >= sides.length || sides[id] == null) return level;
         float s = near.along[p];
         if (steps != null) s = steps.shifted(s, Math.max(-1f, Math.min(1f, near.nl[p] / near.hw[p])));
-        return sides[id].level(s, near.d[p] - near.hw[p], level);
+        float under = sides[id].under(s, near.d[p] - near.hw[p]);
+        near.cut[p] += under;
+        return level + (sides[id].deep(s) - under);
+    }
+
+    /** The same for the river that is the second nearest from now on. */
+    private static void beside(SteepWater.Sides[] sides, Near near, int p) {
+        int id = near.rid[p];
+        if (id < sides.length) beside(sides[id], near, p, near.along[p], near.d[p] - near.hw[p]);
+    }
+
+    private static void beside(SteepWater.Sides q, Near near, int p, float s, float out) {
+        if (q == null || !(out > 0f)) return;
+        float under = q.under(s, out);
+        near.level2[p] += q.deep(s) - under;
+        near.cut2[p] += under;
     }
 
     /** How far outside (up to 1) or inside (down to -1) a tight bend a place lies, n metres to the side of the channel's middle. */

@@ -244,13 +244,25 @@ public final class SteepWater {
             return new Sides(at, high, way);
         }
 
-        /** The level (m) the land {@code out} metres from the water goes by at s (m along the reach), where the water stands at {@code level}. */
-        public float level(float s, float out, float level) {
-            if (!(out > 0f) || !(s > at[0])) return level;
+        /** How far (m) the water stands under the river's even course at s (m along the reach). */
+        public float deep(float s) {
+            int k = above(s);
+            return k < 0 ? 0f : Math.max(0f, high[k] * (1f - (s - at[k]) / way[k]));
+        }
+
+        /**
+         * How far (m) under that course the land {@code out} metres from the water still goes by: as far as the water, right beside it, and
+         * less and less away from it. (So much deeper the river may have cut into the land there, too.)
+         */
+        public float under(float s, float out) {
+            int k = above(s);
+            return k < 0 ? 0f : Math.max(0f, deep(s) - ROCK * Math.max(0f, out - (s - at[k]) / FLOOR));
+        }
+
+        /** The last drop above s, or -1. */
+        private int above(float s) {
             int k = Arrays.binarySearch(at, s);
-            k = k >= 0 ? k - 1 : -k - 2;
-            float d = s - at[k];
-            return level + Math.max(0f, Math.min(high[k] * (1f - d / way[k]), ROCK * (out - d / FLOOR)));
+            return k >= 0 ? k - 1 : -k - 2;
         }
     }
 

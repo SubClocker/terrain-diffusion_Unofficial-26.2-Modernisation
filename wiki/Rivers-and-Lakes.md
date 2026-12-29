@@ -189,6 +189,8 @@ quantile regression (pooling adjacent violators) and smoothed over a few channel
   its usual cut into the valley floor once more below it (1.5 to 6 m, more for bigger rivers) and up to half of that above it
   where the banks are high enough. Through this band the river is laid as a taut string (Davies and Kovac 2001): the shortest
   line, so nowhere steeper than the ground makes it. A big river wears its bed even; what falls remain are where the land falls.
+- **Steep water.** Where the evenest way still falls by a block and more within the river's own width, the river does not run down it in
+  sills of one block but falls from pool to pool ([[Riverbeds]], "Steep water"). Only in worlds made from this version on.
 - **What holds.** The levels at the cell edges, in lakes, at the sea and at the mouth of a tributary that comes in lower. The
   level at a cell edge is found with the same string along 960 m of ground on either side of it, so both cells find the same.
   Within some ten widths above such a level the river may cut twice as deep. Until December 2026 the edge took the level of the ground

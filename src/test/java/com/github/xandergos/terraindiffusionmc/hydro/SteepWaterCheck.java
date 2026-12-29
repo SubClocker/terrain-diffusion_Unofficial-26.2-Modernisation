@@ -130,7 +130,7 @@ public final class SteepWaterCheck {
     }
 
     private static float side(SteepWater.Sides sides, float s, float out, float level) {
-        return Boolean.getBoolean("walls") ? level : sides.level(s, out, level);
+        return Boolean.getBoolean("walls") ? level : level + (sides.deep(s) - sides.under(s, out));
     }
 
     public static void main(String[] args) throws Exception {
