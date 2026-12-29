@@ -65,6 +65,7 @@ public final class RecreatedWorldCheck {
         rows.put("world.dead_wood", new Row(WorldDeadwood.STANDS, WorldDeadwood::pendingOrDefault));
         rows.put("world.structures", new Row(WorldStructures.ALL, WorldStructures::pendingOrDefault));
         rows.put("world.explorer_villages", new Row(false, () -> RecreatedWorld.starting == null || RecreatedWorld.starting.allVillages()));
+        rows.put("world.hot_springs", new Row(WorldSprings.MORE, WorldSprings::pendingOrDefault));
         rows.put("world.scale", new Row(5, WorldScaleSelectionState::getPendingScaleOrDefault));
         rows.put("world.continents", new Row(ContinentSize.EARTH, ContinentSize::pendingOrDefault));
         rows.put("world.planet", new Row(WorldPlanet.CURRENT, () -> WorldPlanet.peekPending() == null ? WorldPlanet.ENDLESS : WorldPlanet.peekPending()));
@@ -102,6 +103,7 @@ public final class RecreatedWorldCheck {
         s.setFeatureVersion(WorldDunes.KEY, WorldDunes.grown() ? 0 : 1);
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.TROUGHS);
         s.setFeatureVersion(WorldRock.KEY, WorldRock.PROVINCES);
+        s.setFeatureVersion(WorldSprings.KEY, WorldSprings.MORE);
         s.setFeatureVersion(WorldCaves.KEY, WorldCaves.on() ? WorldCaves.GAME : WorldCaves.WATER);
         CompoundTag sun = new CompoundTag(), villages = new CompoundTag();
         sun.putString("mode", "vanilla");
@@ -125,7 +127,7 @@ public final class RecreatedWorldCheck {
         WorldScaleSettingsState made = WorldScaleSettingsState.createDefault();
         FeatureVersions.storeNew(made);
         rows.forEach((key, row) -> check(row.old.equals(row.now.get()), key + ": " + row.old + " in the old world, " + row.now.get() + " in the new one"));
-        for (String key : List.of(WorldDeadwood.KEY, WorldStructures.KEY, WorldSlopes.HILLS_KEY, WorldSlopes.TALUS_KEY, WorldDunes.KEY, WorldRock.KEY, WorldCaves.KEY)) {
+        for (String key : List.of(WorldDeadwood.KEY, WorldStructures.KEY, WorldSlopes.HILLS_KEY, WorldSlopes.TALUS_KEY, WorldDunes.KEY, WorldRock.KEY, WorldCaves.KEY, WorldSprings.KEY)) {
             check(made.getFeatureVersion(key, -1) == s.getFeatureVersion(key, -2), key + " is stored with the new world as it was with the old one: " + made.getFeatureVersion(key, -1));
         }
 

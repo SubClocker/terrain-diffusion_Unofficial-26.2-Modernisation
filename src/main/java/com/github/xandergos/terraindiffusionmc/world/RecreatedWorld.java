@@ -95,6 +95,7 @@ public final class RecreatedWorld {
         int wood = s.getFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.BEFORE);
         WorldDeadwood.setPending(wood == WorldDeadwood.BEFORE ? WorldDeadwood.DEFAULT : wood);   // (a new world has a say in it)
         WorldStructures.setPending(s.getFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT));
+        WorldSprings.setPending(s.getFeatureVersion(WorldSprings.KEY, WorldSprings.DEFAULT));
         waiting = c;
     }
 
@@ -111,6 +112,7 @@ public final class RecreatedWorld {
         WorldFlora.consumePending();
         WorldDeadwood.consumePending();
         WorldStructures.consumePending();
+        WorldSprings.consumePending();
         waiting = null;
     }
 

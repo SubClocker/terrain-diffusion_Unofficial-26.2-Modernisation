@@ -120,6 +120,7 @@ public final class NearChunksCheck {
 
     /** The blocks of the trees, which else the game's start registers; they have none of the game's tags. */
     public static void register() throws ReflectiveOperationException {
+        LivingTreePlacer.feet = (l, p) -> false;   // (no chunks here that know of living trees)
         Field frozen = MappedRegistry.class.getDeclaredField("frozen"), loose = MappedRegistry.class.getDeclaredField("unregisteredIntrusiveHolders");
         frozen.setAccessible(true);
         loose.setAccessible(true);

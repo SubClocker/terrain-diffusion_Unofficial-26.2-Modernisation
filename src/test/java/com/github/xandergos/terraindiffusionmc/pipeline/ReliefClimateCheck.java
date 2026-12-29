@@ -90,6 +90,8 @@ public final class ReliefClimateCheck {
             Map.entry("pipeline/LocalTerrainProvider.classifyEcotones", "biomes"),
             Map.entry("pipeline/LocalTerrainProvider.handleUpsampled", "biomes, plants, what grows on a shore; the steps that carve get WorldPipeline.reliefClimate"),
             Map.entry("pipeline/SpawnClimate$1.climate", "where a new 1:1 world begins: in a month its player can stand; the ground there is not touched"),
+            Map.entry("pipeline/LocalTerrainProvider.springSquare", "how warm a hot spring is, and with it its rim; laid on finished tiles"),
+            Map.entry("pipeline/SpringField$1.yearAtSea", "the same"),
             Map.entry("pipeline/SeaIceField.coarse", "sea ice and polynyas"));
 
     private static int bad;

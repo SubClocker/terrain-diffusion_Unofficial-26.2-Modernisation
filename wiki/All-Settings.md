@@ -285,9 +285,9 @@ What belongs to the open world alone and is saved with it.
 | Rivers and Lakes | On, Off | On | when the world is created | Whether the world has rivers and lakes. |
 | Fine Shapes of Hills | On, Off | On | when the world is created | Whether the hills of this world have spurs, hollows and rock ledges (Land & Rivers). |
 | Scree under Cliffs | On, Off | On | when the world is created | Whether broken rock lies where it falls from the cliffs of this world (Land & Rivers). |
+| Caves Shaped by Water | On, Off | On | when the world is created | Whether the caves of this world are those that water has dissolved in limestone (Land & Rivers). |
 | Shapes of Cliffs and Flat Ground | Measured, As before | Measured | when the world is created | How the scree, rims and rock faces of cliffs and the hollows of moraine and karst are made. Measured: as counted on real cliffs and plains (preview 39 and later). As before: a world made earlier keeps the shapes it has, also in land it makes later. |
 | Rock | With a history, By region | With a history | when the world is created | How the rock below ground is made. With a history: beds, folds, faults and melt one after the other. By region: a stack of beds for each region, as in worlds made earlier, which keep it (Land & Rivers). |
-| Caves Shaped by Water | On, Off | On | when the world is created | Whether the caves of this world are those that water has dissolved in limestone (Land & Rivers). |
 | Dunes Grown by the Wind | On, Off | On | when the world is created | Whether a model of blown sand has grown the crescent dunes and ridges of this world (Land & Rivers). |
 | Biome Borders | Natural, Classic | Natural | when the world is created | How the biomes meet. Natural: they reach into each other. Classic: sharp borders. |
 | Hot Springs | As on Earth, More, None | As on Earth | when the world is created | How many hot springs this world has. As on Earth: few and far between. More: three times as many. |

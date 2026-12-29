@@ -62,7 +62,7 @@ public final class DrawBitsCheck {
         for (var e : texts.entrySet()) {
             Matcher m = DRAW.matcher(e.getValue());
             while (m.find()) {
-                Draw d = Draw.of(m.group(3).trim());
+                Draw d = Draw.of(m.group(3).trim().replace("(mix(h) >>>", "(h >>>"));   // (mixing once more only changes the order of all numbers)
                 String name = e.getKey().getFileName().toString().replace(".java", "") + "." + m.group(1);
                 if (d == null) bad.add(name + ": unknown formula, read it: " + m.group(3).trim());
                 else draws.put(name, d);

@@ -452,7 +452,7 @@ def reefsCheck = tasks.register('reefsCheck', JavaExec) {
     mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ReefsCheck'
     def folder = layout.buildDirectory.dir('reefs-check').get().asFile
     args folder.path
-    maxHeapSize = '700m'
+    maxHeapSize = '1400m'   // (the ranges' erosion on the fine grid)
     doFirst { folder.deleteDir(); folder.mkdirs() }
 }
 check.dependsOn reefsCheck
