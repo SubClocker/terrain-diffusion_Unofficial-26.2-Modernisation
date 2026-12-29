@@ -97,6 +97,7 @@ final class HistoryBlocks {
             Rocks.section(rock, x0, y0, z0, RockField.BLOCKS, raw);
             int layer = Integer.MIN_VALUE;
             RockTone tone = RockTone.GREY;
+            float[] much = RockOres.much(rock.plates());
             for (int j = 0; j < N; j++) {
                 double y = (y0 + j - c.sea + 0.5) * m;
                 for (int k = 0; k < N; k++) {
@@ -106,12 +107,12 @@ final class HistoryBlocks {
                         if (raw.layer[q] != layer) tone = rock.tone(layer = raw.layer[q]);
                         RockKind kind = KINDS[raw.kind[q]];
                         s.kind[q] = raw.kind[q];
-                        s.block[q] = plain(c.seed, kind, layer, tone, raw.above[q], (x0 + i + 0.5) * m, y, z, m, x0 + i, y0 + j, z0 + k);
+                        s.block[q] = plain(c.seed, kind, layer, tone, raw.above[q], (x0 + i + 0.5) * m, y, z, m, much, x0 + i, y0 + j, z0 + k);
                     }
                 }
             }
             into = s;
-            RockOres.pockets(c.seed, x0, y0, z0, N, c.sea, m, this);
+            RockOres.pockets(c.seed, x0, y0, z0, N, c.sea, m, much, this);
             into = null;
         }
 
@@ -121,18 +122,19 @@ final class HistoryBlocks {
             RockHistory now = Rocks.history();
             now.at(px, py, pz, RockField.KIND, one);
             lone = one.kind.ordinal();
+            float[] much = RockOres.much(now.plates());
             found = null;
-            RockOres.pockets(c.seed, c.rx, y, c.rz, 1, c.sea, m, this);
-            return found != null ? found.stone : plain(c.seed, one.kind, one.layer, now.tone(one.layer), one.above, px, py, pz, m, c.rx, y, c.rz);
+            RockOres.pockets(c.seed, c.rx, y, c.rz, 1, c.sea, m, much, this);
+            return found != null ? found.stone : plain(c.seed, one.kind, one.layer, now.tone(one.layer), one.above, px, py, pz, m, much, c.rx, y, c.rz);
         }
     }
 
     private static final ThreadLocal<Desk> DESK = ThreadLocal.withInitial(Desk::new);
 
     /** The block of a rock with what runs along its beds: seams of coal and iron, banded iron. */
-    private static BlockState plain(long seed, RockKind kind, int layer, RockTone tone, float above, double x, double y, double z, double m, int bx, int by, int bz) {
-        if (kind == RockKind.COAL_MEASURES || kind == RockKind.MUDSTONE) {
-            Ore o = RockOres.seam(seed, kind, layer, above, x, z, m, bx, by, bz);
+    private static BlockState plain(long seed, RockKind kind, int layer, RockTone tone, float above, double x, double y, double z, double m, float[] much, int bx, int by, int bz) {
+        if (RockOres.seams(kind)) {
+            Ore o = RockOres.seam(seed, kind, layer, above, x, z, m, much, bx, by, bz);
             if (o != null) return o.stone;
         } else if (RockOres.banded(kind, layer)) {
             if (Geology.u01(Geology.hash(seed, bx, by, bz, 62)) < RockOres.BANDED_ORE) return Ore.IRON.stone;

@@ -61,7 +61,46 @@ backwards, from today to the day the rock was made.
   from bed to bed is a strong one, light on dark: the game has no block between pale sandstone and grey mudstone.
 - **Ledges on hillsides do not follow these beds.** They are still cut after the layers of the regions below; only where the rock has no
   beds are there none (see [[Hills and Cliffs]]).
-- Not in it yet: faults that slide sideways, small folds within a bed, and loose sediment.
+- **Ores lie in the rock where nature has them** (general knowledge, no single source):
+
+  | Ore | Rock |
+  |---|---|
+  | Coal | Seams in coal measures; thinner ones in shale and siltstone, more of them than the shale of an open sea has in nature; rare ones in sandstone, slate and mudstone, very rare ones in limestone and marl, as old lagoons left them. Thin ones between the beds of ash on volcanoes too, so that a mine there is worth digging. Swamps buried by ash and ash inside coal seams are real; coal on the slopes of a young volcano is made up, and so is how much there is of it. None in lava, granite or gneiss. A thin seam is drawn a block thick with less coal in it. |
+  | Iron | A little in nearly every rock but salt and gypsum: nodules in shale, cement in sandstone. More in limestone, red beds, marble, andesite and gabbro, seams of ironstone in coal measures and mudstone, most in the banded iron between the oldest quartzites. |
+  | Copper | Andesite, the granodiorite and diorite below volcanoes, red beds; a little in sandstone, shale, basalt, gneiss and schist. |
+  | Gold | Crushed rock along faults; granite, rhyolite, slate and schist; a little in gneiss, quartzite and andesite. |
+  | Redstone (it stands for cinnabar) | Tuff, volcanic breccia, rhyolite, crushed rock along faults; a little in gneiss, schist and andesite. |
+  | Lapis | Marble; a little where melt has baked the rock. |
+  | Emerald | Schist, gneiss, granite and quartzite above 1500 m. |
+
+  Diamonds stay where they were, in kimberlite pipes and in the deep crust, and the deep crust carries the same ores as before.
+- **How much ore there is, is an amount for playing, not geology.** It is fitted ore by ore, with one set of numbers for planets and one
+  for endless worlds, so that all land together holds about as much as with the rock by region.
+- **How near that comes**, measured in 300 endless worlds nobody had looked at, 60 places each, as a share of the ore with the rock by
+  region (above the deep crust; emerald on ground above 1,400 m). The limit was 0.90 to 1.10:
+
+  | | Coal | Iron | Copper | Gold | Redstone | Lapis | Emerald |
+  |---|---|---|---|---|---|---|---|
+  | First round | 1.02 | 0.98 | 1.02 | **1.11** | 1.00 | 1.02 | **1.16** |
+  | Second round, 300 other worlds | | | | 1.02 | | | 1.03 |
+
+  Gold and emerald missed the limit in the first round. Emerald's number had been fitted on 40 worlds only, the others' on 300 or more.
+  Both were fitted again on all 640 worlds counted until then and measured once more; the other five were left as they were.
+- **How soon a mine finds something**, measured in 30 endless worlds nobody had looked at, 240 mines a landscape: a stair 60 blocks down, then
+  a level tunnel, 500 blocks in all. Share of the mines that find it, with the rock by region and with this one:
+
+  | | Coal, by region | Coal, here | Iron, by region | Iron, here |
+  |---|---|---|---|---|
+  | Folded mountains | 40 % | 40 % | 59 % | 58 % |
+  | Plain | 31 % | 57 % | 49 % | 60 % |
+  | Volcano | 35 % | 65 % | 57 % | 63 % |
+
+  Coal is found more often on plains and at volcanoes because nearly every mine there now meets rock that holds some; before, about half
+  did. We had aimed at nine mines in ten, for coal and for iron: neither rock comes near that.
+- **In 1:1 worlds** the beds and the ores in them reach 64 to 79 blocks below the lowest ground of a chunk. Deeper lies plain stone, and
+  deepslate from 63 blocks below the sea.
+- Not in it yet: faults that slide sideways, small folds within a bed, and loose sediment. Faults are too rare: about one line
+  every 80 km in folded mountains, where real maps show several times as many, perhaps ten times (general knowledge, no source).
 
 **Measured against the Earth.** The limits were written down first and never moved. Earlier rounds missed some of them; each time the
 model was mended and measured again on worlds that nobody had looked at. This is the last round, 20 endless worlds and five planets,
