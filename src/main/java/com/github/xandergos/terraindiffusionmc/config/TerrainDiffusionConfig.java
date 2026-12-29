@@ -162,14 +162,6 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
-     * Whether steep walls of rock without beds stand in calm pieces a few blocks wide, or in single columns as most real ones
-     * do when they are cut into blocks. Asked for a new world; a world keeps its own, see {@code world.WorldShapes}.
-     */
-    public static boolean calmerRockWalls() {
-        return !readString("worldgen.rock_walls", "calmer").equalsIgnoreCase("measured");
-    }
-
-    /**
      * Whether the ground between the terrain model's 30 m pixels is shaped by soil creep, running water and the beds
      * and joints of the rock (see {@code pipeline.HillRelief}; scale 3 and up) instead of drawn gullies and noise.
      */

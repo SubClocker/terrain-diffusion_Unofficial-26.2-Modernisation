@@ -188,7 +188,7 @@ public final class WorldScaleManager {
         WorldFlora.set(WorldFlora.CURRENT);
         WorldSeaIce.set(WorldSeaIce.CURRENT);   // feature versions
         WorldSoils.set(WorldSoils.CURRENT);
-        WorldShapes.set(WorldShapes.forNewWorld());
+        WorldShapes.set(WorldShapes.CURRENT);
         WorldSlopes.reset();
         WorldDunes.reset();
         // --- disturbance (feat-disturbance) ---
