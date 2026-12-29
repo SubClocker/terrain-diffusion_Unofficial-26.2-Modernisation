@@ -114,11 +114,11 @@ final class CaveSolver {
     private double[] passages() {
         double[] tops = plan.hops[region] < 0 ? new double[0] : heights();
         levels = new Level[tops.length];
-        for (int k = 0; k < tops.length; k++) {
-            levels[k] = new Level(tops[k]);
-            speeds(levels[k], k);
-            outlets(k);
-        }
+        for (int k = 0; k < tops.length; k++) levels[k] = new Level(tops[k]);
+        for (int cz = 1; cz < g - 1; cz++)
+            for (int cx = 1; cx < g - 1; cx++)
+                for (int k = 0; k < tops.length; k++) speeds(levels[k], k, cx, cz);
+        for (int k = 0; k < tops.length; k++) outlets(k);
         contacts();
         for (int k = tops.length - 1; k >= 0; k--) passages(k);
         if (tops.length > 0) cutOpen();
@@ -175,37 +175,34 @@ final class CaveSolver {
     }
 
     /**
-     * How readily water passes the cells of a slab: 0 near the ground, and in rock that does not dissolve nearly 0 at the level of
-     * the water, so that all of a region drains somewhere, and 0 above it, where such rock holds the water up.
+     * How readily water passes the cells of a slab in one column: 0 near the ground, and in rock that does not dissolve nearly 0 at the
+     * level of the water, so that all of a region drains somewhere, and 0 above it, where such rock holds the water up.
      */
-    private void speeds(Level l, int k) {
-        double mpb = plan.mpb;
-        for (int q = 0; q < DEEP; q++)
-            for (int cz = 1; cz < g - 1; cz++)
-                for (int cx = 1; cx < g - 1; cx++) {
-                    int c = (q * g + cz) * g + cx;
-                    double y = l.y(c);
-                    if (y > roof[cz * g + cx]) continue;
-                    double mx = plan.ground.originX() + x(cx) * mpb, mz = plan.ground.originZ() + z(cz) * mpb;
-                    plan.rock.at(mx, y * mpb, mz, p);
-                    double luck = Math.exp(1.1 * (CavePlan.unit(seed + c * 17L + k * 1_000_003L) - 0.5));
-                    if (p.dissolves < CavePlan.SOLUBLE) {
-                        if (k == 0) l.speed[c] = luck * (p.faultDistance < 14 * mpb ? CRACK * ALONG_FAULT : CRACK);
-                        continue;
-                    }
-                    double v = 0.15 + 0.85 * p.dissolves;
-                    if (p.above < 5 * mpb) v *= 2.5;
-                    if (p.faultDistance < 14 * mpb) v *= 3;
-                    for (int s = 0; s + 2 < joints.length; s += 3) {
-                        // the wide joints of a set: a few of many, some tens of blocks apart
-                        double apart = 44 + 20 * s / 3.0, u = (x(cx) * joints[s] + z(cz) * joints[s + 1]) / apart;
-                        double off = Math.abs(u - Math.rint(u)) * apart;
-                        if (off < 9 && CavePlan.unit(seed + 131 * (long) Math.rint(u) + s) < 0.6) v *= 2;
-                    }
-                    // under the water less comes along the deeper it is
-                    v *= Math.pow(0.86, (l.top - y) / STEP);
-                    l.speed[c] = v * luck;
-                }
+    private void speeds(Level l, int k, int cx, int cz) {
+        double mpb = plan.mpb, mx = plan.ground.originX() + x(cx) * mpb, mz = plan.ground.originZ() + z(cz) * mpb;
+        for (int q = 0; q < DEEP; q++) {
+            int c = (q * g + cz) * g + cx;
+            double y = l.y(c);
+            if (y > roof[cz * g + cx]) continue;
+            plan.rock.at(mx, y * mpb, mz, p);
+            double luck = Math.exp(1.1 * (CavePlan.unit(seed + c * 17L + k * 1_000_003L) - 0.5));
+            if (p.dissolves < CavePlan.SOLUBLE) {
+                if (k == 0) l.speed[c] = luck * (p.faultDistance < 14 * mpb ? CRACK * ALONG_FAULT : CRACK);
+                continue;
+            }
+            double v = 0.15 + 0.85 * p.dissolves;
+            if (p.above < 5 * mpb) v *= 2.5;
+            if (p.faultDistance < 14 * mpb) v *= 3;
+            for (int s = 0; s + 2 < joints.length; s += 3) {
+                // the wide joints of a set: a few of many, some tens of blocks apart
+                double apart = 44 + 20 * s / 3.0, u = (x(cx) * joints[s] + z(cz) * joints[s + 1]) / apart;
+                double off = Math.abs(u - Math.rint(u)) * apart;
+                if (off < 9 && CavePlan.unit(seed + 131 * (long) Math.rint(u) + s) < 0.6) v *= 2;
+            }
+            // under the water less comes along the deeper it is
+            v *= Math.pow(0.86, (l.top - y) / STEP);
+            l.speed[c] = v * luck;
+        }
     }
 
     // ------------------------------------------------------------------

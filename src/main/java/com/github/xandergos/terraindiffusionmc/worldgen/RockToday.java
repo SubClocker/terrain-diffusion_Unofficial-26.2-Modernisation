@@ -30,22 +30,30 @@ public final class RockToday implements RockField {
         void at(int blockX, int blockZ, float[] hereAndMean);
     }
 
-    /** The same rock under made-up ground. */
+    /** The same rock under made-up ground. For one thread: it keeps the columns it was asked for last. */
     public static RockField under(Ground ground) {
         return new RockToday(ground);
     }
 
     private final Ground ground;
 
+    /** Columns under made-up ground, by their place: what looks for a way through the rock asks for many heights of one. */
+    private final Column[] kept;
+    private static final int KEPT = 11;
+
     private RockToday(Ground ground) {
         this.ground = ground;
+        this.kept = ground == null ? null : new Column[1 << KEPT];
     }
 
     private Column column(int bx, int bz) {
         if (ground == null) return new Column(bx, bz);
+        int k = (bx * 0x9E3779B1 ^ bz * 0x85EBCA6B) >>> 32 - KEPT;
+        Column c = kept[k];
+        if (c != null && c.x == bx && c.z == bz && c.res == (float) Rocks.metresPerBlock() && c.folded == WorldStrata.folded() && c.sea == HeightConverter.seaLevel()) return c;
         float[] h = new float[2];
         ground.at(bx, bz, h);
-        return new Column(bx, bz, h[0], h[1], 0f);
+        return kept[k] = new Column(bx, bz, h[0], h[1], 0f);
     }
 
     /** Layer numbers of rock without beds; those of beds are negative. */
