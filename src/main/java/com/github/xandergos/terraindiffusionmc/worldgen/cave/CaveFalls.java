@@ -27,9 +27,13 @@ final class CaveFalls {
     private static final int MOST = 3, TRIES = 12, APART = 130;
     /** Blocks along a joint in one step; how far (blocks) places stray from the net. */
     private static final double RUN = 12, STRAY = 2.5;
-    /** How far (blocks) a canyon falls in one step at least and at most, and a shaft at once. Share of the places away from crossing joints that have one. */
+    /** How far (blocks) a canyon falls in one step at least and at most, and a shaft at once (up to 5 more by its place), before these are split and joined. Share of the places away from crossing joints that have one. */
     private static final int LEAST_FALL = 1, MOST_FALL = 2;
     private static final int[] DROPS = {9, 13, 18, 24};
+    /** How deep (blocks) shafts are at least and at most once the drops of a cave are split and joined. */
+    static final int SHALLOW = 6, DEEPEST = 60;
+    /** How often that is tried for a whole way and for what lies between two of its cracks, and how many places are looked at each time. */
+    private static final int WAYS = 4, SPREADS = 16, PLACES = 400;
     private static final double ELSEWHERE = 0.04;
     /** Most of a bed (blocks) that a crack goes through, with the rock on both sides. */
     private static final int BED = 20;
@@ -307,9 +311,107 @@ final class CaveFalls {
         // no way to the water: it goes on too narrow for anyone, from the lowest place there is
         if (end == null) end = low;
         if (end == null) return false;
-        List<Node> path = new ArrayList<>();
-        for (Node n = end; n != null; n = n.from) path.add(0, n);
+        List<Node> path = whole(end);
+        for (int k = 0; k < WAYS; k++) {
+            spreading = true;
+            List<Node> other = spread(path, 1000 * k);
+            spreading = false;
+            if (other == path) break;
+            if (lay(other)) return true;
+        }
         return lay(path);
+    }
+
+    /** How deep a shaft is: many are short and few are deep, one of four times the depth is an eighth as likely. Chosen by us, not measured. */
+    static int drop(double luck) {
+        double a = 1 / Math.sqrt(SHALLOW), b = 1 / Math.sqrt(DEEPEST + 1.0), v = a + luck * (b - a);
+        return Math.min(DEEPEST, (int) (1 / (v * v)));
+    }
+
+    /**
+     * The same way with its drops split and joined: the search knows only a few depths, in a real cave they lie far apart. What falls
+     * between two cracks stays as much as it was, so the way meets the beds where it met them before. Where there is no room for others
+     * the drops stay as they are.
+     */
+        private List<Node> spread(List<Node> path, int salt) {
+        for (int a = 0, b; a < path.size() - 1; a = b) {
+            // from one crack to the next: {its places on the net, how far it falls to each}, and what falls there down shafts
+            List<int[]> on = new ArrayList<>();
+            int all = 0, had = 0;
+            for (b = a + 1; b < path.size() && path.get(b).by != CRACK; b++) {
+                Node n = path.get(b);
+                if (n.by == SHAFT) {
+                    all += n.from.y - n.y;
+                    had++;
+                } else on.add(new int[]{n.u, n.v, n.from.y - n.y, n.join});
+            }
+            if (had == 0) continue;
+            for (int k = salt; k < salt + SPREADS; k++) {
+                List<Integer> parts = new ArrayList<>();
+                for (int left = all; left > 0; left -= parts.get(parts.size() - 1)) {
+                    int d = drop(luck(1000 * k + parts.size(), on.get(0)[0] * 8191L + on.get(0)[1], 78));
+                    parts.add(d <= left - SHALLOW ? d : left <= DEEPEST ? left : left / 2);
+                }
+                tried = 0;
+                List<Node> out = drops(path, b, on, 0, parts, 0, path.get(a), k);
+                if (out == null) continue;
+                b += out.size() - path.size();
+                path = out;
+                break;
+            }
+        }
+        return path;
+    }
+
+    /** How many places were looked at. */
+    private int tried;
+
+    /**
+     * Goes on from {@code last} over the places of {@code on} from the j-th, with the parts from the i-th still to fall, and from
+     * {@code end} as the old way does. The whole way, or null if there is no room.
+     */
+    private List<Node> drops(List<Node> old, int end, List<int[]> on, int j, List<Integer> parts, int i, Node last, int k) {
+        int free = on.size() - j, need = parts.size() - i;
+        if (need > free || tried++ >= PLACES) return null;
+        if (free == 0) {
+            for (int q = end; q < old.size(); q++) {
+                Node n = old.get(q);
+                last = new Node(n.u, n.v, last.y - (n.from.y - n.y), n.by, n.join, 0, 0, last);
+                if (!may(last)) return null;
+            }
+            return whole(last);
+        }
+        int[] to = on.get(j);
+        // (rather where wide joints cross)
+        double x = x(last.u, last.v), z = z(last.u, last.v), share = (double) need / free * (rock.joints(x, z) > 1 ? 3 : 1);
+        boolean first = luck(1000 * k + j, to[0] * 8191L + to[1], 79) < share;
+        for (int turn = 0; turn < 2; turn++) {
+            boolean drop = first == (turn == 0);
+            Node n = last;
+            if (drop) {
+                if (need == 0 || last.by != CANYON || last.from == null) continue;
+                n = new Node(last.u, last.v, last.y - parts.get(i), SHAFT, -1, 0, 0, last);
+                if (!clear(x, last.y, z, x, n.y, z, true)) continue;
+            } else if (need == free) continue;
+            Node next = new Node(to[0], to[1], n.y - to[2], CANYON, to[3], 0, 0, n);
+            if (!may(next)) continue;
+            if (drop && parts.get(i) > ROUND_FROM) {
+                path = whole(next);
+                double[] a = beside(x, last.y, z, x(last.from.u, last.from.v), last.from.y, z(last.from.u, last.from.v)), b = beside(x, n.y, z, x(next.u, next.v), next.y, z(next.u, next.v));
+                if (round(a, b, x, z) == null) continue;
+            }
+            List<Node> out = drops(old, end, on, j + 1, parts, drop ? i + 1 : i, next, k);
+            if (out != null) return out;
+        }
+        return null;
+    }
+
+    /** The way that leads to a place. */
+    private static List<Node> whole(Node end) {
+        List<Node> out = new ArrayList<>();
+        for (Node n = end; n != null; n = n.from) out.add(n);
+        java.util.Collections.reverse(out);
+        return out;
     }
 
     /** How long the way is from a place to the end. */
@@ -340,8 +442,9 @@ final class CaveFalls {
         }
         for (int k = 0; k < 9; k += 3) if (near(in[k], in[k + 1], in[k + 2], in[k + 3], in[k + 4], in[k + 5], tx, n.y, tz)) return false;
         // (past every shaft and down every crack there must be a way one can climb, whatever comes later)
+        if (spreading && n.by == SHAFT) return clear(x, y, z, x, n.y, z, true) && (n.turns = turns(n, x, y, z)) >= 0;
         if (n.by != CANYON) return (n.by == CRACK || clear(x, y, z, x, n.y, z, true)) && (n.turns = turns(n, x, y, z)) != 0;
-        if (n.from.by != CANYON && n.from.by != ENTRANCE) {
+        if (n.from.by != CANYON && n.from.by != ENTRANCE && !(spreading && n.from.by == SHAFT)) {
             int left = 0;
             double fall = n.from.from.y - n.from.y;
             for (int d = 0; d < 8; d++) if ((n.from.turns >> d & 1) != 0 && !leads(d, false, n.u - n.from.u, n.v - n.from.v) && (fall > 12 || !leads(d, true, n.u - n.from.u, n.v - n.from.v))) left |= 1 << d;
@@ -382,7 +485,8 @@ final class CaveFalls {
         }
         if (n.by != CANYON) return;
         double here = luck(n.u, n.v, 40 + Math.floorDiv(n.y, 20));
-        if (here < ELSEWHERE || fault || rock.joints(x, z) > 1) for (int fall : DROPS) {
+        if (here < ELSEWHERE || fault || rock.joints(x, z) > 1) for (int f = 0; f < DROPS.length; f++) {
+            int fall = DROPS[f] + (int) (6 * luck(n.u, n.v, 80 + f));
             if (n.y - fall < goal - 1 || fall > DROPS[0] + 60 * luck(n.u, n.v, 77)) break;
             add(n, n.u, n.v, n.y - fall, SHAFT, 12 + 0.3 * fall + 10 * here, goal, open, done);
         }
@@ -426,6 +530,8 @@ final class CaveFalls {
 
     /** The way that is laid. */
     private List<Node> path;
+    /** Whether the drops of a way are being split and joined: the ways round its shafts are looked for there. */
+    private boolean spreading;
 
     /** Whether a way round a shaft or a winding one would come under or over the way it belongs to. */
     private boolean own(double x, double y, double z) {
@@ -621,7 +727,7 @@ final class CaveFalls {
         for (int k = 0; k < 6; k++) {
             double s = k % 2 == 0 ? 1 : -1, ex = -s * dz, ez = s * dx;
             if (Math.abs(on) <= 0.7 && ex * bx + ez * bz > 0) continue;
-            for (double l = 5 + 3 * (k / 2); l < 24; l += 2) {
+            for (double l = 5 + 3 * (k / 2); l < Math.max(24, 0.75 * (a[1] - b[1])); l += 2) {
                 double[] p = on > 0.7 ? new double[]{a[0], a[2], a[0] + l * ex, a[2] + l * ez, b[0] + l * ex, b[2] + l * ez, b[0], b[2]}
                         : on > -0.7 ? new double[]{a[0], a[2], a[0] + l * ex, a[2] + l * ez, x + l * (dx + ex), z + l * (dz + ez), b[0] + l * dx, b[2] + l * dz, b[0], b[2]}
                         : new double[]{a[0], a[2], a[0] + l * ex, a[2] + l * ez, x + l * (dx + ex), z + l * (dz + ez), x + l * (dx - ex), z + l * (dz - ez), b[0] - l * ex, b[2] - l * ez, b[0], b[2]};

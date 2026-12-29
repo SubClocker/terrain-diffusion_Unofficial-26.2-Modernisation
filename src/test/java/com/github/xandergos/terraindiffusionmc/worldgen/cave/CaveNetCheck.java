@@ -22,6 +22,7 @@ public final class CaveNetCheck {
     /** With any argument only the whole cells. */
     public static void main(String[] args) {
         if (args.length == 0) march();
+        depths();
         int[] few = {0, 0};
         for (PlantedLand.Look look : args.length == 0 ? PlantedLand.Look.values() : new PlantedLand.Look[0])
             for (double mpb : new double[]{3.75, 1})
@@ -77,6 +78,27 @@ public final class CaveNetCheck {
     }
 
     static final long SEED = 4711;
+    /** How deep the shafts of caves that fall are: many short ones, few deep ones, and no depth where they pile up. */
+    private static void depths() {
+        int[] many = new int[CaveFalls.DEEPEST + 1], capped = new int[CaveFalls.DEEPEST + 1];
+        for (int i = 0; i < 10_000; i++) {
+            int d = CaveFalls.drop((i + 0.5) / 10_000);
+            many[d]++;
+            capped[Math.min(24, d)]++;
+        }
+        say(spread(many) == null, "shafts from " + CaveFalls.SHALLOW + " to " + CaveFalls.DEEPEST + " blocks, " + Arrays.stream(many, 0, 20).sum() / 100 + " % under 20: " + (spread(many) == null ? "well spread" : spread(many)));
+        say(spread(capped) != null, "planted: shafts of 24 blocks at most are found, " + spread(capped));
+    }
+
+    private static String spread(int[] many) {
+        int deepest = many.length - 1;
+        while (many[deepest] == 0) deepest--;
+        for (int d = 0; d < CaveFalls.SHALLOW; d++) if (many[d] > 0) return "one is " + d + " deep";
+        if (20 * many[deepest] > Arrays.stream(many).sum()) return "more than one in 20 has the greatest depth, " + deepest;
+        for (int d = CaveFalls.SHALLOW + 6; d < deepest; d++) if (many[d] > many[d - 6]) return d + " comes more often than " + (d - 6);
+        return null;
+    }
+
     /** Share of the passages that may turn by more than 135 degrees where they go on. */
     private static final double BACK = 0.04;
 

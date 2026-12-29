@@ -70,24 +70,25 @@ Where a plateau stands well over the water in it, about 100 blocks and more, and
 broken by no other bed thicker than 20, up to three caves of a region lead down from the plateau: short and deep, where all others are long and level.
 
 - **Water sinks in** at a hole on the plateau that one can walk into, cuts narrow canyons along the two sets of joints, one or two
-  blocks down on every twelve, and drops 9 to 24 blocks down a shaft where wide joints cross, at a fault, and rarely elsewhere. It
+  blocks down on every twelve, and drops down a shaft where wide joints cross, at a fault, and rarely elsewhere. It
   takes the easiest way: along wide joints and through broken rock rather than across them.
+- **Shafts** are 6 to 60 blocks deep, many short ones and few deep ones. Of 183 half were under 15 blocks, 41 over 24, the deepest under 60.
 - **The way ends** in a pool at the height of the water, in another such cave, or too narrow to follow where rock that does not dissolve
   lies below. A bed of that kind up to 20 blocks thick is crossed through a narrow winding crack.
 - **Nobody is caught in one.** Past every shaft deeper than five blocks a small side canyon leads down on foot, a block at a time.
 - Each is at least 300 blocks long and 60 deep. Its depth is at least 0.06 of its length.
 
-| nine regions of real model ground, dug block by block | |
+| two regions of real model ground, dug block by block | |
 |---|---|
-| canyons reached on foot from the plateau | 1,075 of 1,077; the other two are a way in that stays shut because another opens beside it |
-| shafts over 8 blocks with a way past them on foot | 62 of 62 |
-| more open blocks than without these caves | 1 to 3 %; 11 % in a region with few other caves |
+| canyons reached on foot from the plateau | 255 of 255 |
+| shafts over 8 blocks with a way past them on foot | 19 of 19 |
+
+Over 48 regions these caves add 1.3 % to the open blocks, 11 % at most in one with few other caves.
 
 (The ground's surface was made up there: the plan's, up to about five blocks higher or lower.)
 
-Of 27 regions of real model ground with more than 100 blocks between plateau and water 21 have such caves. The other six have too
-little rock that dissolves in one piece (five of them) or too few blocks down to the water (103). Most of these regions were picked for
-their thick limestone; a plateau without it has none of these caves.
+In 23 of 27 regions looked at, all chosen for thick limestone or known before, with more than 100 blocks between plateau and water, there
+are such caves. In the other four too little rock that dissolves lies in one piece. A plateau without thick limestone has none of these caves.
 
 How often shafts come, how deep they are and how steeply canyons run was chosen by eye.
 
