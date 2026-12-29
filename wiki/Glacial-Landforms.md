@@ -61,6 +61,9 @@ the national 10 m elevation model):
 | Flat valley floors (under 5°, within 300 m of the valley's axis) | 2.4 and 2.0 % | 1.6 and 1.7 % | 2.8 to 6.0 % |
 | Moraines (2 m high and more) | 22.0 and 7.7 km² | 22.2 and 7.8 km² | |
 
+Higher up the difference is larger. In one place on another planet (33 km² at about 6,900 m) 0.5 to 0.7 % of the ground
+was steeper than 80° with the troughs. New worlds have 0.04 to 0.06 % there, the same as the terrain model alone.
+
 What new worlds still miss is the terrain model's own ground: rims at too even a distance from the valley's axis in both
 stretches, and the tallest wall in the second one.
 
