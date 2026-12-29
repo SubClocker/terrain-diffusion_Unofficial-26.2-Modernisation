@@ -45,7 +45,8 @@ None of these are needed; each adds something when it is installed. The mod is c
 **Iris and Distant Horizons together, any shader pack.** Iris 1.11.4 lets faces be seen from behind while Distant Horizons draws
 its water, with a call the game keeps no record of, and with a pack in use Distant Horizons 3.4 cannot switch it back. A block
 of water has two tops in one plane, one of them to be seen from below. With both of them drawn, clear water
-looks thicker and fine stripes flicker in it. The mod puts the switch back each time Distant Horizons has drawn its water.
+looks thicker and fine stripes flicker in it. While a shader pack is in
+use, the mod puts the switch back each time Distant Horizons has drawn its water.
 Found by reading the code of both mods, after stripes in our own test pictures of December 2026; not reported to either yet.
 
 ## Built in: no extra mods needed
