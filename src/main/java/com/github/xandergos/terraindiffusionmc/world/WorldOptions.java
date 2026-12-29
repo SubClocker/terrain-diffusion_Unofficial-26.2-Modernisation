@@ -90,6 +90,8 @@ public final class WorldOptions {
                 s -> Boolean.toString(state(s).getFeatureVersion(WorldSlopes.HILLS_KEY, 1) > 0), null);
         add(ConfigOption.flag("world.talus", true, WORLD, NEW_WORLD).in("world_fixed"),
                 s -> Boolean.toString(state(s).getFeatureVersion(WorldSlopes.TALUS_KEY, 1) > 0), null);
+        add(ConfigOption.flag("world.water_caves", true, WORLD, NEW_WORLD).in("world_fixed"),
+                s -> Boolean.toString(state(s).getFeatureVersion(WorldCaves.KEY, WorldCaves.GAME) > 0), null);
         add(ConfigOption.choice("world.shapes", "measured", WORLD, NEW_WORLD, "measured", "before").in("world_fixed"),
                 s -> state(s).getFeatureVersion(WorldShapes.KEY, WorldShapes.BEFORE) >= WorldShapes.MEASURED ? "measured" : "before", null);
         add(ConfigOption.choice("world.rock", "history", WORLD, NEW_WORLD, "history", "provinces").in("world_fixed"),

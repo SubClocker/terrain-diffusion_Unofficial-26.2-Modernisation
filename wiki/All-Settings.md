@@ -182,6 +182,7 @@ The shapes of rivers, coasts, hills, deserts and cold ground.
 | Fine Shapes of Hills | On, Off | On | in new worlds | Spurs and hollows on slopes, and cliffs over ledges (world scale 3 and up). Off: drawn gullies and noise. | `worldgen.hill_relief` |
 | Scree under Cliffs | On, Off | On | in new worlds | Broken rock lies where it falls from the cliffs: fine near the wall, blocks at the foot. Off: scree on every slope of about 35 to 43 degrees. | `worldgen.talus` |
 | Rock with a History | On, Off | On | in new worlds | The rock below ground is laid down in beds, folded, broken by faults and shot through with melt, one after the other as in nature; on planets where the moving plates did it. Ledges on hillsides do not follow these beds. Off: a stack of beds for each region. | `worldgen.rock_history` |
+| Caves Shaped by Water | On, Off | On | in new worlds | Caves run along the beds and joints of limestone down to springs; other hard rock has clefts. Off: the game's own caves, in any rock. | `worldgen.water_caves` |
 | Stones, Sticks and Shells | On, Off | On | at once, in new land | Small things on the ground: pebbles, rocks, boulders, sticks, pinecones, shells, driftwood and bones. | `worldgen.ground_decorations` |
 | Dunes Grown by the Wind | On, Off | On | in new worlds | Crescent dunes and ridges that a model of blown sand has grown. Long dunes and star dunes stay drawn. Off: all dunes are drawn. | `worldgen.wind_grown_dunes` |
 | Hoodoos | On, Off | Off | at once, in new land | Thin spires of rock in dry, worn country. **Edge.** | `worldgen.hoodoos` |
@@ -284,6 +285,7 @@ What belongs to the open world alone and is saved with it.
 | Scree under Cliffs | On, Off | On | when the world is created | Whether broken rock lies where it falls from the cliffs of this world (Land & Rivers). |
 | Shapes of Cliffs and Flat Ground | Measured, As before | Measured | when the world is created | How the scree, rims and rock faces of cliffs and the hollows of moraine and karst are made. Measured: as counted on real cliffs and plains (preview 39 and later). As before: a world made earlier keeps the shapes it has, also in land it makes later. |
 | Rock | With a history, By region | With a history | when the world is created | How the rock below ground is made. With a history: beds, folds, faults and melt one after the other. By region: a stack of beds for each region, as in worlds made earlier, which keep it (Land & Rivers). |
+| Caves Shaped by Water | On, Off | On | when the world is created | Whether the caves of this world are those that water has dissolved in limestone (Land & Rivers). |
 | Dunes Grown by the Wind | On, Off | On | when the world is created | Whether a model of blown sand has grown the crescent dunes and ridges of this world (Land & Rivers). |
 | Biome Borders | Natural, Classic | Natural | when the world is created | How the biomes meet. Natural: they reach into each other. Classic: sharp borders. |
 | Plants | Living trees, By climate, Classic | Living trees | when the world is created | How plants and trees are chosen. Living trees: they also grow, and fall when cut. |

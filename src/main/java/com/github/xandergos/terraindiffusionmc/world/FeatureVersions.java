@@ -41,6 +41,7 @@ public final class FeatureVersions {
         changed |= WorldRock.set(s.getFeatureVersion(WorldRock.KEY, WorldRock.PROVINCES));
         changed |= WorldFalls.set(s.getFeatureVersion(WorldFalls.KEY, WorldFalls.NONE));
         WorldPatches.set(s.getFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED));
+        WorldCaves.set(s.getFeatureVersion(WorldCaves.KEY, WorldCaves.GAME));
         WorldCastles.set(s.getFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED));
         // worlds made before the setting too: what is not built yet follows it
         WorldStructures.set(s.getFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT));
@@ -61,6 +62,7 @@ public final class FeatureVersions {
         WorldRock.set(WorldRock.forNewWorld());
         WorldFalls.set(WorldFalls.CURRENT);
         WorldPatches.set(WorldPatches.CURRENT);
+        WorldCaves.set(WorldCaves.forNewWorld());
         WorldCastles.set(WorldCastles.CURRENT);
         WorldStructures.set(WorldStructures.pendingOrDefault());
         RecreatedWorld.applyLand();
@@ -79,6 +81,7 @@ public final class FeatureVersions {
         WorldRock.set(WorldRock.PROVINCES);
         WorldFalls.set(WorldFalls.NONE);
         WorldPatches.set(WorldPatches.SCATTERED);
+        WorldCaves.set(WorldCaves.GAME);
         WorldCastles.set(WorldCastles.POINTED);
         WorldStructures.set(WorldStructures.DEFAULT);
     }
@@ -96,6 +99,7 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldRock.KEY, WorldRock.version());
         s.setFeatureVersion(WorldFalls.KEY, WorldFalls.CURRENT);
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.CURRENT);
+        s.setFeatureVersion(WorldCaves.KEY, WorldCaves.version());
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.CURRENT);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.pendingOrDefault());
         RecreatedWorld.take();
@@ -114,6 +118,7 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldRock.KEY, WorldRock.PROVINCES);
         s.setFeatureVersion(WorldFalls.KEY, WorldFalls.NONE);
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED);
+        s.setFeatureVersion(WorldCaves.KEY, WorldCaves.GAME);
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT);
     }

@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.mixin;
 
 import com.github.xandergos.terraindiffusionmc.world.CaveRoof;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import com.github.xandergos.terraindiffusionmc.world.WorldCaves;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.WorldGenLevel;
@@ -31,6 +32,11 @@ public class SpringFeatureMixin {
     private void terrainDiffusionMc$onlyUnderground(FeaturePlaceContext<SpringConfiguration> context,
                                                     CallbackInfoReturnable<Boolean> cir) {
         if (!SeaLevelShift.isOurs(context.chunkGenerator())) return;
+        // (caves shaped by water have their own, which stands still)
+        if (WorldCaves.on()) {
+            cir.setReturnValue(false);
+            return;
+        }
         WorldGenLevel level = context.level();
         BlockPos origin = context.origin();
         for (Direction d : OPENINGS) {

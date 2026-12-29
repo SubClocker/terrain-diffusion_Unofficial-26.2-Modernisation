@@ -58,6 +58,7 @@ public final class RecreatedWorldCheck {
         WorldRock.set(WorldRock.forNewWorld());   // (before any world was opened it has the rock of old worlds)
         Set<com.github.xandergos.terraindiffusionmc.worldgen.TDBiome> off = Set.of(AzonalBiomeToggles.TOGGLEABLE.iterator().next());
         Map<String, Row> rows = new LinkedHashMap<>();
+        WorldCaves.set(WorldCaves.forNewWorld());   // (without a world it says "the game's own", which is no choice)
         rows.put("world.month", new Row(5, WorldCalendar::pendingStartMonthOrDefault));
         rows.put("world.farming", new Row(WorldFarming.REALISTIC, WorldFarming::pendingOrDefault));
         rows.put("world.sun", new Row("vanilla", () -> RecreatedWorld.starting == null ? "default" : RecreatedWorld.starting.sun()));
@@ -72,6 +73,7 @@ public final class RecreatedWorldCheck {
         rows.put("world.talus", new Row(!WorldSlopes.talus(), WorldSlopes::talus));
         rows.put("world.wind_grown_dunes", new Row(!WorldDunes.grown(), WorldDunes::grown));
         rows.put("world.rock", new Row(WorldRock.PROVINCES, WorldRock::version));
+        rows.put("world.water_caves", new Row(!WorldCaves.on(), WorldCaves::on));
         rows.put("world.biome_borders", new Row(WorldBiomes.CLASSIC, WorldBiomes::pendingOrDefault));
         rows.put("world.flora", new Row(1, WorldFlora::pendingOrDefault));
         rows.put("world.switched_off", new Row(off, AzonalBiomeToggles::getPendingOrEmpty));
@@ -100,6 +102,7 @@ public final class RecreatedWorldCheck {
         s.setFeatureVersion(WorldDunes.KEY, WorldDunes.grown() ? 0 : 1);
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.TROUGHS);
         s.setFeatureVersion(WorldRock.KEY, WorldRock.PROVINCES);
+        s.setFeatureVersion(WorldCaves.KEY, WorldCaves.on() ? WorldCaves.GAME : WorldCaves.WATER);
         CompoundTag sun = new CompoundTag(), villages = new CompoundTag();
         sun.putString("mode", "vanilla");
         villages.putBoolean("maps_show_all", false);
@@ -122,7 +125,7 @@ public final class RecreatedWorldCheck {
         WorldScaleSettingsState made = WorldScaleSettingsState.createDefault();
         FeatureVersions.storeNew(made);
         rows.forEach((key, row) -> check(row.old.equals(row.now.get()), key + ": " + row.old + " in the old world, " + row.now.get() + " in the new one"));
-        for (String key : List.of(WorldDeadwood.KEY, WorldStructures.KEY, WorldSlopes.HILLS_KEY, WorldSlopes.TALUS_KEY, WorldDunes.KEY, WorldRock.KEY)) {
+        for (String key : List.of(WorldDeadwood.KEY, WorldStructures.KEY, WorldSlopes.HILLS_KEY, WorldSlopes.TALUS_KEY, WorldDunes.KEY, WorldRock.KEY, WorldCaves.KEY)) {
             check(made.getFeatureVersion(key, -1) == s.getFeatureVersion(key, -2), key + " is stored with the new world as it was with the old one: " + made.getFeatureVersion(key, -1));
         }
 
@@ -133,6 +136,13 @@ public final class RecreatedWorldCheck {
         check(WorldGlacial.version() == WorldGlacial.TROUGHS, "the old world itself keeps its troughs inland: version " + WorldGlacial.version());
         FeatureVersions.applySaved(made);
         check(WorldGlacial.version() == WorldGlacial.COASTS, "the new one, opened again, has none: version " + WorldGlacial.version());
+
+        // a world from before the caves were a choice says nothing of them: the new one gets what any new world does
+        WorldScaleSettingsState older = WorldScaleSettingsState.createDefault();
+        RecreatedWorld.waiting = new RecreatedWorld.Choices(older, "default", true);
+        FeatureVersions.applyNew();
+        check(WorldCaves.on() == (WorldCaves.forNewWorld() == WorldCaves.WATER), "world.water_caves: a world without the choice is made again with the caves of a new one (" + WorldCaves.on() + ")");
+        RecreatedWorld.waiting = null;
 
         types();
 

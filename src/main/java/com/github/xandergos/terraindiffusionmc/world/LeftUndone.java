@@ -37,7 +37,17 @@ public final class LeftUndone {
         // (a chunk from the world's folder passes through all steps up to where it was saved, and they do nothing: that takes no land)
         if (!chunk.getPersistedStatus().isBefore(status)) return step.get();
         if (status == ChunkStatus.FEATURES && !planned(chunk.getPos())) return CompletableFuture.failedFuture(new LocalTerrainProvider.Unwanted());
-        return status == ChunkStatus.STRUCTURE_STARTS ? structures(chunk, step) : step.get();
+        return status == ChunkStatus.STRUCTURE_STARTS ? structures(chunk, step) : status == ChunkStatus.CARVERS ? caves(step) : step.get();
+    }
+
+    /** Caves are worked out before the first block of a chunk is dug. Whoever waits for that when the server stops says so ({@code worldgen.cave.CaveCarver}). */
+    static CompletableFuture<ChunkAccess> caves(Supplier<CompletableFuture<ChunkAccess>> step) {
+        try {
+            return step.get();
+        } catch (RuntimeException e) {
+            if (!unwanted(e)) throw e;
+            return CompletableFuture.failedFuture(new LocalTerrainProvider.Unwanted());
+        }
     }
 
     /**

@@ -21,7 +21,7 @@ Contents:
 - [Rock on the surface](#rock-on-the-surface)
 - [Notes and limitations](#notes-and-limitations)
 
-Related pages: [[Terrain and Scales]] · [[Hills and Cliffs]] · [[Rivers and Lakes]] · [[Biome Selection]] · [[Biome Catalogue]] ·
+Related pages: [[Terrain and Scales]] · [[Caves]] · [[Hills and Cliffs]] · [[Rivers and Lakes]] · [[Biome Selection]] · [[Biome Catalogue]] ·
 [[Ground Decorations]]
 
 ---
@@ -488,7 +488,7 @@ deep crust.
 | Infested stone (silverfish) | Kept in 27 mountain biomes: Afroalpine Moorland, Alpine Fellfield, Alpine Glacier, Alpine Scree, Alpine Steppe, Alpine Tundra, Avalanche Track, Balancing Rock Hills, Bofedal, Bristlecone Pine Woodland, Montane (Cloud) Rainforest, Debris-Covered Glacier, Dry Valley, Elfin Cloud Forest, Giant Sequoia Grove, Inselbergs, Kobresia Sedge Meadow, Larch-Stone Pine Forest, Montane Chaparral, Montane Conifer Forest, Montane Savanna, Mountain Hemlock Parkland, Nunataks, High-Altitude (Puna) Desert, Rock Glacier, Subalpine Forest, Subalpine Meadow |
 | Amethyst geodes, dungeons | Kept in every biome |
 | Sand, clay and gravel disks under water, underwater magma | Kept in every biome |
-| Carved caves and canyons, water springs | Kept, but held below the surface (see [[Terrain and Scales]]) |
+| Carved caves and canyons, water springs | In new worlds replaced by [[Caves]] shaped by water; elsewhere kept, but held below the surface (see [[Terrain and Scales]]) |
 | Lava springs and underground lava lakes | Kept deep only (see [[Terrain and Scales]]) |
 | Dripstone | Only in Karst (Stone Forests), Limestone Pavement, Lava Tubes and Kipuka Forest |
 

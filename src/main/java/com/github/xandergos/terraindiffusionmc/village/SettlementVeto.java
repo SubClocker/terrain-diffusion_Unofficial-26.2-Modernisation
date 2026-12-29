@@ -141,6 +141,20 @@ public final class SettlementVeto {
         return false;
     }
 
+    /**
+     * Whether anything that people built, or a field, meadow or orchard, lies in a rectangle or within 6 blocks of it. Unlike
+     * {@link #used} it makes the plans and roads there first, so that the answer doesn't depend on what is known already; it may
+     * wait for terrain.
+     */
+    public static boolean builtIn(int x0, int z0, int x1, int z1) {
+        boolean any = false;
+        // (the plans are made by boxes no larger than a tile)
+        for (int z = z0; z <= z1; z += 128) for (int x = x0; x <= x1; x += 128) any |= ready(x - 6, z - 6, Math.min(x + 127, x1) + 6, Math.min(z + 127, z1) + 6);
+        if (!any) return false;
+        for (int z = z0; z < z1 + 8; z += 8) for (int x = x0; x < x1 + 8; x += 8) if (used(Math.min(x, x1), Math.min(z, z1), 6)) return true;
+        return false;
+    }
+
     /** Whether a place lies so deep in the rock that nobody above notices what opens there. */
     public static boolean deep(BlockPos at) {
         int ground = Terrain.over(at.getX(), at.getZ());

@@ -2045,6 +2045,20 @@ public final class LocalTerrainProvider {
         });
     }
 
+    /**
+     * The ground of one cell of the river network and {@code pad} pixels round it, with the rivers of that cell alone: as
+     * {@link #getSiteGround} has it, but without its dunes, for which it would read the land far upwind. Waits for the terrain models.
+     */
+    public static NativeWater getCellGround(int ci, int cj, int pad) throws Exception {
+        final int cell = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.CELL, i1 = ci * cell, j1 = cj * cell;
+        return submitToInferenceThread(() -> {
+            LocalTerrainProvider p = getInstance();
+            var router = p.rivers();
+            var own = router == null ? null : router.sketch(ci, cj);
+            return p.waterNative(i1 - pad, j1 - pad, i1 + cell + pad, j1 + cell + pad, (a, b) -> a == ci && b == cj ? own : null);
+        });
+    }
+
     private NativeWater waterNative(int i1, int j1, int i2, int j2) {
         var router = rivers();
         return waterNative(i1, j1, i2, j2, router == null ? (a, b) -> null : router::cell);

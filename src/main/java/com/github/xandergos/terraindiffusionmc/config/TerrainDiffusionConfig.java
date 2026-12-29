@@ -162,6 +162,14 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether caves are those that water has dissolved in limestone, with clefts in hard rock (see {@code worldgen.cave}), instead of
+     * the game's own. Asked for a new world; a world keeps its own, see {@code world.WorldCaves}.
+     */
+    public static boolean waterCaves() {
+        return readBoolean("worldgen.water_caves", true);
+    }
+
+    /**
      * Whether the ground between the terrain model's 30 m pixels is shaped by soil creep, running water and the beds
      * and joints of the rock (see {@code pipeline.HillRelief}; scale 3 and up) instead of drawn gullies and noise.
      */
