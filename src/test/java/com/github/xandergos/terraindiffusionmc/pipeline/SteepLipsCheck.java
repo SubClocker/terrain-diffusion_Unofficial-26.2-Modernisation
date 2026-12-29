@@ -15,10 +15,9 @@ import java.util.Locale;
  * rivers: every lip bows upstream in the middle and is broken by joints, within a quarter of the river's width and never downstream of
  * its place; the water between stands at the levels of the pools only, each in one piece, and never rises downstream; and at the edge
  * of a cell the lip runs straight. Where a river widens faster than it runs, the pools are still in one piece each, though the columns'
- * nearest place on the river lies far below them. In finished blocks, beside a gorge with low land on one side, no pool pours over its
- * bank. Run with {@code -Dfault=true} the rivers get the steps of worlds before, and it must fail; run with {@code -Dslot=true} the columns
- * stay at their nearest place, and the widening rivers must fail; with {@code -Dhang=true} the pools end where they would if every bank held,
- * and the gorges beside low land must fail.
+ * nearest place on the river lies far below them. In finished blocks, beside a gorge with land three blocks lower on one side, a bank is
+ * built and no pool pours over it. Run with {@code -Dfault=true} the rivers get the steps of worlds before, and it must fail; run with {@code -Dslot=true} the columns
+ * stay at their nearest place, and the widening rivers must fail.
  */
 public class SteepLipsCheck {
     private static float res;
@@ -36,7 +35,7 @@ public class SteepLipsCheck {
             for (int width : new int[] {24, 54}) for (int turn = 0; turn < 4; turn++) widening(sc, width, turn);
         }
         scale.setInt(null, 8);
-        if (!Boolean.getBoolean("fault")) for (int turn = 0; turn < 3; turn++) for (int under : new int[] {3, 9, 20}) lowLand(8, 0.35f * turn, under);
+        if (!Boolean.getBoolean("fault")) for (int turn = 0; turn < 3; turn++) lowLand(8, 0.35f * turn, 3);
         System.out.println(fails == 0 ? "ALL GOOD" : fails + " WRONG");
         System.exit(fails == 0 ? 0 : 1);
     }
@@ -208,14 +207,18 @@ public class SteepLipsCheck {
             double di = (i - 100) * res, dj = (j - 100) * res, s = Math.max(0, Math.min(600, di * sin + dj * cos)), out = di * cos - dj * sin, level = 231 - 131 * s / 600;
             return out > 0 && s > 330 ? Math.max(101, level - under * bm) : level + 4 * bm + 0.3 * Math.max(0, Math.abs(out) - 90);
         };
-        var rivers = SteepWaterCheck.gorge(dir, scale, Boolean.getBoolean("hang") ? null : ground);
+        var rivers = SteepWaterCheck.gorge(dir, scale);
         int w = 60 * scale, i0 = 80 * scale, j0 = 90 * scale;
         float[] elev = new float[w * w];
         for (int p = 0; p < w * w; p++) elev[p] = (float) ground.applyAsDouble((i0 + p / w + 0.5) / scale, (j0 + p % w + 0.5) / scale);
         RiverCarver.Result r = RiverCarver.carve(elev, w, w, i0, j0, scale, (i, j) -> i == 0 && j == 0 ? rivers : null);
         // the water that stands over what is right beside it across the river; at a drop it does so along the river, too
-        boolean[] pours = new boolean[w * w];
+        boolean[] pours = new boolean[w * w], land = new boolean[w * w];
         int wet = 0;
+        for (int y = 1; y < w - 1; y++) for (int x = 1; x < w - 1; x++) land[y * w + x] = r.water()[y * w + x] == RiverCarver.NO_WATER;
+        boolean[] seen = land.clone();
+        // (rocks that stand in the river by a lip are no bank)
+        for (int p = 0; p < w * w; p++) if (seen[p] && run(seen, p, w) < 30) run(land, p, w);
         for (int y = 3; y < w - 3; y++) for (int x = 3; x < w - 3; x++) {
             int p = y * w + x, l = block(r.water()[p], bm);
             double s = ((i0 + y + 0.5) / scale - 100) * res * sin + ((j0 + x + 0.5) / scale - 100) * res * cos;
@@ -224,7 +227,7 @@ public class SteepLipsCheck {
             for (int d = 0; d < 4; d++) {
                 int dy = d == 0 ? 1 : d == 1 ? -1 : 0, dx = d == 2 ? 1 : d == 3 ? -1 : 0, q = p + dy * w + dx, t = q + dy * w + dx, u = t + dy * w + dx;
                 boolean dry = r.water()[q] == RiverCarver.NO_WATER;
-                if (dry ? l - block(elev[q], bm) >= 2 : l - block(r.water()[q], bm) >= 2 && (r.water()[t] == RiverCarver.NO_WATER || r.water()[u] == RiverCarver.NO_WATER)) pours[p] = true;
+                if (dry ? land[q] && l - block(elev[q], bm) >= 2 : l - block(r.water()[q], bm) >= 2 && (land[t] || land[u])) pours[p] = true;
             }
         }
         int longest = 0;

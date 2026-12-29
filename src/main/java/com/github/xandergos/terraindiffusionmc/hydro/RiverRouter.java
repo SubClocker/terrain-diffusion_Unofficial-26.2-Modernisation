@@ -2354,7 +2354,7 @@ public final class RiverRouter {
         CellRivers as = new CellRivers(ci, cj, new ArrayList<>(reaches), res.lakes, res.pondRise, res.info);
         ValleyShape.apply(as.reaches, fg, in(ci), in(cj), later);
         SteepWater.leaveFalls(steep, as, bm);
-        List<Reach> made = SteepWater.lay(reaches, steep, res.oi, res.oj, bm, as.reaches, fg == null ? null : fg::atCubic);
+        List<Reach> made = SteepWater.lay(reaches, steep, res.oi, res.oj, bm);
         if (made.isEmpty()) return null;
         res.notes.append(" [steep water ").append(made.size()).append("]");
         Reach[] laid = reaches.toArray(new Reach[0]), out = new Reach[laid.length];

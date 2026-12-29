@@ -1574,7 +1574,7 @@ final class RiverCarver {
 
     /**
      * How much more (m) than a lip the bank stands over the ground to hold a pool that lies in front of a drop: up to {@link #POOL_BANK} blocks, a
-     * block less with every block from the water. Lower ground than that ends the pool ({@link SteepWater}).
+     * block less with every block from the water. Over lower ground it pours down its bank, as any river does there.
      */
     private static float holds(SteepWater.Sides[] sides, Near near, int p, float bm) {
         int id = near.rid[p];
