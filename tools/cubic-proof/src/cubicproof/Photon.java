@@ -353,7 +353,7 @@ final class Photon {
             names[0] = "valley_floor";
             spots[0] = new double[]{valley[0], foot + 1, valley[1], spots[0][3], 0};
         }
-        // (-Dtd.eye=x,y,z,turn,tilt,field of view, or a file with that: one place more, "eye", the last)
+        // (-Dtd.eye=x,y,z,turn,tilt,field of view, or a file with one such line for each: places more, "eye", "eye_2" ..., the last)
         int fov = ctx.computeOnClient(mc -> mc.options.fov().get());
         String eye = System.getProperty("td.eye", "");
         try {
@@ -361,18 +361,22 @@ final class Photon {
         } catch (java.io.IOException e) {
             throw new IllegalStateException(e);
         }
-        String[] own = eye.split(",");
-        if (own.length == 6) {
-            names = java.util.Arrays.copyOf(names, names.length + 1);
-            spots = java.util.Arrays.copyOf(spots, names.length);
-            names[names.length - 1] = "eye";
-            spots[names.length - 1] = java.util.Arrays.stream(own).limit(5).mapToDouble(Double::parseDouble).toArray();
+        java.util.Map<String, Integer> fields = new java.util.HashMap<>();
+        for (String line : eye.split("\\R")) {
+            String[] own = line.split(",");
+            if (own.length != 6) continue;
+            int n0 = names.length;
+            names = java.util.Arrays.copyOf(names, n0 + 1);
+            spots = java.util.Arrays.copyOf(spots, n0 + 1);
+            names[n0] = "eye" + (fields.isEmpty() ? "" : "_" + (fields.size() + 1));
+            spots[n0] = java.util.Arrays.stream(own).limit(5).mapToDouble(Double::parseDouble).toArray();
+            fields.put(names[n0], Integer.parseInt(own[5].trim()));
         }
         List<String> want = List.of(System.getProperty("td.pictures", String.join(",", names)).split(","));
         boolean first = true;
         for (int i = 0; i < spots.length; i++) {
-            if (!want.contains(names[i])) continue;
-            int field = names[i].equals("eye") ? Integer.parseInt(own[5]) : fov;
+            if (!want.contains(names[i]) && !fields.containsKey(names[i])) continue;
+            int field = fields.getOrDefault(names[i], fov);
             ctx.runOnClient(mc -> mc.options.fov().set(field));
             fly(ctx, sp, spots[i]);
             sp.getServer().runCommand("time set " + Real.light(ctx, spots[i][0], spots[i][2], spots[i][3]));
