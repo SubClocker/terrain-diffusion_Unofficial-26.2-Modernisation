@@ -36,7 +36,7 @@ final class Dh {
         String[] at = System.getProperty("td.spawn").split(",");
         int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
         String before = settings(), file = file();
-        Proof.say("on the title screen: " + before);
+        Proof.say("on the title screen: " + before + "; " + heap(ctx));
         net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave save;
         try (TestSingleplayerContext sp = Proof.create(ctx, "terrain-diffusion-mc:metre_land", System.getProperty("td.seed"), () -> ContinentSize.setPending(ContinentSize.EARTH), s -> s.setGenerateStructures(false))) {
             Real.must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE, "a world of 1 block = 1 metre");
@@ -57,6 +57,7 @@ final class Dh {
                 ctx.waitTicks(20);
                 last = data();
             }
+            Proof.say("an ordinary world: " + heap(ctx));
             Proof.say("an ordinary world after it: " + state() + "; its data " + first + " -> " + last + " bytes");
             if (!ALONE) Real.must(drawing() && !DhApi.Delayed.worldProxy.getReadOnly() && last > first, "Distant Horizons works as before in an ordinary world after it");
         }
@@ -87,6 +88,7 @@ final class Dh {
             Proof.meanwhile(ctx);
         }
         long last = data();
+        Proof.say(which + ": " + heap(ctx));
         Path picture = ctx.takeScreenshot("dh_" + (ALONE ? "alone_" : "rests_") + which.replace(' ', '_'));
         Proof.say(which + ": " + columns + " columns stood; after 300 m of flight its data " + first + " -> " + last + " bytes; " + state() + "; picture " + picture.getFileName());
         if (!ALONE) Real.must(last == first, which + ": its data did not grow: " + first + " -> " + last + " bytes");
@@ -95,6 +97,33 @@ final class Dh {
     private static void fly(ClientGameTestContext ctx, TestSingleplayerContext sp, int x, int y, int z) {
         sp.getServer().runCommand(String.format(Locale.ROOT, "tp @a %d %d %d -90 10", x, y, z));
         ctx.waitTicks(20);
+    }
+
+    /** The heap after cleaning, how much of it are objects of Distant Horizons' own classes (its arrays of numbers are not told apart), and what our distant view holds. */
+    static String heap(ClientGameTestContext ctx) {
+        try {
+            String all = (String) java.lang.management.ManagementFactory.getPlatformMBeanServer().invoke(new javax.management.ObjectName("com.sun.management:type=DiagnosticCommand"),
+                    "gcClassHistogram", new Object[]{new String[0]}, new String[]{String[].class.getName()});   // (cleans first)
+            long total = 0, theirs = 0, numbers = 0, kinds = 0;
+            for (String line : all.split("\n")) {
+                String[] q = line.trim().split("\\s+");
+                if (q.length < 4 || !q[0].endsWith(":")) continue;
+                long bytes = Long.parseLong(q[2]);
+                total += bytes;
+                if (q[3].contains("com.seibel") || q[3].contains("DistantHorizons") || q[3].contains("distanthorizons")) {
+                    theirs += bytes;
+                    kinds++;
+                } else if (q[3].matches("\\[+[BSIJFD]")) numbers += bytes;
+            }
+            if (total == 0) throw new IllegalStateException("no line of the list was understood: " + all.lines().limit(5).toList());
+            Runtime r = Runtime.getRuntime();
+            long direct = 0;
+            for (var b : java.lang.management.ManagementFactory.getPlatformMXBeans(java.lang.management.BufferPoolMXBean.class)) direct += b.getMemoryUsed();
+            return String.format(Locale.ROOT, "heap after cleaning %d MB of %d allowed, of it %d MB arrays of numbers (anybody's) and %.1f MB in %d classes of Distant Horizons; %d MB beside the heap; our distant view: %s",
+                    total >> 20, r.maxMemory() >> 20, numbers >> 20, theirs / 1048576.0, kinds, direct >> 20, Photon.land(ctx));
+        } catch (javax.management.JMException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Distant Horizons wants windows of Java's own; the Java of this test machine has none (libawt_xawt.so), and the first picture it reads would end the game. */

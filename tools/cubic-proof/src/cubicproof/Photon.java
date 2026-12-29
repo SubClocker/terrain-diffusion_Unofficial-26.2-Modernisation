@@ -1,5 +1,6 @@
 package cubicproof;
 
+import com.github.xandergos.terraindiffusionmc.infinitetensor.MemoryTileStore;
 import com.github.xandergos.terraindiffusionmc.client.cubic.SectionWindow;
 import com.github.xandergos.terraindiffusionmc.client.cubic.SodiumWindow;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
@@ -425,7 +426,7 @@ final class Photon {
         Real.must(rays && told && again, "planted: a section taken away " + SectionPos.of(s).toShortString() + ": the rays " + (rays ? "tell" : "DO NOT TELL") + ", the count " + (told ? "tells" : "DOES NOT TELL") + ", given back it is " + (again ? "" : "NOT ") + "drawn again");
     }
 
-    private static String land(ClientGameTestContext ctx) {
+    static String land(ClientGameTestContext ctx) {
         return ctx.computeOnClient(mc -> {
             Object l = get(null, view(), "land");
             if (l == null) return "none";
@@ -433,7 +434,12 @@ final class Photon {
             Map<?, ?> tiles = (Map<?, ?>) get(l, c, "tiles");
             int[] levels = new int[9];
             for (Object id : new ArrayList<>(tiles.keySet())) levels[(int) ((Long) id >>> 56) & 15]++;
-            int lacked = ((Set<?>) get(null, of("com.github.xandergos.terraindiffusionmc.infinitetensor.MemoryTileStore"), "LACKED")).size();
+            int lacked = -1;   // (a store that does not write down what it lacks)
+            try {
+                lacked = ((Set<?>) MemoryTileStore.class.getField("LACKED").get(null)).size();
+            } catch (ReflectiveOperationException e) {
+                // (as said)
+            }
             return String.format("%s tiles made, %s to go, %d could not be made for want of %d windows of the models; by level: 30 m %d, 60 m %d, 120 m %d, 240 m %d, coarse cells %d; gave way %s times",
                     get(l, c, "made"), get(l, c, "missing"), ((Map<?, ?>) get(l, c, "none")).size(), lacked, levels[0], levels[1], levels[2], levels[3], levels[8], get(l, c, "gaveWay"));
         });
