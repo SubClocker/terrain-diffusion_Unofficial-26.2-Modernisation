@@ -204,7 +204,8 @@ void main() {
         alpha = max(alpha, sandy);
         alpha = mix(alpha, 0.92, max(0.6 * air * deep, 0.7 * steep));
         // (the ground goes down in steps of a block, the water's colour evenly: the deeper, the less of the steps is seen)
-        if (!sand) alpha = max(alpha, 0.94 * smoothstep(0.6, 2.6, thick) * (1.0 - 0.6 * lip));
+        // (and less and less of that further off: the game's own water round the sheet shows its ground)
+        if (!sand) alpha = max(alpha, 0.94 * smoothstep(0.6, 2.6, thick) * (1.0 - 0.6 * lip) * max(1.0 - smoothstep(20.0, 56.0, length(toEye)), step(0.001, thrown)));
         alpha *= wet;
         lit = mix(water.rgb * light, lit, own);
         alpha = mix(water.a, alpha, own);

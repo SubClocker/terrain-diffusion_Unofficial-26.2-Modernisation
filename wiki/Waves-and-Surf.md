@@ -296,7 +296,8 @@ evened out and in the colour of the real blocks: sand makes turquoise water, roc
 fades between 64 and 100 blocks from you, and with the depth between 5 and 12 blocks (chosen by us): beyond, you see the ground itself, as far as
 it can be seen, and where the water is deep nothing changes. Distant Horizons' water takes the light's bent way and mirrors
 the sky as the near sea does. Without all this the end of the surf's range stood out as a ring round you, turquoise inside and
-dark outside. In a sea of less than about 0.3 m it carries the less the lower the waves are, and
+dark outside. Without a pack the sheet
+grows clearer from 20 to 56 blocks from you, until the ground shows through it as it does through the game's own water round it. In a sea of less than about 0.3 m it carries the less the lower the waves are, and
 under 0.08 m there is none. The wet sand's edge and the line of froth are worked out for each pixel from the distance to them.
 
 Two checks in the source code go over what no one could look at by hand: `SurfShoreCheck` (28 made-up shores, from inlets of 12
