@@ -81,6 +81,22 @@ and fir under aspen and birch) where the trees grew up in shade:
 Bogs carry pine, birch, black spruce and larch, which live on rain alone; alder and willow stand on fens and marshes, which
 have ground water. Prairies have oaks, cottonwoods and willows and no pines.
 
+A wood is the same whichever way you come to it. Where the stilts, roots or boughs of two trees want the same place, the thicker
+wood takes it, not the tree that was made first, and the lowest blocks of every trunk stay its own. Lianas and beards of moss
+hang from one crown only in every column, give way to the wood and leaves of other trees and end two to three blocks above the
+ground. Grass, flowers, canes, bamboo and small shrubs make room for the wood and leaves of a tree as well; a cane of bamboo ends
+under the lowest leaves over it. Loose stones and sticks take their place by the map, not by what a neighbour's roots have
+covered. This holds for land that is being made; a tree that a player plants, and every tree that grows, still goes round the
+wood that stands there already. In the woods one thing still depends on the way you come: the game's own patches of sand, clay
+and gravel under water, where one of them reaches over the border of a chunk. In open land some small things do as well: cushions,
+tussocks and mounds beside a pool, sinter at hot springs and the shores of karst lakes, a few blocks here and there in 13 biomes.
+
+![The same mangroves made in two orders of the chunks, before and now](../docs/maps/mangroves-two-orders.jpg)
+
+*48 by 48 blocks of mangroves, made from one side and in another order. On the right the trees are left out and everything that
+differs is red: 444 blocks here with the old rules, 0 now. On the whole piece of land of the test (121 chunks) it was
+1,595 and is 0.*
+
 **Height follows the place.** Trees reach their full height where the summer brings about 1,200 degree days over 5 °C, about
 two thirds of it in the far north and less than half at the tree line. Trees of dry ground stay low on bogs (two fifths of
 their height); trees of swamps do not mind. At the cold limit trees of every age stand side by side, with room between them,
@@ -375,6 +391,19 @@ Living trees ask for a little more than block trees. Measured on the same ground
 
 - A town of 24 houses with its orchards and an avenue costs 0.9 ms a chunk instead of 0.4: about 0.1 ms for a fruit tree,
   0.4 for a poplar in a row, one for the old tree on the square.
+- That a wood is the same whichever way you come to it costs a little when the land is made. New rules against old, processor
+  time for all that the biome puts on a chunk (pools, stones, plants, trees), on one piece of land for each, in a test program:
+
+  | | 20 rounds | 20 rounds, final code | 40 rounds, final code |
+  |---|---|---|---|
+  | Cypress swamp | +2.1 % | +1.9 % | |
+  | Mangroves | +1.4 % | +1.3 % | |
+  | Riverside forest | +1.0 % | +0.6 % | |
+  | Hemiboreal forest | 0.0 % | +0.1 % | |
+  | Tropical rainforest | +0.3 % | +1.2 % | +1.25 % |
+
+  The aim was one percent; swamp, mangroves and rainforest miss it. Part of it are trees that were refused before: 7 % more in
+  the mangroves, one percent in swamp and rainforest.
 - Trees that stand still cost nothing: a chunk is looked at every half minute, and only a tree that is due does any work.
 - A step of growth of a big tree is much work. It is done in small pieces over several ticks, one to three milliseconds
   in each, the trees nearest to a player first. Felling happens at once, in the tick in which the trunk is cut through.

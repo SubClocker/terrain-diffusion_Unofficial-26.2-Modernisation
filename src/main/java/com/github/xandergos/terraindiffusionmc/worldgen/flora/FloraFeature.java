@@ -11,6 +11,7 @@ import com.github.xandergos.terraindiffusionmc.world.WorldDisturbance;
 import com.github.xandergos.terraindiffusionmc.world.WorldDeadwood;
 import com.github.xandergos.terraindiffusionmc.world.WorldFlora;
 import com.github.xandergos.terraindiffusionmc.worldgen.CoastVeto;
+import com.github.xandergos.terraindiffusionmc.worldgen.SurfacePoolsFeature;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import com.github.xandergos.terraindiffusionmc.worldgen.wetland.PeatBog;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceField;
@@ -20,6 +21,7 @@ import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Axi
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Form;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Layer;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Species;
+import com.github.xandergos.terraindiffusionmc.trees.Hangings;
 import com.github.xandergos.terraindiffusionmc.trees.LivingTreePlacer;
 import com.github.xandergos.terraindiffusionmc.trees.LivingTrees;
 import com.github.xandergos.terraindiffusionmc.trees.TreeLife;
@@ -42,6 +44,7 @@ import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.VegetationBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -50,6 +53,7 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.feature.BambooFeature;
+import net.minecraft.world.level.levelgen.feature.configurations.ProbabilityFeatureConfiguration;
 import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
 import net.minecraft.world.level.levelgen.feature.configurations.TreeConfiguration;
 import net.minecraft.world.level.levelgen.feature.trunkplacers.DarkOakTrunkPlacer;
@@ -1331,6 +1335,7 @@ public final class FloraFeature {
                 float share = survives(t, all);
                 if (share <= 0f) continue;
                 trees.add(share < 1f ? t.suppressed(share) : t);
+                plan.beards |= t.living != null && t.living.flag("moss") > 0f;
             }
         }
 
@@ -1398,6 +1403,7 @@ public final class FloraFeature {
             plan.reset();
             plan.ground = this::groundY;
             plan.round(cx, cz);
+            if (hung(lf)) plan.hangs = (hx, hz) -> hangs(t, hx, hz);
             int k = f.k(x, z);
             plan.bared = Math.max(f.rockP[k], smooth(2f, 5f, relief(x, z, 2)) * 0.7f);
             plan.stand = closed(x, z);
@@ -1419,6 +1425,31 @@ public final class FloraFeature {
             }
             return true;
         }
+
+        private static boolean hung(TreeForm form) {
+            return form.flag("vine") + form.flag("moss") > 0f;
+        }
+
+        /** Whether lianas and beards of a tree may hang in a column, and not those of another whose crown is there too. */
+        private boolean hangs(Tree t, int x, int z) {
+            if (hangers == null) {
+                hangers = trees.stream().filter(o -> o.living != null && !o.dead && !o.snag && hung(o.living)).toArray(Tree[]::new);
+                hangerReach = new float[hangers.length];
+                for (int i = 0; i < hangers.length; i++) hangerReach[i] = Hangings.reach(hangers[i].living, hangers[i].height);
+            }
+            float own = ((x - t.x) * (x - t.x) + (z - t.z) * (z - t.z)) / Hangings.reach(t.living, t.height);
+            for (int i = 0; i < hangers.length; i++) {
+                Tree o = hangers[i];
+                int dx = x - o.x, dz = z - o.z;
+                float d = (dx * dx + dz * dz) / hangerReach[i];
+                if (d < own || d == own && o != t && (o.x < t.x || o.x == t.x && o.z < t.z)) return false;
+            }
+            return true;
+        }
+
+        /** The trees with lianas or beards that may reach into the chunk, and how far each does. */
+        private Tree[] hangers;
+        private float[] hangerReach;
 
         /**
          * A dead tree. Most stand, in all stages from full of twigs to a stub, and lean more the longer they stand. What
@@ -1834,22 +1865,33 @@ public final class FloraFeature {
          * (worlds reach far below y 0 at large scales, so no negative sentinel).
          */
         private int groundY(int x, int z) {
+            if (x < cx || z < cz || x > cx + 15 || z > cz + 15) {
+                // the pools of the next chunk may be dug already or not: stilts and roots of a tree here end at their water either way
+                int y = SurfacePoolsFeature.undug(level, x, z, NO_GROUND);
+                if (y != NO_GROUND) return y;
+            }
             int y = level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z) - 1;
             // start below tall crowns: the ground lies near the tile's ground (boulders, dunes and the relief raise
             // it a few blocks at most); a column whose ground stands higher is found inside solid and skipped
             if (f.inside(x, z)) y = Math.min(y, f.ground[f.k(x, z)] + 12);
-            int min = level.getMinY();
+            int min = level.getMinY(), root = NO_GROUND;
             for (; y > min; y--) {
                 BlockState s = level.getBlockState(mp.set(x, y, z));
                 if (s.isAir()) continue;
-                if (s.getBlock() instanceof LivingWoodBlock) continue;
+                if (s.getBlock() instanceof LivingWoodBlock) {
+                    // a root that took the place of the soil: another tree finds the ground as it was
+                    if (root == NO_GROUND && y < (f.inside(x, z) ? f.ground[f.k(x, z)] + 1 : SurfacePoolsFeature.ground(x, z, y)) && !SurfacePoolsFeature.wanted(level, x, z)) root = y + 1;
+                    continue;
+                }
                 if (s.is(BlockTags.LOGS)) return NO_GROUND;
                 if (s.is(BlockTags.LEAVES)) continue;
+                // (canes and azaleas count as solid; they may be there already or not)
+                if (lives && (s.is(Blocks.BAMBOO) || s.getBlock() instanceof VegetationBlock) && !(s.getBlock() instanceof DoublePlantBlock)) continue;
                 if (!s.isSolid()) {
                     if (s.getBlock() instanceof DoublePlantBlock || s.getBlock() instanceof VineBlock) tidy(s, x, y, z);
                     continue;
                 }
-                return y + 1;
+                return root != NO_GROUND ? root : y + 1;
             }
             return NO_GROUND;
         }
@@ -1888,7 +1930,8 @@ public final class FloraFeature {
             if (s.is(Blocks.GRAVEL) || s.is(Blocks.SUSPICIOUS_GRAVEL)) return "gravel";
             if (s.is(Blocks.SNOW_BLOCK) || s.is(Blocks.POWDER_SNOW) || s.is(BlockTags.ICE)) return "snow";
             if (s.is(Blocks.MUD) || s.is(Blocks.MUDDY_MANGROVE_ROOTS) || s.is(Blocks.CLAY)) return "mud";
-            if (s.is(BlockTags.SUBSTRATE_OVERWORLD) || s.is(Blocks.PACKED_MUD) || s.is(Blocks.FARMLAND)) return "soil";
+            // (a root took the place of soil)
+            if (s.is(BlockTags.SUBSTRATE_OVERWORLD) || s.is(Blocks.PACKED_MUD) || s.is(Blocks.FARMLAND) || s.getBlock() instanceof LivingWoodBlock) return "soil";
             // anything else that is solid is hard ground: stone of every kind, terracotta, sandstone, ores, lava rock
             return "rock";
         }
@@ -1984,7 +2027,7 @@ public final class FloraFeature {
                     BlockState s = level.getBlockState(mp.set(x + dx, f.ground[f.k(x + dx, z + dz)], z + dz));
                     if (!s.isSolid() || s.is(BlockTags.LOGS) || s.is(BlockTags.LEAVES)) continue;
                     String c = groundClass(s);
-                    if (c.equals("rock") || c.equals("gravel")) n++;
+                    if ((c.equals("rock") || c.equals("gravel")) && !otherPool(x + dx, z + dz)) n++;
                 }
             }
             return n;
@@ -2396,18 +2439,26 @@ public final class FloraFeature {
         }
 
         /**
-         * The living wood over a place, by height, as high as bamboo gets; null if there is none. The game's bamboo sets its
-         * topmost leaf without looking at what is there, which would cut a limb in two.
+         * Bamboo of the height and with the patch of podzol of the game's own, but so that nothing depends on whether the trees of the
+         * next chunk are there already: the patch lies on the ground, also under leaves, and the cane ends under the first of them.
          */
-        private BlockState[] limbs(BlockPos pos) {
-            BlockState[] found = null;
-            for (int i = 0; i < 18; i++) {
-                BlockState b = level.getBlockState(mp.set(pos.getX(), pos.getY() + i, pos.getZ()));
-                if (!(b.getBlock() instanceof LivingWoodBlock)) continue;
-                if (found == null) found = new BlockState[18];
-                found[i] = b;
+        private boolean bamboo(float podzol, BlockPos pos, RandomSource r) {
+            if (!Blocks.BAMBOO.defaultBlockState().canSurvive(level, pos)) return false;
+            int high = r.nextInt(12) + 6, n = 0;
+            if (r.nextFloat() < podzol) {
+                int reach = r.nextInt(4) + 1;
+                for (int x = pos.getX() - reach; x <= pos.getX() + reach; x++) for (int z = pos.getZ() - reach; z <= pos.getZ() + reach; z++) {
+                    int dx = x - pos.getX(), dz = z - pos.getZ();
+                    if (dx * dx + dz * dz > reach * reach || !f.inside(x, z)) continue;
+                    int y = groundY(x, z);
+                    if (y != NO_GROUND && level.getBlockState(mp.set(x, y - 1, z)).is(BlockTags.BENEATH_BAMBOO_PODZOL_REPLACEABLE)) {
+                        level.setBlock(new BlockPos(x, y - 1, z), Blocks.PODZOL.defaultBlockState(), 2);
+                    }
+                }
             }
-            return found;
+            while (n < high && LivingTreePlacer.caneRoom(level.getBlockState(mp.set(pos.getX(), pos.getY() + n, pos.getZ())))) n++;
+            if (n > 0) LivingTreePlacer.cane(level, pos, n);
+            return true;
         }
 
         /** Places one of the species' blocks (or a configured plant) at the column; false if it cannot grow there. */
@@ -2439,13 +2490,12 @@ public final class FloraFeature {
             if (chosen.id().startsWith("cf:")) {
                 Placer p = res.configured.get(chosen.id());
                 if (p == null) return false;
-                if (s.needWater && !nearWater(x, y - 1, z)) return false;
+                if (s.needWater && (!nearWater(x, y - 1, z) || lives && !Blocks.SUGAR_CANE.defaultBlockState().canSurvive(level, pos))) return false;
                 // bamboo grows as high as a house, reeds and papyrus higher than a man: they keep more distance than grass
                 if (town && p.configured != null && CoastVeto.settled(p.configured, pos)) return false;
-                BlockState[] limbs = p.configured != null && p.configured.feature() instanceof BambooFeature ? limbs(pos) : null;
-                boolean ok = p.place(level, gen, new XoroshiroRandomSource(hash(seed, x, z, L_F * 16 + 5)), pos);
-                if (limbs != null) for (int i = 0; i < limbs.length; i++) if (limbs[i] != null) level.setBlock(pos.above(i), limbs[i], 2);
-                return ok;
+                RandomSource r = new XoroshiroRandomSource(hash(seed, x, z, L_F * 16 + 5));
+                if (lives && p.configured != null && p.configured.config() instanceof ProbabilityFeatureConfiguration c && p.configured.feature() instanceof BambooFeature) return bamboo(c.probability, pos, r);
+                return p.place(level, gen, r, pos);
             }
             BlockState st = block(chosen.id());
             if (st == NONE) return false;
@@ -2454,9 +2504,15 @@ public final class FloraFeature {
             return true;
         }
 
+        /** A place for a pool of the next chunk, which may be dug already or not: what stands in this chunk counts on neither its water nor its ground. */
+        private boolean otherPool(int x, int z) {
+            return lives && (x < cx || z < cz || x > cx + 15 || z > cz + 15) && SurfacePoolsFeature.wanted(level, x, z);
+        }
+
         private boolean nearWater(int x, int y, int z) {
             for (Direction d : Direction.Plane.HORIZONTAL) {
-                if (!level.getBlockState(mp.set(x + d.getStepX(), y, z + d.getStepZ())).getFluidState().isEmpty()) return true;
+                int nx = x + d.getStepX(), nz = z + d.getStepZ();
+                if (!level.getBlockState(mp.set(nx, y, nz)).getFluidState().isEmpty() && !otherPool(nx, nz)) return true;
             }
             return false;
         }
@@ -2466,7 +2522,10 @@ public final class FloraFeature {
             st = vary(st, x, z);
             if (!st.canSurvive(level, pos)) return false;
             if (b instanceof DoublePlantBlock) {
-                if (pos.getY() + 1 >= level.getMaxY() || !level.getBlockState(pos.above()).isAir()) return false;
+                if (pos.getY() + 1 >= level.getMaxY()) return false;
+                BlockState over = level.getBlockState(pos.above());
+                // (close under the leaves of a tree nothing else grows in its stead: they may come with the next chunk only)
+                if (!over.isAir()) return lives && (over.is(BlockTags.LEAVES) || over.getBlock() instanceof LivingWoodBlock);
                 DoublePlantBlock.placeAt(level, st, pos, 2);
                 return true;
             }

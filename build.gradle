@@ -661,6 +661,17 @@ def nearChunksCheck = tasks.register('nearChunksCheck', JavaExec) {
 }
 check.dependsOn nearChunksCheck
 
+// Two trees that run into one another are the same blocks whichever is made first (half a minute; see the class).
+def treesMeetCheck = tasks.register('treesMeetCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when two trees beside each other give other blocks, or lose one of them, when their chunks are made in the other order.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.trees.TreesMeetCheck'
+    args layout.buildDirectory.dir('trees-meet-check').get().asFile.path   // (a game folder with empty files for the terrain models)
+    maxHeapSize = '300m'
+}
+check.dependsOn treesMeetCheck
+
 // What is remembered of a living tree fits together: the years of a tree in the shade, the time of its next look (a second or two; see the class).
 def treeYearsCheck = tasks.register('treeYearsCheck', JavaExec) {
     group = 'verification'

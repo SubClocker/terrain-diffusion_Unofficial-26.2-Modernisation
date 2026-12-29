@@ -2,6 +2,8 @@ package com.github.xandergos.terraindiffusionmc.worldgen;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.Talus;
+import com.github.xandergos.terraindiffusionmc.trees.Hangings;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldDecor;
@@ -145,6 +147,8 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
         FastNoiseLite noise = patches(seed);
         boolean ours = SeaLevelShift.isOurs(ctx.chunkGenerator());
         boolean live = !(level instanceof WorldGenRegion);   // placed by command: the stored biomes count
+        // where trees have wood of their own, those of the next chunk may stand here already or not: they are looked past either way
+        boolean lives = com.github.xandergos.terraindiffusionmc.world.WorldFlora.livingTrees();
 
         float land = cfg.pebbles + cfg.rocks + cfg.boulders + cfg.sticks + cfg.pinecones + cfg.shells + cfg.bones
                 + cfg.driftwood;
@@ -159,6 +163,7 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
         // biome's own boulders
         boolean talus = ours && WorldSlopes.talus();
         if (talus) upper = Math.max(upper, (land * 2.2f + TALUS_MAX) / 256f);
+        float dry = Math.max(shore, land * 2.2f + (talus ? TALUS_MAX : 0f)) / 256f;   // the most on dry land, at the water or away from it
         if (upper <= 0f) return false;
 
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -177,7 +182,7 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
                 int floor = Math.max(level.getMinY() + 1, y0 - 48);
                 while (y0 > floor) {
                     BlockState below = level.getBlockState(pos.set(x, y0 - 1, z));
-                    if (!below.is(BlockTags.LEAVES) && !below.isAir() && !(below.getBlock() instanceof com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock) && !(below.is(Blocks.WATER) && below.getFluidState().isSource())) {
+                    if (!below.is(BlockTags.LEAVES) && !below.isAir() && !(below.getBlock() instanceof LivingWoodBlock) && !(lives && Hangings.loose(below)) && !(below.is(Blocks.WATER) && below.getFluidState().isSource())) {
                         break;
                     }
                     y0--;
@@ -217,7 +222,8 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
                 } else if (channel) {
                     site = Site.BAR;
                 } else {
-                    site = nearWater(level, pos, x, y, z, cx, cz) ? Site.SHORE : Site.LAND;
+                    if (r >= dry) continue;
+                    site = nearWater(level, pos, x, y, z, cx, cz, lives) ? Site.SHORE : Site.LAND;
                 }
 
                 float patch = 1f + 1.2f * noise.at(x / 22.0, z / 22.0);
@@ -296,7 +302,10 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
                 } else {
                     continue;
                 }
-                if (kind == Kind.BOULDER && !wet && !level.getBlockState(pos.set(x, y + 1, z)).isAir()) continue;
+                if (kind == Kind.BOULDER && !wet) {
+                    BlockState above = level.getBlockState(pos.set(x, y + 1, z));
+                    if (!above.isAir() && !(lives && (above.is(BlockTags.LEAVES) || above.getBlock() instanceof LivingWoodBlock || Hangings.loose(above)))) continue;
+                }
                 if (com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(x, z, false) || com.github.xandergos.terraindiffusionmc.village.SettlementVeto.laid(x, y - 1, z)) continue;
                 level.setBlock(pos.set(x, y, z), block.defaultBlockState().setValue(GroundDecorBlock.WATERLOGGED, wet), 2);
                 placed++;
@@ -324,20 +333,30 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
         return t * t * (3 - 2 * t);
     }
 
-    /** Land within two blocks (inside the chunk) of water at the spot's level. */
-    private static boolean nearWater(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int y, int z, int cx, int cz) {
+    /** Land within two blocks (inside the chunk) of water at the spot's level; {@code lives}: water that a root or leaves have taken the place of counts too. */
+    private static boolean nearWater(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int y, int z, int cx, int cz, boolean lives) {
         for (int d = 1; d <= 2; d++) {
             int[][] off = {{d, 0}, {-d, 0}, {0, d}, {0, -d}};
             for (int[] o : off) {
                 int nx = x + o[0], nz = z + o[1];
                 if (nx < cx || nz < cz || nx >= cx + 16 || nz >= cz + 16) continue;
-                if (level.getBlockState(pos.set(nx, y - 1, nz)).is(Blocks.WATER)
-                        || level.getBlockState(pos.set(nx, y, nz)).is(Blocks.WATER)) {
-                    return true;
-                }
+                if (lives && SurfacePoolsFeature.wanted(level, nx, nz)) {
+                    // a pool, with a root in its place or not: the map tells
+                    int top = ColumnFeatureUtil.mapGround(nx, nz, y), over = ColumnFeatureUtil.mapSurface(nx, nz, top);
+                    if (over > top ? y >= top && y <= over : (top == y || top == y + 1) && SurfacePoolsFeature.flat(nx, nz, top - 1)) return true;
+                } else if (water(level, pos.set(nx, y - 1, nz), lives) || water(level, pos.set(nx, y, nz), lives)) return true;
             }
         }
         return false;
+    }
+
+    private static boolean water(WorldGenLevel level, BlockPos p, boolean lives) {
+        BlockState s = level.getBlockState(p);
+        if (s.is(Blocks.WATER)) return true;
+        if (!lives || !(s.is(BlockTags.LEAVES) || s.getBlock() instanceof LivingWoodBlock)) return false;
+        // (a root as wide as a block holds no water: it stands where some would be)
+        int ground = ColumnFeatureUtil.mapGround(p.getX(), p.getZ(), p.getY() + 1);
+        return !s.getFluidState().isEmpty() || p.getY() >= ground && p.getY() < ColumnFeatureUtil.mapSurface(p.getX(), p.getZ(), ground);
     }
 
     private static boolean isCoarse(BlockState s) {

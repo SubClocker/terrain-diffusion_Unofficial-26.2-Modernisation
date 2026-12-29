@@ -247,6 +247,19 @@ public final class LivingTrees {
         return t;
     }
 
+    /** While land is made: the seedling at a place is gone, a tree has its place. */
+    static void forget(net.minecraft.world.level.LevelAccessor level, BlockPos foot) {
+        TreeRecord.Trees all = of(level.getChunk(foot), false);
+        if (all != null && all.list.removeIf(t -> t.x == (foot.getX() & 15) && t.z == (foot.getZ() & 15) && t.y == foot.getY())) all.home--;
+    }
+
+    /** While land is made: whether a place belongs to the lowest four blocks of a living tree's trunk. */
+    static boolean foot(net.minecraft.world.level.LevelAccessor level, BlockPos p) {
+        TreeRecord.Trees all = of(level.getChunk(p), false);
+        if (all != null) for (TreeRecord t : all.list) if (t.x == (p.getX() & 15) && t.z == (p.getZ() & 15) && p.getY() >= t.y && p.getY() <= t.y + 3) return true;
+        return false;
+    }
+
     /** The record of the tree whose foot is at (or, for one of several stems, close to) pos; null: none. */
     public static TreeRecord at(ServerLevel level, BlockPos foot) {
         LevelChunk c = level.getChunkSource().getChunkNow(foot.getX() >> 4, foot.getZ() >> 4);
