@@ -455,6 +455,10 @@ time of the terrain models, which is far longer, is in none of these numbers.
   level). Part of them comes from the joint blocks, the rest has a cause not found yet.
 - A real wall of some 500 m that stands directly in water was not tested. On made-up ground of that kind the water keeps its
   place, but the wall above it moves by up to 127 m, since old ledges are broken up into slopes.
+- In worlds whose rock has a history the ledges do not follow the layers ([above](#where-the-rock-has-a-history)). It shows most where
+  beds stand steep: short level ledges then cut across slanting bands of colour. Beds of 35 degrees and more lie at the surface
+  on 2.0 % of the land (three endless worlds, 20,000 places each), on about 1 % where the ledges of the region show, and on 0.3 %
+  in sandstone country, whose ledges are the strongest. Beds of 15 to 35 degrees were not counted.
 - Slides are drawn as the ground they leave, not run as events: nothing is dammed or buried by them.
 
 ## References

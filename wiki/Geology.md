@@ -526,5 +526,7 @@ No tree grows on bare rock (see [[Terrain and Scales]] and [[Trees and Vegetatio
 
 - **Which rock a world has is fixed when it is made** (*Rock*, with a history or by region). Later changes to the blocks and ores of
   either kind apply to new chunks of every world that has it and can leave a visible edge between old and new chunks.
+- **Ledges on hillsides cut across steep beds** in worlds whose rock has a history: on about 1 % of the land, most of all in
+  sandstone country (0.3 %). See the limits in [[Hills and Cliffs]].
 - **Thin formations** under one block thick (the volcanic flow top and tuff at low scales) show only in some places.
 - The geology depends on the world seed, the position and the terrain only, so it is the same in every session.
