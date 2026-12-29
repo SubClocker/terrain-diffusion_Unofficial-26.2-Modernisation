@@ -712,6 +712,16 @@ def spawnGroundCheck = tasks.register('spawnGroundCheck', JavaExec) {
 }
 check.dependsOn spawnGroundCheck
 
+// The distant view while its tiles arrive: no gap, no wall, no water over the land, at any moment (some minutes).
+def farLandCheck = tasks.register('farLandCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the rings of the distant view show a gap, a wall or water over the land, also while tiles arrive.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.far.FarLandCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn farLandCheck
+
 // A 1:1 world: the wind carries the air up a mountain as cold as its height makes it.
 def mountainAirCheck = tasks.register('mountainAirCheck', JavaExec) {
     group = 'verification'
