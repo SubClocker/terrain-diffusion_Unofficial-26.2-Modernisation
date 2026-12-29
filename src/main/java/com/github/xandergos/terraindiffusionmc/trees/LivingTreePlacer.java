@@ -76,6 +76,14 @@ public final class LivingTreePlacer {
             return ways != null && ways.low(x, y, z);
         }
 
+        /** The tree is made with the chunk that begins there: it may reach into the chunks round it, no further. */
+        public void round(int cx, int cz) {
+            minX = cx - 16;
+            minZ = cz - 16;
+            maxX = cx + 31;
+            maxZ = cz + 31;
+        }
+
         boolean within(int x, int z) {
             return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
         }
@@ -94,11 +102,17 @@ public final class LivingTreePlacer {
         final float[] room = new float[TreeGrowth.SECTORS];
         final BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         final int[] ground = new int[25];
+        /** The ground round the tree as far as it was asked for: a crown asks before every leaf. {@link #UNASKED} for the rest. */
+        final int[] far = new int[WIDE * WIDE];
         final FallenStem fallen = new FallenStem();
         final WayRoom ways = new WayRoom();
         /** Cells where a leaf or a liana of another tree had to give way. */
         final it.unimi.dsi.fastutil.longs.LongArrayList changed = new it.unimi.dsi.fastutil.longs.LongArrayList();
     }
+
+    private static final int WIDE = 2 * TreeGrowth.RX + 1, UNASKED = Integer.MIN_VALUE + 1;
+    /** No ground to stand on, and none of its leaves may be there either. */
+    private static final int NONE = 99;
 
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
     private static final int FLAGS = Block.UPDATE_ALL | Block.UPDATE_KNOWN_SHAPE;
@@ -131,8 +145,9 @@ public final class LivingTreePlacer {
         int fx = plan.foot.getX(), fy = plan.foot.getY(), fz = plan.foot.getZ();
         for (int i = 0; i < 25; i++) {
             int g = i == 12 ? fy : plan.ground.at(fx + i % 5 - 2, fz + i / 5 - 2);
-            s.ground[i] = g == Integer.MIN_VALUE ? 99 : g - fy;
+            s.ground[i] = g == Integer.MIN_VALUE ? NONE : g - fy;
         }
+        java.util.Arrays.fill(s.far, UNASKED);
         plan.ways = plan.limits == null ? s.ways : null;
         if (plan.ways != null) plan.ways.begin(fx, fz);
         TreeGrowth.Site site = new TreeGrowth.Site() {
@@ -149,7 +164,9 @@ public final class LivingTreePlacer {
             @Override
             public int ground(int x, int z) {
                 if (x >= -2 && x <= 2 && z >= -2 && z <= 2) return s.ground[(z + 2) * 5 + x + 2];
-                return groundFar(plan, x, z, fy);
+                int i = (z + TreeGrowth.RX) * WIDE + x + TreeGrowth.RX;
+                if (Math.abs(x) > TreeGrowth.RX || Math.abs(z) > TreeGrowth.RX) return groundFar(plan, x, z, fy);
+                return s.far[i] != UNASKED ? s.far[i] : (s.far[i] = groundFar(plan, x, z, fy));
             }
 
             @Override
@@ -239,6 +256,14 @@ public final class LivingTreePlacer {
     }
 
     /**
+     * Ground for a stem that comes down with the chunk that begins there: none beyond the chunks round it. A long stem that is
+     * turned aside for want of room points further than it was cut for.
+     */
+    public static Ground round(Ground ground, int cx, int cz) {
+        return (x, z) -> x >= cx - 16 && z >= cz - 16 && x <= cx + 31 && z <= cz + 31 ? ground.at(x, z) : Integer.MIN_VALUE;
+    }
+
+    /**
      * Lays a dead stem on the ground from {@code foot} towards {@code angle}: length in blocks, radius of the butt in
      * sixteenths, {@code rot} 0..1, and whether it came down with its roots. It stays within {@code reach} blocks of
      * the foot. False, and nothing done, if there is no room for it.
@@ -284,10 +309,14 @@ public final class LivingTreePlacer {
         if (level.getBlockState(o).is(old.getBlock())) level.setBlock(o, Blocks.AIR.defaultBlockState(), FLAGS);
     }
 
+    /**
+     * Ground further out, for roots and leaves. A column that the tree may not fill is not asked for: a chunk that is being made
+     * may look at the chunks round it only, those further out may not be there yet, and a wide crown at its edge reaches there.
+     */
     private static int groundFar(Plan plan, int x, int z, int fy) {
-        // only roots and low leaves ask this far out
-        int g = plan.ground.at(plan.foot.getX() + x, plan.foot.getZ() + z);
-        return g == Integer.MIN_VALUE ? 99 : g - fy;
+        int gx = plan.foot.getX() + x, gz = plan.foot.getZ() + z;
+        int g = plan.within(gx, gz) ? plan.ground.at(gx, gz) : Integer.MIN_VALUE;
+        return g == Integer.MIN_VALUE ? NONE : g - fy;
     }
 
     /** New land only: a limb stops the bamboo stem that would stand in its way, which else would cut the limb in two. */

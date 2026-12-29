@@ -613,6 +613,28 @@ def villageCheck = tasks.register('villageCheck', JavaExec) {
 }
 check.dependsOn villageCheck
 
+// A tree that is made with its chunk looks at the chunks round it and no further, however wide its crown is (a few seconds; see the class).
+def nearChunksCheck = tasks.register('nearChunksCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a tree or a fallen stem looks further than the chunks round its own while land is made.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.trees.NearChunksCheck'
+    args layout.buildDirectory.dir('near-chunks-check').get().asFile.path   // (a game folder with empty files for the terrain models)
+    maxHeapSize = '300m'
+}
+check.dependsOn nearChunksCheck
+
+// What is remembered of a living tree fits together: the years of a tree in the shade, the time of its next look (a second or two; see the class).
+def treeYearsCheck = tasks.register('treeYearsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a tree owes growth to its years as soon as it is made, or a wood opened again is looked at all at once.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.trees.TreeYearsCheck'
+    args layout.buildDirectory.dir('tree-years-check').get().asFile.path   // (a game folder with empty files for the terrain models)
+    maxHeapSize = '300m'
+}
+check.dependsOn treeYearsCheck
+
 // What the server's thread asks of the terrain may not wait for a tile that is not at hand (half a minute; see the class).
 def serverWaitsCheck = tasks.register('serverWaitsCheck', JavaExec) {
     group = 'verification'
