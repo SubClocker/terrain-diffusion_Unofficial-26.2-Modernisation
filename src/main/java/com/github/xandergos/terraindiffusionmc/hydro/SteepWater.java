@@ -203,18 +203,18 @@ public final class SteepWater {
         return x;
     }
 
-    /** Steepest the land beside a pool rises towards the next one above, by its distance from the water: the rock beside a drop ends within its height over this. */
-    static final float ROCK = 1.5f;
+    /** Steepest the land beside a pool rises towards the next one above, by its distance from the water and over its own slope: so far from the water stands rock beside a drop. */
+    static final float ROCK = 1f;
     /** Below a drop the land beside a pool begins to rise like that a little farther from the water with every so many metres downstream. */
     private static final float FLOOR = 3f;
 
     /**
      * The land beside a river that drops from pool to pool. By the water it follows each pool, but a valley's sides know nothing of
      * where the water drops: farther out they run on evenly, from the level above a drop to that above the next, as they did beside
-     * the water before. Only at the drop itself does a wall of rock stand beside it, no longer than two thirds of its height.
+     * the water before. Only at the drop itself does a wall of rock stand beside it, no longer than it is high.
      */
     public static final class Sides {
-        /** The drops, downstream: where (m along the reach), how high (m), how far it is to the next. */
+        /** The drops, downstream: where (m along the reach), how high (m), how far it is to the end of the pool below. */
         private final float[] at, high, way;
 
         private Sides(float[] at, float[] high, float[] way) {
@@ -235,8 +235,10 @@ public final class SteepWater {
                 if (!drop(r, k)) continue;
                 at[m] = r.along[k];
                 high[m] = r.level[k] - r.level[k + 1];
-                way[m] = Math.max(LEAST_POOL * bm, 2f * APART * r.halfWidth[k]);
-                if (m > 0) way[m - 1] = Math.min(way[m - 1] * 1.5f, at[m] - at[m - 1]);
+                // to the end of its pool, where the river was at that level before
+                int e = k + 1;
+                while (e + 1 < r.n && r.level[e + 1] >= r.level[k + 1] - 0.01f) e++;
+                way[m] = Math.max(bm, Math.min(r.along[e] - r.along[k], 3f * APART * r.halfWidth[k]));
                 m++;
             }
             return new Sides(at, high, way);

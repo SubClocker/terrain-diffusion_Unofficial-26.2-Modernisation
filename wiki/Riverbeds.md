@@ -114,8 +114,8 @@ worlds such a stretch now falls in drops of whole height with level pools betwee
 - **Pools:** each stands at one level, the one the river had at its lower end. So the water is only ever lowered, by one drop at most, and never
   stands over ground that did not hold it before. At the edge of a cell the pool above stands at the edge's level, and the drop follows
   just behind it.
-- **Banks:** by the water they follow each pool. Away from it the valley's side rises, by at most 1.5 blocks a column, to the even slope between
-  one drop and the next, so it knows nothing of the drops. Only at a drop itself rock stands beside it, no farther than two thirds of its height.
+- **Banks:** by the water they follow each pool. Away from it the valley's side rises, by at most a block a column more than its own slope, to the
+  even slope between one drop and the next, and there it knows nothing of the drops. Only at a drop itself rock stands beside it, no farther than it is high.
 
 The 1.5 widths, the unevenness and the heights are our own choice. From a search summary, the pages not opened: steps and pools are described for
 channels of 3 to 8 % (Montgomery and Buffington 1997) up to 20 or 30 m wide (Church 1992); for wide rivers as steep as this we found no

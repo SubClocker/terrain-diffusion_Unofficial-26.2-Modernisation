@@ -109,22 +109,24 @@ public final class SteepWaterCheck {
     /** The land beside it: at the water it goes by the pool, away from it there is no wall where the water drops, and it climbs to nothing the river was not at before. */
     private static void banks(String name, Reach r, Reach x, List<SteepWater.Stretch> steep, float bm, float end) {
         SteepWater.Sides sides = SteepWater.Sides.of(x);
-        float wall = 0f, over = 0f, off = 0f, across = 0f;
+        float wall = 0f, over = 0f, off = 0f, across = 0f, last = 0f;
         for (float s = bm; s < end; s += bm) {
             float up = at(x, s - bm), here = at(x, s);
             off = Math.max(off, Math.abs(side(sides, s, 0f, here) - here));
             for (int o = 1; o < 60; o++) {
                 float out = o * bm, a = side(sides, s - bm, out, up), b = side(sides, s, out, here);
-                // (rock stands beside a drop as far as two thirds of its height)
+                // (rock stands beside a drop as far as it is high)
                 if (out > (up - here) / SteepWater.ROCK) wall = Math.max(wall, Math.abs(a - b));
                 across = Math.max(across, Math.abs(b - side(sides, s, out - bm, here)));
                 over = Math.max(over, b - at(r, Math.max(0f, s - 4f * r.halfWidth[0])));
+                if (s >= end - bm) last = Math.max(last, b - at(r, s));
             }
         }
         check(off == 0f, "%s: by the water its banks go by the pool (%.2f m)", name, off);
         check(wall <= 3f * bm, "%s: no wall of over 3 blocks beside it but the rock at a drop (%.1f blocks)", name, wall / bm);
-        check(across <= 2f * bm, "%s: its banks rise from the water by no wall (%.1f blocks)", name, across / bm);
+        check(across <= 1.1f * bm, "%s: its banks rise from the water by no wall (%.1f blocks)", name, across / bm);
         check(over <= 0.01f, "%s: its banks go by no level but its own (%.2f m)", name, over);
+        check(last <= bm, "%s: at its end, where the next cell goes on, they have come down to its level (%.1f blocks over it)", name, last / bm);
     }
 
     private static float side(SteepWater.Sides sides, float s, float out, float level) {
