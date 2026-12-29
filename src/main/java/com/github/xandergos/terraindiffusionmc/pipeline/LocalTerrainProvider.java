@@ -770,20 +770,32 @@ public final class LocalTerrainProvider {
         final int cjw = cj;
         long key = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.regionKey(ci, cj);
         if (CLIMATE_REQUESTS.size() >= MAX_CLIMATE_REQUESTS || !CLIMATE_REQUESTS.add(key)) return;
+        solveClimate(p, ci, cjw, key, world);
+    }
+
+    /**
+     * In a 1:1 world the weather looks as far as in any other, 500 km, but that is far beyond the land the player sees, and some thirty windows of the
+     * coarse model: there it comes after all land that somebody waits for, gives way to it before each window, and begins again when nobody waits.
+     * (What is made stays; the weather takes middling ground until it knows better, as it always did.)
+     */
+    private static void solveClimate(LocalTerrainProvider p, int ci, int cj, long key, Wish of) {
+        boolean last = com.github.xandergos.terraindiffusionmc.world.ExactPlaces.on();
         try {
             INFERENCE_EXECUTOR.execute(new Job<Void>(() -> {
+                boolean again = false;
                 try {
                     var h = p.pipeline.hydro();
-                    if (h != null && h.peekClimate(ci, cjw) == null) h.solveRegion(ci, cjw);
+                    if (h != null && h.peekClimate(ci, cj) == null) h.solveRegion(ci, cj);
                 } catch (Unwanted e) {
-                    // (the world is being closed)
+                    again = last && !of.gone;   // (else the world is being closed)
                 } catch (Throwable e) {
-                    LOG.warn("Could not solve the climate around coarse cell ({}, {})", ci, cjw, e);
+                    LOG.warn("Could not solve the climate around coarse cell ({}, {})", ci, cj, e);
                 } finally {
-                    CLIMATE_REQUESTS.remove(key);
+                    if (!again) CLIMATE_REQUESTS.remove(key);
                 }
+                if (again) solveClimate(p, ci, cj, key, of);
                 return null;
-            }, TILE, world));
+            }, last ? BACKGROUND : TILE, of));
         } catch (java.util.concurrent.RejectedExecutionException e) {
             CLIMATE_REQUESTS.remove(key);
         }

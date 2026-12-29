@@ -657,6 +657,19 @@ def behindCheck = tasks.register('behindCheck', JavaExec) {
 }
 check.dependsOn behindCheck
 
+// A 1:1 world: the climate 500 km around, which only the weather asks for, waits behind the land in front of the player.
+def climateBehindCheck = tasks.register('climateBehindCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the weather\'s far climate holds up the land in a 1:1 world, or never comes.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ClimateBehindCheck'
+    def folder = layout.buildDirectory.dir('climate-behind-check').get().asFile
+    args folder.path
+    maxHeapSize = '400m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (as above)
+}
+check.dependsOn climateBehindCheck
+
 // The explorer keeps its tiles on disk by a key made of the seed and the settings: two worlds with other ground may not share one (half a minute; see the class).
 // Without the worlds on a planet, whose map alone takes as long again: "keys all" in place of "keys endless" has one of them.
 def worldKeysCheck = tasks.register('worldKeysCheck', JavaExec) {
