@@ -5,12 +5,12 @@ import java.util.stream.IntStream;
 /**
  * The elevation of a planet's continents that does not come from thickened crust, from its plates
  * ({@link PlanetTectonics}): what the continental platform stands at before any range is raised on it. Together with
- * the thickening history that {@link com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion} turns into eroded
+ * the thickening history that {@link com.github.xandergos.terraindiffusionmc.lem.LargeRelief} turns into eroded
  * ranges and flexural basins, it replaces the noise uplands, basins and hills of the placed relief.
  * <ul>
  *   <li><b>Freeboard.</b> Unstretched continental crust in thermal equilibrium stands {@link #E_REF} above the sea
- *   (the height of the stable shields, 200-500 m, before erosion; the constant freeboard of Wise 1974 and Galer
- *   1991). Old cratons stand there too: their thick, cold lithosphere is chemically depleted and so about as
+ *   before erosion, which wears the stable shields down to the 200-500 m most of them have (the constant freeboard of
+ *   Wise 1974 and Galer 1991). Old cratons stand there too: their thick, cold lithosphere is chemically depleted and so about as
  *   buoyant as it is cold (the isopycnic hypothesis, Jordan 1978): they are low, flat, stable shields.</li>
  *   <li><b>Stretched lithosphere</b> (McKenzie 1978): stretching by a factor beta thins the crust and lifts hot
  *   asthenosphere, then the lithosphere cools back with time constant {@code tau = a^2 / (pi^2 kappa)}:
@@ -37,7 +37,8 @@ import java.util.stream.IntStream;
  *   subduction zone is thin and hot (Moho 800-900 degC against 400-500 under a craton) for as long as the subduction
  *   runs and some hundreds of Myr after, and thermal expansion holds it about {@link #H_HOT} m higher than a craton
  *   with the same crust (the North American Cordillera stands about 1.5 km, the craton 0.4 km, on crust no thicker).
- *   Hot: the upper plate behind active subduction zones, collision belts, and where a past flat slab rolled back
+ *   Hot: the upper plate behind the arc of active subduction zones, evenly over its whole width (Currie and Hyndman
+ *   2006; the fore-arc is cold and low, cooled by the slab), collision belts, and where a past flat slab rolled back
  *   (the Great Basin); old orogens keep {@code exp(-age / tau_L)} of it, tau_L the thermal time constant of a 200 km
  *   lithosphere ({@link #TAU_L_MYR}).</li>
  *   <li><b>Plume swells</b> (Sleep 1990): {@code B = rho_m W E v}, so the swell's height follows the plume's buoyancy flux
@@ -50,18 +51,34 @@ import java.util.stream.IntStream;
  */
 final class ContinentalIsostasy {
     static final int GW = PlanetMap.GW, GH = PlanetMap.GH, N = GW * GH;
-    /** Freeboard (m) of unstretched continental crust in thermal equilibrium. */
-    static final double E_REF = Double.parseDouble(System.getProperty("td.planet.freeboard", "360"));
+    /**
+     * Freeboard (m) of unstretched continental crust in thermal equilibrium, before erosion: set so that cratons come
+     * out of the erosion run at Earth's height (17 shields and platforms, 19.5 million km2, in the elevation data:
+     * mean 421 m, median 329 m).
+     */
+    static final double E_REF = 420;
+    /** The same in worlds made before the large relief, whose erosion wore less off the quiet land. */
+    static final double E_REF_FIRST = 360;
     /** Elevation (m) the shore of a passive margin stands at (the top of its coastal plain). */
     static final double E_SHORE = 25;
     /** Width (km) over which a passive margin's stretching fades inland. */
     static final double MARGIN_KM = 140;
+    /** The same for the edge of an active margin. */
+    static final double ACTIVE_KM = 50;
+    /**
+     * Width (km) over which what lifts the land now (heat, dynamic topography, swells) comes up from nothing at the shore:
+     * the shore is where the ground meets the sea, so whatever lifts a coast moves it seaward and leaves its height.
+     */
+    static final double SHORE_KM = 60;
     /** How much higher (m) hot back-arc lithosphere stands than a craton's (Hyndman and Currie 2011). */
-    static final double H_HOT = Double.parseDouble(System.getProperty("td.planet.hotArc", "1100"));
+    static final double H_HOT = 1100;
     /** Thermal time constant (Myr) of a 200 km thick lithosphere, {@code a^2 / (pi^2 kappa)}. */
     static final double TAU_L_MYR = 200e3 * 200e3 / (Math.PI * Math.PI * 8e-7) / 3.156e13;
     /** Long-wavelength smoothing (km) and rms height (m) of the dynamic topography. */
-    static final double DYN_SIGMA_KM = 1500, DYN_RMS = Double.parseDouble(System.getProperty("td.planet.dynRms", "300"));
+    static final double DYN_SIGMA_KM = 1500, DYN_RMS = 300;
+
+    /** Size (km, a full wave) and rms height (m) of the mantle's smaller swells and basins under the continents. */
+    static final double SWELL_KM = 1800, SWELL_RMS = 260;
 
     // McKenzie (1978)
     static final double A_L = 125e3, T_C = 35e3, RHO_M = 3330, RHO_C = 2800, ALPHA = 3.28e-5, T_M = 1333, KAPPA = 8e-7;
@@ -114,9 +131,14 @@ final class ContinentalIsostasy {
     final float[] marginSub = new float[N], aulaSub = new float[N];
 
     private final PlanetTectonics t;
+    /** The freeboard of this world. */
+    private final double eRef;
 
     ContinentalIsostasy(PlanetTectonics t) {
         this.t = t;
+        // (worlds made before the large relief keep the platform they had)
+        final boolean first = !t.margins;
+        eRef = first ? E_REF_FIRST : E_REF;
         float[] e0 = t.e0ref;
         boolean[] landC = new boolean[N];
         for (int k = 0; k < N; k++) landC[k] = e0[k] > 0;
@@ -124,11 +146,14 @@ final class ContinentalIsostasy {
         for (int k = 0; k < N; k++) {
             if (!landC[k]) continue;
             double passive = 1 - Math.max(t.act[k], t.col[k]);
+            // (an active margin's crust thins towards the trench over a shorter way; its shore too is where the ground
+            // meets the sea)
+            if (!first) marginSub[k] = (float) ((1 - passive) * (eRef - E_SHORE) * Math.exp(-t.dCoast[k] / ACTIVE_KM));
             if (passive <= 0) continue;
             double age = t.ageFlank[k] > 0 ? t.ageFlank[k] : 250;
-            double bc = betaFor(E_REF - E_SHORE, age);
+            double bc = betaFor(eRef - E_SHORE, age);
             double beta = 1 + (bc - 1) * Math.exp(-t.dCoast[k] / MARGIN_KM);
-            marginSub[k] = (float) (passive * subsidence(beta, age));
+            marginSub[k] += (float) (passive * subsidence(beta, age));
         }
         // ---- failed rift arms: stretched by 1.25-1.5 when their ocean opened; the thermal sag is wider than the graben
         float[] sI = new float[N], sT = new float[N];
@@ -145,7 +170,7 @@ final class ContinentalIsostasy {
         // ---- hot lithosphere: back-arcs, collision belts, rolled-back slabs now; old orogens cooling since
         for (int k = 0; k < N; k++) {
             if (t.block[k] == 0) continue;
-            hotNow[k] = (float) Math.min(1, Math.max(Math.max(t.act[k], 0.8 * t.col[k]), Math.max(t.gRoll[k], 0.7 * t.flatPast[k])));
+            hotNow[k] = (float) Math.min(1, Math.max(Math.max(first ? t.act[k] : t.hotArc[k], 0.8 * t.col[k]), Math.max(t.gRoll[k], 0.7 * t.flatPast[k])));
             if (t.thickOld[k] > 0) hotOld[k] = (float) (Math.min(1, t.thickOld[k] / 400) * Math.exp(-t.ageOld[k] / TAU_L_MYR));
         }
         // (heat spreads through the lithosphere: about 100 km)
@@ -170,10 +195,17 @@ final class ContinentalIsostasy {
             t.near(new double[]{h[0], h[1], h[2]}, 2.3 * rad, (k, d) -> swell[k] += (float) (e * Math.exp(-(d / rad) * (d / rad))));
         }
         dynamicTopography();
+        if (!first) swellsAndBasins(landC);
         tectonothermalAge();
+        for (int k = 0; k < N && !first; k++) {
+            float f = (float) (1 - Math.exp(-t.dCoast[k] / SHORE_KM));
+            hotNow[k] *= f;
+            dynamic[k] *= f;
+            swell[k] *= f;
+        }
         for (int k = 0; k < N; k++) {
             if (!landC[k]) continue;
-            double old = E_REF + hotOld[k] - Math.max(marginSub[k], aulaSub[k]);
+            double old = eRef + hotOld[k] - Math.max(marginSub[k], aulaSub[k]);
             platformOld[k] = (float) Math.max(1, old);
             platform[k] = (float) Math.max(1, old + hotNow[k] + dynamic[k] + swell[k] - riftSub[k]);
         }
@@ -260,6 +292,30 @@ final class ContinentalIsostasy {
                         + (h[yb * cw + xa] * (1 - tx) + h[yb * cw + xb] * tx) * ty);
             }
         }
+    }
+
+    /**
+     * The continents' share of the dynamic topography. The freeboard is the height stable continents stand at, whatever
+     * the mantle does under them on average, so the mean over the land is taken out. Shorter than the slabs' field, the
+     * mantle's small-scale convection holds up swells and draws down basins about 1,000 km across with an amplitude of
+     * several hundred metres to a kilometre (residual depths of the oceans: Hoggard, White and Al-Attar 2016; the basins
+     * and swells of Africa: Holmes 1965, Burke and Gunnell 2008): a random field of that size.
+     */
+    private void swellsAndBasins(boolean[] land) {
+        // (the slabs' field comes from a grid eight times coarser, in flat facets)
+        PlanetMap.blur(dynamic, 5, 5);
+        FastNoiseLite n = PlanetTectonics.noise((int) (t.seed ^ (t.seed >>> 32)) ^ 0x5A17, (float) (PlanetMap.KM_PER_CELL / SWELL_KM), 2);
+        double s = 0, w = 0;
+        for (int k = 0; k < N; k++) {
+            if (!land[k]) continue;
+            dynamic[k] += (float) (SWELL_RMS * 3.2 * t.noiseAt(n, k, 0));
+            double a = Math.max(0, t.cosLat[k / GW]);
+            s += a * dynamic[k];
+            w += a;
+        }
+        if (!(w > 0)) return;
+        float m = (float) (s / w);
+        for (int k = 0; k < N; k++) if (land[k]) dynamic[k] -= m;
     }
 
     /** The last event that reset each continental cell's lithosphere (Myr ago); cratons 2,500 Myr. */

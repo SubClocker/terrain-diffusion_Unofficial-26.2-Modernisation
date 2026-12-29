@@ -6,10 +6,14 @@ import java.util.concurrent.atomic.AtomicReference;
  * Per-world continent size: how large the land masses are.
  *
  * <p>The coarse model draws land where the synthetic elevation hint says so. A lower hint
- * frequency gives larger land masses, and a stronger hint (higher conditioning SNR) makes the
- * model follow it more closely, so the land stays whole instead of breaking into islands.
+ * frequency gives larger land masses. How much noise is mixed into the hint says how loosely the
+ * model holds to it: the hint is mixed as cos(atan f) of the hint and sin(atan f) of noise, so a
+ * LARGER factor means MORE noise and a looser hold, although the model's own configuration calls
+ * it {@code cond_snr}. Measured on one planet without plates, 100 km mean of the model's ground
+ * against the hint: a high plateau 293, 580, 1559 m and a mountain belt 212, 353, 515 m off at
+ * x1.6, x3.2, x6.4.
  * The climate hint is stretched too (less than the land), so climate zones grow with the
- * continents. The model was trained with conditioning SNRs from e^-5 to e^5, so every value
+ * continents. The model was trained with factors from e^-5 to e^5, so every value
  * here is well inside what it knows.
  *
  * <p>The values are multipliers on {@code world_pipeline_config.json}; {@link #DEFAULT} multiplies
@@ -29,10 +33,11 @@ public enum ContinentSize {
     /**
      * Earth-like: separate continents 5,000-10,000 km across in a wide ocean, about 29% land.
      * The land hint is a field of separate continents ({@code ContinentField}) instead of noise,
-     * moved down by {@link #seaShift} so the land share falls to Earth's. Its SNR is lower than
-     * Supercontinent's: under a stronger hint the model raises scattered islands and shallows all
-     * over the wide oceans of this field (measured: x2.4 put land on 4% of hinted deep ocean, x1.6
-     * on 0.4%).
+     * moved down by {@link #seaShift} so the land share falls to Earth's. Its noise is less than
+     * Supercontinent's: with more noise in the hint the model raises scattered islands and shallows
+     * all over the wide oceans of this field (measured: x2.4 put land on 4% of hinted deep ocean,
+     * x1.6 on 0.4%). On planets with plates the ground is given to the model outside the polar
+     * regions ({@code PlanetMap.knownGround}), and the factor doesn't move the heights there.
      */
     EARTH("earth", 1.0f, 1.6f, 0.35f, 0.16f, true);
 
@@ -40,8 +45,8 @@ public enum ContinentSize {
     public final String id;
     /** Multiplier on the land (elevation) hint frequency. */
     public final float elevationFrequency;
-    /** Multiplier on the land hint's conditioning SNR. */
-    public final float elevationSnr;
+    /** Multiplier on the noise mixed into the land hint: larger is looser. */
+    public final float elevationNoise;
     /** Multiplier on the climate hints' frequency (temperature, precipitation and their seasonality). */
     public final float climateFrequency;
     /**
@@ -55,11 +60,11 @@ public enum ContinentSize {
      */
     public final boolean continentCells;
 
-    ContinentSize(String id, float elevationFrequency, float elevationSnr, float climateFrequency, float seaShift,
+    ContinentSize(String id, float elevationFrequency, float elevationNoise, float climateFrequency, float seaShift,
                   boolean continentCells) {
         this.id = id;
         this.elevationFrequency = elevationFrequency;
-        this.elevationSnr = elevationSnr;
+        this.elevationNoise = elevationNoise;
         this.climateFrequency = climateFrequency;
         this.seaShift = seaShift;
         this.continentCells = continentCells;
@@ -73,10 +78,10 @@ public enum ContinentSize {
         return f;
     }
 
-    /** The conditioning SNRs of the five channels, starting from the configured ones. */
-    public float[] condSnr(float[] configured) {
+    /** The noise mixed into the five channels of the hint, starting from the configured one. */
+    public float[] condNoise(float[] configured) {
         float[] s = configured.clone();
-        s[0] *= elevationSnr;
+        s[0] *= elevationNoise;
         return s;
     }
 

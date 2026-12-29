@@ -136,7 +136,9 @@ final class PlanetLandforms implements java.io.Serializable {
         double sa = 2 * Math.PI * shift / NC;
         cosShift = Math.cos(sa);
         sinShift = Math.sin(sa);
-        pied = on(PIED);
+        // (with the large relief the erosion run lays the foothills and the aprons)
+        final boolean large = tc != null && tc.margins;
+        pied = on(PIED) && !large;
         glac = on(GLAC);
         SplittableRandom rnd = new SplittableRandom(seed ^ 0x1A2DF0A35L);
         // the plates' provinces: Laramide uplifts over flat slabs, flood basalts, basin and range where a slab rolled back
@@ -192,7 +194,9 @@ final class PlanetLandforms implements java.io.Serializable {
                     k -> 0.25 + act[k] + (roll != null ? 3 * roll[k] : 0), dist, cosLat, sinLat, cosLon, sinLon, p -> {
                         p.p0 = 900 + 500 * rnd.nextDouble();     // basin floor (m)
                         p.p1 = 900 + 900 * rnd.nextDouble();     // ranges above the floor (m)
-                        p.p2 = 55 + 20 * rnd.nextDouble();       // spacing (km)
+                        // spacing (km): with the large relief as in the Great Basin (25-35 km), which its known ground
+                        // carries; else what the model follows
+                        p.p2 = large ? 26 + 9 * rnd.nextDouble() : 55 + 20 * rnd.nextDouble();
                         p.p3 = rnd.nextDouble() < 0.5 ? 1 : -1;  // which side of the blocks is the fault scarp
                     });
         }
@@ -484,6 +488,15 @@ final class PlanetLandforms implements java.io.Serializable {
      * ranges and plateaus are changed in place where a province replaces them.
      */
     void apply(double col, double row, double[] pu, double[] r) {
+        apply(col, row, pu, r, false);
+    }
+
+    /**
+     * @param cut whether the ranges were cut by rivers at this map's own resolution (the large relief): their valleys
+     *            and ridges are there, and the glacial ones are not laid over them a second time. (With both, cells
+     *            about 5,000-5,500 m scattered by 424 and 464 m on two planets instead of 374 and 377, Earth's by 238.)
+     */
+    void apply(double col, double row, double[] pu, double[] r, boolean cut) {
         double rugMul = 1, add = 0, a = r[0], b = r[1], env = r[2], plat = r[5];
         // the grid frame
         double px = pu[0] * cosShift + pu[1] * sinShift, py = pu[1] * cosShift - pu[0] * sinShift, pz = pu[2];
@@ -580,7 +593,7 @@ final class PlanetLandforms implements java.io.Serializable {
         double gl = 0;
         if (glac && env > 500) {
             gl = PlanetMap.bilinear(gCold, col, row) * smooth(700, 1800, env);
-            if (gl > 0) b *= 1 + gl * 0.6 * (Math.pow(0.5 + 0.5 * sph(nGlac, pu, 0), 2.2) - GLAC_MEAN);
+            if (gl > 0 && !cut) b *= 1 + gl * 0.6 * (Math.pow(0.5 + 0.5 * sph(nGlac, pu, 0), 2.2) - GLAC_MEAN);
         }
         r[0] = a;
         r[1] = b;

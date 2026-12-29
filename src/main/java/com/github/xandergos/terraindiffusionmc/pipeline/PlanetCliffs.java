@@ -18,7 +18,7 @@ import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
  *   750 m of the sea (the reach of the tile's native window); where the model's ground is higher it stands.</li>
  *   <li><b>Scarps</b>: where the hint rises steeply through 200-320 m (stepped basin rims, escarpment margins, rift
  *   shoulders, range fronts) a scarp of 50-220 m stands on a warped line; behind its top the ground falls back to
- *   the model's ground over 3 to 5 km.</li>
+ *   the model's ground over 3 to 5 km (not with the large relief).</li>
  *   <li><b>Uplands</b>: land hinted at about 300-600 m gets hills of up to 70 m (placed relief only: with the plates
  *   the model draws the relief inside a cell, steered by how rugged the plates' eroded relief is).</li>
  * </ul>
@@ -124,7 +124,10 @@ final class PlanetCliffs {
         // (with the plates no hills of noise: the relief inside a cell is the model's, its ruggedness steered by the
         // eroded relief of the plates, PlanetOrogeny.rugged)
         final boolean hills = HILLS && pm.tectonics() == null;
-        if (anyRelief && (SCARPS || hills)) {
+        // (with the large relief no scarps either: they stood in for the steps a smooth hint could only slope through; its
+        // erosion run cuts its escarpments and range fronts itself, and on its valley sides they would run up every valley)
+        final boolean scarps = SCARPS && !pm.largeRelief();
+        if (anyRelief && (scarps || hills)) {
             int a0 = Math.floorDiv(li0, HS) - 1, b0 = Math.floorDiv(lj0, HS) - 1;
             int AH = Math.floorDiv(li0 + RH - 1, HS) + 3 - a0, AW = Math.floorDiv(lj0 + RW - 1, HS) + 3 - b0;
             float[] node = new float[AH * AW];
@@ -216,7 +219,7 @@ final class PlanetCliffs {
                 }
                 if (relief) {
                     float w = wl[p], e = eh[p];
-                    if (SCARPS) {
+                    if (scarps) {
                         float g = gh[p];
                         float wg = smooth(0.006f, 0.012f, g);
                         float e0 = 260f + 60f * n(N_E0, cp, 60000);

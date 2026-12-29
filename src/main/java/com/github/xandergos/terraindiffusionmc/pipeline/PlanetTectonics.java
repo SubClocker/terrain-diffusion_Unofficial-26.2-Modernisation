@@ -1,5 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion;
+import com.github.xandergos.terraindiffusionmc.lem.LargeRelief;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -30,7 +33,7 @@ import java.util.SplittableRandom;
  * <p><b>History.</b> The present motions are taken to have lasted the last {@link #ACTIVE_MYR} Myr; old orogens
  * come from an earlier assembly of each large continent (sutures between its older blocks, each with its own age),
  * and passive margins had a rift shoulder when their ocean opened (its oldest crust). These give the crustal
- * thickening history that {@link com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion} turns into relief.
+ * thickening history that {@link LargeRelief} turns into relief (in worlds made before {@link ContinentalErosion}).
  *
  * <p>Ocean depth follows the age of the crust (Parsons and Sclater 1977), with trenches, outer rises, island arcs,
  * continental rises and hotspot swells and seamount chains.
@@ -96,12 +99,20 @@ final class PlanetTectonics {
 
     private final FastNoiseLite nGrow1, nGrow2, nDelay;
     private final int shift;
-    private final long seed;
+    final long seed;
 
     /** The rank-mapped elevation (m) the plates were built on. */
     final float[] e0ref;
 
-    PlanetTectonics(long seed, boolean supercontinent, float[] e0, int shift) {
+    /**
+     * Whether the plates are laid out so that trenches lie at the foot of the active margins and seven in ten sutures
+     * close (new worlds; {@link com.github.xandergos.terraindiffusionmc.world.WorldTectonics#MARGINS}). Without, the
+     * plates are the ones older worlds were made with, bit for bit.
+     */
+    final boolean margins;
+
+    PlanetTectonics(long seed, boolean supercontinent, float[] e0, int shift, boolean margins) {
+        this.margins = margins;
         this.shift = shift;
         this.seed = seed;
         this.e0ref = e0;
@@ -253,6 +264,17 @@ final class PlanetTectonics {
     // Plates
     // =========================================================================
 
+    /** Continental blocks (million km2) from which on a block lies on more than one plate, and the size of a further piece. */
+    private static final double SPLIT_MKM2 = 26, PIECE_MKM2 = 35;
+
+    /**
+     * On how many plates a continental block lies: two from {@link #SPLIT_MKM2} on, more by its size (Eurasia, Africa,
+     * Arabia and India, joined by their collisions, are one block on four large plates).
+     */
+    private int pieces(double area) {
+        return area < SPLIT_MKM2 ? 1 : !margins ? 2 : (int) Math.max(2, Math.min(5, Math.round(area / PIECE_MKM2)));
+    }
+
     private void buildPlates(SplittableRandom rnd, boolean supercontinent) {
         Arrays.fill(plate, -1);
         // ---- continental plates: one per block, the largest split along irregular sutures
@@ -270,7 +292,7 @@ final class PlanetTectonics {
         splitPairs.clear();
         for (int b : order) {
             if (blockArea[b] < A_PLATE) continue;
-            int n = supercontinent ? (int) Math.max(1, Math.min(6, Math.round(blockArea[b] / 30))) : blockArea[b] >= 26 ? 2 : 1;
+            int n = supercontinent ? (int) Math.max(1, Math.min(6, Math.round(blockArea[b] / 30))) : pieces(blockArea[b]);
             int first = plates.size();
             for (int i = 0; i < n; i++) {
                 Plate p = new Plate();
@@ -335,9 +357,16 @@ final class PlanetTectonics {
         }
         grow(seeds, 0, speed, null);
         cleanUp();
+        if (margins) {
+            settle();
+            cleanUp();
+        }
         for (Plate p : plates) p.area = 0;
         for (int k = 0; k < N; k++) plates.get(plate[k]).area += areaRow[k / GW] / 1e6;
     }
+
+    /** Share of the continental margins that is active: about two fifths on Earth. */
+    private static final double ACTIVE_SHARE = 0.40;
 
     /** Per margin cell of a continental plate: when its front sets out into the ocean (never: an active margin). */
     private double[] marginDelay;
@@ -355,7 +384,10 @@ final class PlanetTectonics {
     private void marginDelays(SplittableRandom rnd) {
         marginDelay = new double[N];
         fetch = new float[N];
-        Arrays.fill(marginDelay, 30000);
+        Arrays.fill(marginDelay, ACTIVE_DELAY);
+        int[] mk = new int[4096];           // the margin cells and their seaward directions
+        float[] dir = new float[3 * 4096];
+        int n = 0;
         double[] p = new double[3];
         for (int k = 0; k < N; k++) {
             if (block[k] == 0 || plate[k] < 0 || Math.abs(latDeg[k / GW]) > 84) continue;
@@ -385,6 +417,12 @@ final class PlanetTectonics {
             double l = Math.sqrt(dot(t, t));
             if (l < 1e-12) continue;
             for (int q = 0; q < 3; q++) t[q] /= l;
+            if (n == mk.length) {
+                mk = Arrays.copyOf(mk, 2 * n);
+                dir = Arrays.copyOf(dir, 6 * n);
+            }
+            for (int q = 0; q < 3; q++) dir[3 * n + q] = (float) t[q];
+            mk[n++] = k;
             // three rays (straight on and 25 degrees either side): the widest open water they cross
             double w = 0;
             for (int r = -1; r <= 1; r++) {
@@ -400,20 +438,53 @@ final class PlanetTectonics {
             }
             fetch[k] = (float) w;
         }
+        if (margins) alongMargin(mk, dir, n, fetch);
         // the widest-facing share of the margins (outside the polar regions) is active: Earth's active margins are
         // about two fifths of its continental margins
         int nm = 0;
         float[] fs = new float[N];
         for (int k = 0; k < N; k++) if (fetch[k] > 0 && Math.abs(latDeg[k / GW]) < 60) fs[nm++] = fetch[k] * (float) cosLat[k / GW];
         Arrays.sort(fs, 0, nm);
-        double thr0 = Math.max(3500, nm > 0 ? fs[(int) (0.48 * nm)] / 0.8 : 5000);
+        double thr0 = Math.max(3500, nm > 0 ? fs[(int) ((margins ? 1 - ACTIVE_SHARE : 0.48) * nm)] / 0.8 : 5000);
+        float[] kind = new float[N];
+        for (int k = 0; margins && k < N; k++)
+            if (fetch[k] > 0) kind[k] = (float) Math.max(-0.2, Math.min(0.2, fetch[k] / (thr0 * (1 + 0.3 * noiseAt(nDelay, k, 0))) - 1));
+        if (margins) alongMargin(mk, dir, n, kind);
         for (int k = 0; k < N; k++) {
             if (fetch[k] <= 0) continue;
-            double thr = thr0 * (1 + 0.3 * noiseAt(nDelay, k, 0));
             // (active: its front sets out only when nothing else has reached the water it faces, an enclosed sea)
-            if (fetch[k] > thr && Math.abs(latDeg[k / GW]) < 62) marginDelay[k] = 30000;
+            boolean active = margins ? kind[k] > 0 : fetch[k] > thr0 * (1 + 0.3 * noiseAt(nDelay, k, 0));
+            if (active && Math.abs(latDeg[k / GW]) < 62) marginDelay[k] = ACTIVE_DELAY;
             else marginDelay[k] = 150 + 250 * (0.5 + 0.5 * noiseAt(nDelay, k, 977));
         }
+    }
+
+    /** Reach (km) along a margin over which the width of the sea it faces, and then its kind, are averaged. */
+    private static final double MARGIN_KM = 1200;
+
+    /**
+     * Averages {@code v} along the margins: a margin is active or passive over thousands of km, not cell by cell.
+     * Only cells of the same continent count that face the same way, so the two coasts of a narrow land stay apart.
+     */
+    private void alongMargin(int[] mk, float[] dir, int n, float[] v) {
+        float[] f = new float[n];
+        double cr = Math.cos(MARGIN_KM / R_KM);
+        final float[] dr = dir;
+        java.util.stream.IntStream.range(0, n).parallel().forEach(i -> {
+            int a = mk[i];
+            double sum = 0, sw = 0;
+            for (int j = 0; j < n; j++) {
+                int b = mk[j];
+                double c = pv[3 * a] * pv[3 * b] + pv[3 * a + 1] * pv[3 * b + 1] + pv[3 * a + 2] * pv[3 * b + 2];
+                if (c <= cr || block[b] != block[a] || plate[b] != plate[a]) continue;
+                double w = (c - cr) * (dr[3 * i] * dr[3 * j] + dr[3 * i + 1] * dr[3 * j + 1] + dr[3 * i + 2] * dr[3 * j + 2]);
+                if (w <= 0) continue;
+                sum += w * v[b];
+                sw += w;
+            }
+            f[i] = sw > 0 ? (float) (sum / sw) : v[a];
+        });
+        for (int i = 0; i < n; i++) v[mk[i]] = f[i];
     }
 
     /** The grid cell nearest a unit vector. */
@@ -530,6 +601,9 @@ final class PlanetTectonics {
                 t[k] = dl;
             }
         }
+        // the water in front of an active margin is not for that margin's own plate, whose front would come round from
+        // the passive margins beside it and push the trench out to sea: it takes only what no other plate has reached
+        int[] own = margins && within == null ? facingActive() : null;
         boolean[] done = new boolean[N];
         while (heap.size > 0) {
             double key = heap.topKey();
@@ -545,6 +619,7 @@ final class PlanetTectonics {
                 if (in != null && !in[q]) continue;
                 if (in == null && block[q] != 0 && out[q] >= 0) continue;   // another plate's block
                 double nt = key + len(k, d) * f / sp;
+                if (own != null && own[q] == o) nt = Math.max(nt, ACTIVE_DELAY + nt * 1e-3);
                 if (nt < t[q]) {
                     t[q] = nt;
                     owner[q] = o;
@@ -553,6 +628,51 @@ final class PlanetTectonics {
             }
         }
         for (int k = 0; k < N; k++) if (owner[k] >= 0 && (in == null || in[k])) out[k] = owner[k];
+    }
+
+    /** The delay of an active margin: its plate's front sets out only when every other plate has arrived. */
+    private static final double ACTIVE_DELAY = 30000;
+
+    /** Per cell of the sea: the continental plate whose active margin is the nearest margin to it, or -1. */
+    private int[] facingActive() {
+        float[] d = new float[N];
+        int[] at = new int[N], lab = new int[N];
+        Arrays.fill(d, Float.MAX_VALUE);
+        Arrays.fill(lab, -1);
+        Heap heap = new Heap(1 << 14);
+        for (int k = 0; k < N; k++) {
+            if (block[k] == 0 || plate[k] < 0) continue;
+            for (int i = 0; i < 8; i++) {
+                int q = nb(k, i);
+                if (q < 0 || block[q] == block[k]) continue;
+                d[k] = 0;
+                at[k] = k;
+                lab[k] = marginDelay[k] >= ACTIVE_DELAY && fetch[k] > 0 ? plate[k] : -1;
+                heap.push(0, k);
+                break;
+            }
+        }
+        spread(d, lab, at, heap, (k, q) -> block[q] == 0 || plate[q] < 0, Double.MAX_VALUE);
+        int[] out = new int[N];
+        warp(d, lab, out);
+        return out;
+    }
+
+    /** The labels {@code lab} read up to 250 km aside (less near the coast), so their borders wander as plate boundaries do; -1 on the continents. */
+    private void warp(float[] d, int[] lab, int[] out) {
+        for (int k = 0; k < N; k++) {
+            if (block[k] != 0 && plate[k] >= 0) {
+                out[k] = -1;
+                continue;
+            }
+            double amp = Math.min(250, 0.35 * d[k]) / R_KM;
+            double[] v = vec(k);
+            for (int q = 0; q < 3; q++) v[q] += amp * (noiseAt(nGrow1, k, 311 + 173 * q) + 0.5 * noiseAt(nGrow2, k, 911 + 173 * q));
+            double l = Math.sqrt(dot(v, v));
+            for (int q = 0; q < 3; q++) v[q] /= l;
+            int q = cellOf(v);
+            out[k] = block[q] != 0 && plate[q] >= 0 ? lab[k] : lab[q];
+        }
     }
 
     /** Pieces of a plate cut off from it (small exclaves) join the plate round them. */
@@ -709,6 +829,60 @@ final class PlanetTectonics {
         return p < q ? ((long) p << 32) | q : ((long) q << 32) | p;
     }
 
+    /** Odds that two pieces of one continental block close on each other (the others rift apart). */
+    private static final double COLLIDE_SHARE = 0.7;
+
+    /** Weight of a colliding suture among the boundaries that set the plates' motions (a choice, not measured). */
+    private static final double COLLIDE_WEIGHT = 4;
+
+    /** Weight of a boundary that runs against what it is asked for, against one that does as asked. */
+    private static final double WRONG_WAY = 6;
+    /** Rounds in which the motions are solved with those weights. */
+    private static final int MOTION_ROUNDS = 6;
+    /** Radius (km) over which the borders of the plates in the open water are smoothed. */
+    private static final double SETTLE_KM = 200;
+
+    /**
+     * Smooths the plates' borders in the water: each cell joins the plate that holds most of the water round it, so that
+     * tongues narrower than about {@link #SETTLE_KM} go. The continents keep their plates, and as only water counts, a
+     * trench stays at the foot of its margin.
+     */
+    private void settle() {
+        int rr = (int) Math.ceil(SETTLE_KM / CELL_KM), P = plates.size();
+        for (int round = 0; round < 2; round++) {
+            int[] old = plate.clone();
+            java.util.stream.IntStream.range(0, GH).parallel().forEach(g -> {
+                int[] cnt = new int[P], half = new int[2 * rr + 1];
+                for (int d = -rr; d <= rr; d++) {
+                    double y = d * CELL_KM, w = Math.sqrt(Math.max(0, SETTLE_KM * SETTLE_KM - y * y));
+                    int gg = g + d;
+                    half[d + rr] = gg < 0 || gg >= GH ? -1 : (int) Math.min(GW / 8, w / dxRow[gg]);
+                }
+                for (int c = 0; c < GW; c++) {
+                    int k = g * GW + c;
+                    if (block[k] != 0) continue;
+                    // (only near a border)
+                    boolean mixed = false;
+                    for (int d = 0; d <= 2 * rr && !mixed; d += rr) {
+                        if (half[d] < 0) continue;
+                        int o = (g + d - rr) * GW, h = Math.max(half[d], half[rr] / 2);
+                        for (int e = -h; e <= h && !mixed; e += Math.max(1, h)) mixed = old[o + Math.floorMod(c + e, GW)] != old[k];
+                    }
+                    if (!mixed) continue;
+                    Arrays.fill(cnt, 0);
+                    for (int d = 0; d <= 2 * rr; d++)
+                        for (int e = -half[d]; e <= half[d]; e++) {
+                            int q = (g + d - rr) * GW + Math.floorMod(c + e, GW);
+                            if (block[q] == 0) cnt[old[q]]++;
+                        }
+                    int best = old[k];
+                    for (int i = 0; i < P; i++) if (cnt[i] > cnt[best]) best = i;
+                    plate[k] = best;
+                }
+            });
+        }
+    }
+
     private void solveMotions(SplittableRandom rnd, boolean supercontinent) {
         // edges: each cell with its east and south neighbour
         nEdge = 0;
@@ -733,9 +907,17 @@ final class PlanetTectonics {
         // what each pair of plates is asked to do
         int P = plates.size();
         Map<Long, Integer> splitMode = new HashMap<>();
+        // (of the pieces of a block only those that touch; the longest suture first, so if none is drawn it collides)
+        Map<Long, Double> suture = new HashMap<>();
+        for (int i = 0; i < nEdge; i++)
+            if (block[eA[i]] != 0 && block[eB[i]] != 0) suture.merge(pairKey(plate[eA[i]], plate[eB[i]]), edgeLen(i), Double::sum);
+        if (margins) {
+            splitPairs.removeIf(pk -> !suture.containsKey(pk));
+            splitPairs.sort((x, y) -> Double.compare(suture.get(y), suture.get(x)));
+        }
         boolean anyCollision = false;
         for (long pk : splitPairs) {
-            boolean col = rnd.nextDouble() < 0.5;
+            boolean col = rnd.nextDouble() < (margins ? COLLIDE_SHARE : 0.5);
             anyCollision |= col;
             splitMode.put(pk, col ? M_COLLIDE : M_RIFT);
         }
@@ -747,9 +929,9 @@ final class PlanetTectonics {
             c[0]++;
             if (Math.min(dCont[eA[i]], dCont[eB[i]]) < 1500) c[1]++;
         }
-        double[] ata = new double[9 * P * P];
-        double[] atb = new double[3 * P];
-        double wSum = 0;
+        // every pair's wish, and what the wishes come to: the Earth does not grow, so what is asked to open is scaled
+        // down to what is asked to close (else trenches in the open sea swallow the surplus)
+        double close = 0, open = 0;
         for (int i = 0; i < nEdge; i++) {
             int a = eA[i], b = eB[i], pa = plate[a], pb = plate[b];
             long key = pairKey(pa, pb);
@@ -771,34 +953,64 @@ final class PlanetTectonics {
                 pairMode.put(key, pm);
             }
             boolean ca = block[a] != 0, cb = block[b] != 0;
-            double target;
-            if (ca && cb) {
-                Integer sm = splitMode.get(key);
-                target = sm != null && sm == M_RIFT ? -pm[4] : pm[3];
-            } else if (ca || cb) target = pm[2];
-            else target = pm[0] == M_RIDGE ? -pm[1] : pm[1];
-            double[] m = mid(i), n = {eN[3 * i], eN[3 * i + 1], eN[3 * i + 2]};
-            double[] q = cross(m, n);   // (wA - wB) x m . n = (wA - wB) . (m x n)
             double w = edgeLen(i);
-            wSum += w;
-            for (int r = 0; r < 3; r++) {
-                for (int c2 = 0; c2 < 3; c2++) {
-                    double v = w * q[r] * q[c2];
-                    ata[(3 * pa + r) * 3 * P + 3 * pa + c2] += v;
-                    ata[(3 * pb + r) * 3 * P + 3 * pb + c2] += v;
-                    ata[(3 * pa + r) * 3 * P + 3 * pb + c2] -= v;
-                    ata[(3 * pb + r) * 3 * P + 3 * pa + c2] -= v;
+            if (ca && cb) close += splitMode.getOrDefault(key, M_COLLIDE) == M_RIFT ? 0 : w * pm[3];
+            else if (ca || cb) close += w * pm[2];
+            else if (pm[0] == M_RIDGE) open += w * pm[1];
+            else close += w * pm[1];
+        }
+        double spread = margins ? Math.min(1, close / Math.max(1, open)) : 1;
+        // a boundary that runs the wrong way weighs more in the next round: no trench without a cause in mid-ocean, no
+        // ridge along the foot of a continent. Plates sliding past each other are allowed.
+        double[] x = null;
+        for (int round = 0; round < (margins ? MOTION_ROUNDS : 1); round++) {
+            double[] ata = new double[9 * P * P];
+            double[] atb = new double[3 * P];
+            double wSum = 0;
+            for (int i = 0; i < nEdge; i++) {
+                int a = eA[i], b = eB[i], pa = plate[a], pb = plate[b];
+                long key = pairKey(pa, pb);
+                double[] pm = pairMode.get(key);
+                boolean ca = block[a] != 0, cb = block[b] != 0;
+                double target;
+                if (ca && cb) {
+                    Integer sm = splitMode.get(key);
+                    target = sm != null && sm == M_RIFT ? -pm[4] : pm[3];
+                } else if (ca || cb) target = pm[2];
+                else target = pm[0] == M_RIDGE ? -pm[1] * spread : pm[1];
+                double[] m = mid(i), n = {eN[3 * i], eN[3 * i + 1], eN[3 * i + 2]};
+                double[] q = cross(m, n);   // (wA - wB) x m . n = (wA - wB) . (m x n)
+                double w = edgeLen(i);
+                wSum += w;
+                if (x != null && !(ca && cb)) {
+                    double now = 0;
+                    for (int r = 0; r < 3; r++) now += (x[3 * pa + r] - x[3 * pb + r]) * q[r];
+                    if (target < 0 && now > 0 || target > 0 && (ca || cb) && now < 0) {
+                        w *= WRONG_WAY;
+                        target = 0;
+                    }
                 }
-                atb[3 * pa + r] += w * q[r] * target;
-                atb[3 * pb + r] -= w * q[r] * target;
+                // (a suture meant to close counts more than its length: the long trenches round the continents outvote it)
+                if (margins && ca && cb && splitMode.getOrDefault(key, M_RIFT) == M_COLLIDE) w *= COLLIDE_WEIGHT;
+                for (int r = 0; r < 3; r++) {
+                    for (int c2 = 0; c2 < 3; c2++) {
+                        double v = w * q[r] * q[c2];
+                        ata[(3 * pa + r) * 3 * P + 3 * pa + c2] += v;
+                        ata[(3 * pb + r) * 3 * P + 3 * pb + c2] += v;
+                        ata[(3 * pa + r) * 3 * P + 3 * pb + c2] -= v;
+                        ata[(3 * pb + r) * 3 * P + 3 * pa + c2] -= v;
+                    }
+                    atb[3 * pa + r] += w * q[r] * target;
+                    atb[3 * pb + r] -= w * q[r] * target;
+                }
             }
+            // damping: each plate's own motion (continental plates slow, oceanic plates free to be fast)
+            for (int p = 0; p < P; p++) {
+                double lam = wSum / P * (plates.get(p).continental ? 0.06 : 0.01);
+                for (int r = 0; r < 3; r++) ata[(3 * p + r) * 3 * P + 3 * p + r] += lam;
+            }
+            x = solveSpd(ata, atb, 3 * P);
         }
-        // damping: each plate's own motion (continental plates slow, oceanic plates free to be fast)
-        for (int p = 0; p < P; p++) {
-            double lam = wSum / P * (plates.get(p).continental ? 0.06 : 0.01);
-            for (int r = 0; r < 3; r++) ata[(3 * p + r) * 3 * P + 3 * p + r] += lam;
-        }
-        double[] x = solveSpd(ata, atb, 3 * P);
         for (int p = 0; p < P; p++) {
             Plate pl = plates.get(p);
             // no plate faster than Earth's fastest (about 110 mm/yr oceanic, 70 mm/yr continental)
@@ -1180,6 +1392,40 @@ final class PlanetTectonics {
     /** Per edge: how much of the boundary round it is collision (0-1). */
     private float[] eColW;
 
+    /**
+     * Thickening (m/Myr) of the crust under a fast arc: 250 across its width is 44 km3 of magma per km of arc and Myr,
+     * the mean of flare-ups (70-90 or more, about 30 Myr long) and the lulls between them (under 20; Paterson and
+     * Ducea 2015).
+     */
+    static final double ARC_RATE = 250;
+    /**
+     * And behind an arc whose upper plate is squeezed: the central Andes shortened by about 300 km in 50 Myr (Giambiagi
+     * et al. 2022), which makes 22-24 km of crust across the plateau and its thrust belt.
+     */
+    static final double BACK_RATE = 450;
+    /** The two in worlds made before the large relief. */
+    static final double ARC_FIRST = 430, BACK_FIRST = 380;
+
+    /** A trench lies about this far (km) off the coast of the continent above it. */
+    static final double TRENCH_KM = 110;
+    /** Per edge: how far from the trench the upper plate's land begins (km). */
+    float[] eLand;
+
+    /** The land each stretch of a trench faces: the first land met going into the upper plate from it, along 300 km. */
+    private void landfall() {
+        float[] near = new float[nEdge], has = new float[nEdge];
+        Arrays.fill(near, Float.MAX_VALUE);
+        for (int k = 0; k < N; k++) if (sSub[k] >= 0 && e0ref[k] > 0) near[sSub[k]] = Math.min(near[sSub[k]], dSub[k]);
+        for (int i = 0; i < nEdge; i++) {
+            has[i] = near[i] < 1800 ? 1f : 0f;
+            if (has[i] == 0) near[i] = 0;
+        }
+        near = smoothEdges(near, 300);
+        has = smoothEdges(has, 300);
+        eLand = new float[nEdge];
+        for (int i = 0; i < nEdge; i++) eLand[i] = has[i] > 0.02f ? near[i] / has[i] : 1800;
+    }
+
     /** The present thickening, from the fronts (Cortial et al. 2019's uplift, as crustal thickening rates). */
     private void presentThickening() {
         thickNow = new float[N];
@@ -1191,14 +1437,18 @@ final class PlanetTectonics {
         gFlat = new float[N];
         gFlatD = new float[N];
         gRoll = new float[N];
+        hotArc = new float[N];
+        FastNoiseLite nHot = noise((int) (seed ^ (seed >>> 32)) ^ 0x407A, (float) (PlanetMap.KM_PER_CELL / 1400), 2);
         // ---- subduction: the edge's numbers carried to each cell of the upper plate, then smoothed over about 200 km,
         // so neighbouring cells reached from different stretches of the boundary do not differ (no wedges)
-        float[][] sp = new float[7][N];
+        float[][] sp = new float[8][N];
         float[] sw = new float[N];
+        if (margins) landfall();
         for (int k = 0; k < N; k++) {
             int e = sSub[k];
             if (e < 0 || dSub[k] >= 1800) continue;
             sw[k] = 1;
+            if (margins) sp[7][k] = eLand[e];
             sp[0][k] = eArc[e];
             sp[1][k] = eBack[e];
             sp[2][k] = eComp[e];
@@ -1222,17 +1472,26 @@ final class PlanetTectonics {
                 double fl = sp[4][k] * inv, fp = sp[5][k] * inv, fd = sp[6][k] * inv;
                 double d = dSub[k];
                 // under a continent the arc stands 100-250 km from the trench, which is about 100 km off the coast:
-                // where the shelf is wider, the distance is counted from the coast
+                // where the shelf is wider, the distance is counted from the coast that faces the trench (the other
+                // coasts of the same land have no arc); a trench across a wide sea makes no margin of the land
                 boolean cu = plates.get(plate[eUpper[e]]).continental;
-                if (cu) d = Math.min(d, dCoast[k] + 110);
+                if (cu && !margins) d = Math.min(d, dCoast[k] + 110);
+                else if (cu) {
+                    double land = sp[7][k] * inv;
+                    d -= Math.max(0, land - TRENCH_KM);
+                    g *= smooth(1000, 700, land);
+                }
                 double w = d < da ? 75 : 125;
                 double arcShape = Math.exp(-((d - da) / w) * ((d - da) / w));
                 // a flat slab has no mantle wedge above it: no arc where it is flat now (Gutscher et al. 2000)
-                double arc = 430 * (1 - fl) * arcShape;
-                double back = comp * 380 * smooth(da - 90, da + 70, d) * smooth(da + bw, da + bw - 220, d);
+                double arc = (margins ? ARC_RATE : ARC_FIRST) * (1 - fl) * arcShape;
+                double back = comp * (margins ? BACK_RATE : BACK_FIRST) * smooth(da - 90, da + 70, d) * smooth(da + bw, da + bw - 220, d);
                 t += g * (arc + back);
                 if (cu) {
                     act[k] = (float) (smooth(da + bw + 300, da + 100, d) * Math.min(1, g * 1.4));
+                    double hw = 350 + 550 * smooth(-0.8, 0.8, 3.2 * noiseAt(nHot, k, 0));
+                    // (even across the back-arc: Currie and Hyndman 2006; none in the fore-arc, which the slab cools)
+                    hotArc[k] = (float) (smooth(da - 70, da + 10, d) * smooth(da + hw + 150, da + hw - 50, d) * Math.min(1, g * 1.4));
                     if (e0ref[k] > 0) gArc[k] = (float) ((1 - fl) * Math.exp(-((d - da + 15) / 45) * ((d - da + 15) / 45)) * Math.min(1, g * 1.4));
                     if (fl + fp > 0.02) {
                         // the flat slab drags the base of the upper plate far inland: distributed shortening and
@@ -1272,8 +1531,18 @@ final class PlanetTectonics {
      * (the pro-wedge, the gentler side).
      */
     static final double W_CRIT = 260, F_PRO = 0.6;
-    /** Crust thickness (km) the colliding plates bring, and the share of it that stays in the belt. */
-    static final double H0 = 35, KEEP = 0.3;
+    /**
+     * Crust thickness (km) the colliding plates bring, and the share of it that stays in the belt. Between India and Asia
+     * about half of the crust is missing at the surface (Ingalls et al. 2016), or 40-50 % of India's and 3 % of Asia's
+     * (Replumaz et al. 2010), or 30 % of an average crust and none of one that was 23-29 km thick (Yakovlev and Clark
+     * 2014): 50 to 100 % stays, some of which escapes sideways. What rivers carry off is the erosion run's part.
+     */
+    static final double H0 = 35, KEEP = 0.5;
+    /** The share in worlds made before the large relief. */
+    static final double KEEP_FIRST = 0.3;
+
+    /** Ranges on a plateau, one every so many km. */
+    static final double PLAT_STEP = 280;
 
     /** Per collision edge: how long ago it began (Myr), the thickest crust it can build (km), the cap of its plateau (km). */
     float[] eColT, eColDt, eColCap;
@@ -1290,8 +1559,6 @@ final class PlanetTectonics {
      * et al. 2003), at most {@code cap} km wide (what an indenter of its width can push: Houseman and England 1986; the
      * rest escapes sideways).
      */
-    static final double PLAT_STEP = 280;
-
     static double colProfile(double s, double area, double dtMax, double cap) {
         if (area <= 0) return 0;
         double aCrit = 0.5 * W_CRIT * dtMax;
@@ -1335,14 +1602,22 @@ final class PlanetTectonics {
             long key = pairKey(plate[eA[i]], plate[eB[i]]);
             double[] pr = pair.get(key);
             if (pr == null) {
-                // start of collision at the end that closed first: most belts are young (most of Earth's active
-                // collision belts are Alpine in size), a few as old as India's (50-60 Myr)
-                double u = rnd.nextDouble();
-                pr = new double[]{4 + 56 * u * u, 0, rnd.nextDouble()};
+                // start of collision at the end that closed first, once the belt's length is known (below)
+                pr = new double[]{rnd.nextDouble(), 0, rnd.nextDouble()};
                 pair.put(key, pr);
             }
             pr[1] += edgeLen(i);
         }
+        // A belt grows along its length as the ocean closes: long ones are old. By general knowledge India met Asia about
+        // 50 Myr ago, Burma 45, Adria the Alps 35, Arabia Iran 30, while Taiwan and Timor are 4-5 Myr old; the mean over
+        // Earth's running collisions, by length, is about 30 Myr.
+        for (double[] pr : pair.values()) {
+            double lng = smooth(500, 1500, pr[1]);
+            // (before the large relief most were young by a draw, whatever their length)
+            pr[0] = margins ? (4 + 11 * pr[0]) * (1 - lng) + (15 + 35 * pr[0]) * lng : 4 + 56 * pr[0] * pr[0];
+        }
+        // (the end that closed last is six tenths as old as the first)
+        final double last = margins ? 0.6 : 0.12;
         // scissor closure: position of each edge along its belt's long axis (0-1, from the end that closed last)
         Map<Long, double[]> axis = new HashMap<>();
         for (int i = 0; i < nEdge; i++) {
@@ -1381,7 +1656,7 @@ final class PlanetTectonics {
             double[] pr = pair.get(key), d = dir.get(key);
             int low = eUpper[i] == eA[i] ? eB[i] : eA[i];
             double sAx = d[4] - d[3] > 1e-9 ? (dot(mid(i), d) - d[3]) / (d[4] - d[3]) : 1;
-            double t = pr[0] * (0.12 + 0.88 * sAx) * (1 + 0.2 * noiseAt(nSc, eA[i], 91));
+            double t = pr[0] * (last + (1 - last) * sAx) * (1 + 0.2 * noiseAt(nSc, eA[i], 91));
             // a microplate or narrow promontory closes a narrow ocean: short-lived
             if (plates.get(plate[low]).area < 10) t *= 0.6;
             eColT[i] = (float) Math.max(1.5, t);
@@ -1405,7 +1680,7 @@ final class PlanetTectonics {
             if (d > (up ? 2000 : 700)) continue;
             colS[k] = (float) (up ? d : -d);
             w[k] = 1;
-            colFlux[k] = (float) (KEEP * Math.max(5, Math.min(50, eConv[e])) * H0 * eColW[e]);
+            colFlux[k] = (float) ((margins ? KEEP : KEEP_FIRST) * Math.max(5, Math.min(50, eConv[e])) * H0 * eColW[e]);
             colT[k] = eColT[e];
             colDt[k] = eColDt[e];
             colCap[k] = eColCap[e];
@@ -1428,6 +1703,8 @@ final class PlanetTectonics {
     /** Per cell: flat-slab thickening weight now and in the past; Laramide uplift weight and distance from the trench (km);
      * basin-and-range after roll-back; the volcanic arc (0-1). */
     float[] flatNow, flatPast, gFlat, gFlatD, gRoll, gArc;
+    /** How hot the back-arc lithosphere is (0-1): all of it 250 to 900 km wide behind the arc (Hyndman et al. 2005). */
+    float[] hotArc;
     static final double FLAT_RATE = 230, FLAT_MYR = 30, FLAT_PAST0 = 75, FLAT_PAST1 = 40;
     /** Where buoyant sea floor (aseismic ridges, oceanic plateaus) reaches a trench: {x, y, z, half length km, reach km, past}. */
     final List<double[]> flatHits = new ArrayList<>();
@@ -1583,7 +1860,9 @@ final class PlanetTectonics {
                     id = pairs.size();
                     pairId.put(key, id);
                     boolean young = rnd.nextDouble() < 0.55;
-                    pairs.add(new double[]{young ? 260 + 230 * rnd.nextDouble() : 600 + 1400 * rnd.nextDouble(),
+                    // (young: from the last closures before the running ones on; the Cimmerian and Verkhoyansk belts
+                    // are 100-250 Myr old, the Urals and Appalachians 250-350. The erosion run wears them down)
+                    pairs.add(new double[]{young ? margins ? 60 + 430 * rnd.nextDouble() : 260 + 230 * rnd.nextDouble() : 600 + 1400 * rnd.nextDouble(),
                             0.65 + 0.6 * rnd.nextDouble(), 0, region[k], region[q]});
                 }
                 pairs.get(id)[2] += CELL_KM;
@@ -2063,47 +2342,149 @@ final class PlanetTectonics {
     // Erosion
     // =========================================================================
 
-    /** Relief (m above the lowland base) the uplift and erosion leave; its erosion rate (m/Myr) now; drainage (m2). */
-    float[] relief, erosionRate, drainage;
+    /**
+     * On the grid: mean surface (m) of the land after uplift and erosion, relief above the isostatic platform (m),
+     * erosion rate now (m/Myr), drainage (m3/yr), how much the ground changes the rain (1 = not at all), and
+     * the share of each cell whose water never reaches the sea.
+     */
+    float[] surface, relief, erosionRate, drainage, rain, closed;
+    /** The same surface (m) on every coarse cell of the hint (rows -ZP..ZP x {@link PlanetMap#NC}); 0 where it is not computed. */
+    short[] fine;
+    /** The continents' platform, swells, dynamic topography and stretched basins ({@link ContinentalIsostasy}). */
+    ContinentalIsostasy iso;
 
     /**
-     * Runs uplift and erosion over the planet's history (from the oldest orogeny still standing to now).
-     *
-     * @param base lowland elevation (m above the sea) the relief stands on; the sea and the polar ice are fixed
-     * @param gP   precipitation (mm/yr), for the runoff
+     * The plates of a planet and their sea floor, and the platform the continents stand on: built on the rank-mapped
+     * elevation {@code e0} (m) of its grid. The relief comes with {@link #erode}.
      */
-    /**
-     * The plates of a planet and the relief they leave: built on the rank-mapped elevation {@code e0} (m) of its
-     * grid, eroded with its precipitation {@code gP} (mm) outside the polar rows ({@code wLat} 0).
-     */
-    static PlanetTectonics of(long seed, boolean supercontinent, float[] e0, int shift, float[] gP, float[] gT, double[] wLat) {
-        PlanetTectonics t = new PlanetTectonics(seed, supercontinent, e0, shift);
+    static PlanetTectonics of(long seed, boolean supercontinent, float[] e0, int shift, float[] gT, boolean margins) {
+        PlanetTectonics t = new PlanetTectonics(seed, supercontinent, e0, shift, margins);
         t.seaFloor(e0, gT);
         t.iso = new ContinentalIsostasy(t);
-        // the run starts from the old platform (freeboard, stretched margins, aulacogens, old orogens' heat) above a
-        // floor at the sea, and wears it down; what rose since (back-arc heat, dynamic topography, swells, rift floors)
-        // rises during the run
-        float[] floor = new float[N], start = new float[N];
-        for (int k = 0; k < N; k++) {
-            floor[k] = e0[k] > 0 ? 1f : 0f;
-            start[k] = e0[k] > 0 ? Math.max(0f, t.iso.platformOld[k] - 1f) : 0f;
-        }
-        t.relief0 = start;
-        t.erode(floor, gP, wLat, seed);
-        // (the relief above the isostatic platform: the ranges, their basins and what erosion took)
-        for (int k = 0; k < N; k++) t.relief[k] = floor[k] > 0 ? t.surface[k] - t.iso.platform[k] : 0f;
         return t;
     }
 
-    /** The continents' platform, swells, dynamic topography and stretched basins ({@link ContinentalIsostasy}). */
-    ContinentalIsostasy iso;
-    /** Land surface (m above the sea) after uplift and erosion: the platform plus the relief; 0 at sea. */
-    float[] surface;
-    /** The surface (m above the base) the erosion run starts from, or null for none. */
-    float[] relief0;
+    /** Coasts said to be cliffed rose during this time (Myr). */
+    static final double COAST_MYR = 20;
 
-    void erode(float[] base, float[] gP, double[] wLat, long seed) {
-        com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Grid g = new com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Grid();
+    /**
+     * Runs uplift and erosion over the planet's history, from the oldest orogeny still standing to now
+     * ({@link LargeRelief}). The run starts from the old platform (freeboard, stretched margins, aulacogens, old
+     * orogens' heat) and wears it down; what rose since (back-arc heat, dynamic topography, swells, rift floors) rises
+     * during the run.
+     *
+     * @param land    land of every coarse cell (rows -ZP..ZP x NC)
+     * @param gP      precipitation (mm/yr) of the grid, for the runoff
+     * @param gT      sea-level temperature (degC) of the grid
+     * @param wLat    0 on rows whose land is left alone (polar ice)
+     * @param coastUp uplift (m) of the rocky coasts over the last {@link #COAST_MYR} Myr
+     */
+    void erode(boolean[] land, float[] gP, float[] gT, double[] wLat, float[] coastUp) {
+        LargeRelief.Grid g = new LargeRelief.Grid();
+        g.w = GW;
+        g.h = GH;
+        g.dy = CELL_KM * 1000;
+        g.dx = new double[GH];
+        g.area = new double[GH];
+        for (int r = 0; r < GH; r++) {
+            g.dx[r] = dxRow[r] * 1000;
+            g.area[r] = Math.max(1e-3, areaRow[r]) * 1e6;
+        }
+        LargeRelief.Fine f = new LargeRelief.Fine();
+        f.w = PlanetMap.NC;
+        f.h = 2 * ZP + 1;
+        f.stride = G;
+        f.row0 = GR0 + ZP;
+        f.dy = PlanetMap.KM_PER_CELL * 1000;
+        f.dx = new double[f.h];
+        f.land = land.clone();
+        for (int r = 0; r < f.h; r++) {
+            f.dx[r] = f.dy * Math.max(0.02, Math.cos(Math.toRadians(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeOfRow(r - ZP))));
+            if (wLat[Math.max(0, Math.min(GH - 1, (r - f.row0 + G / 2) / G))] <= 0) Arrays.fill(f.land, r * f.w, (r + 1) * f.w, false);
+        }
+        float[] precip = new float[N];
+        double[] u = new double[GH], v = new double[GH];
+        for (int k = 0; k < N; k++) precip[k] = gP[k] / 1000f;
+        for (int r = 0; r < GH; r++) {
+            // trades, westerlies, polar easterlies; the easterlies blow towards the equator
+            double a = Math.abs(latDeg[r]), w = smooth(25, 35, a) * (1 - smooth(57, 67, a));
+            u[r] = 11 * (2 * w - 1);
+            v[r] = (latDeg[r] > 0 ? -3.5 : 3.5) * (1 - 2 * w) * (1 - smooth(60, 70, a));
+        }
+        LargeRelief.Params p = new LargeRelief.Params();
+        double oldest = 0;
+        for (int k = 0; k < N; k++) {
+            if (thickOld[k] > 0) oldest = Math.max(oldest, ageOld[k] + OLD_PULSE);
+            if (thickFlank[k] > 0) oldest = Math.max(oldest, ageFlank[k] + FLANK_PULSE);
+        }
+        List<Double> ts = new ArrayList<>();
+        double t = -60 - Math.max(0, Math.ceil((oldest - 60) / 40) * 40);
+        while (t < -60) {
+            ts.add(t);
+            t += 40;
+        }
+        for (t = -60; t < 0; t += 10) ts.add(t);
+        ts.add(0.0);
+        p.times = new double[ts.size()];
+        for (int i = 0; i < p.times.length; i++) p.times[i] = ts.get(i);
+        p.seed = seed;
+        p.windU = u;
+        p.windV = v;
+        p.temperature = gT;
+        p.freeboard = ContinentalIsostasy.E_REF;
+        p.hot = new float[N];
+        for (int k = 0; k < N; k++) p.hot[k] = Math.min(1f, Math.max(hotArc[k], Math.max(gRoll[k], 0.7f * flatPast[k])));
+        // where the crust is hot enough to flow: 45 km down where an orogeny, a rift or a plume warmed it in the last
+        // 250 Myr, below any crust under blocks older than 800 (chosen numbers, from no source)
+        p.weakBelow = new float[N];
+        for (int k = 0; k < N; k++) p.weakBelow[k] = (float) (45 + 40 * smooth(250, 800, iso.thermoAge[k]));
+        p.debug = Boolean.getBoolean("td.planet.lemDebug");
+        LargeRelief.Result r = LargeRelief.run(g, f, iso.platformOld, precip, new LargeRelief.Thickening() {
+            @Override
+            public void rate(double t0, double t1, float[] out) {
+                PlanetTectonics.this.rate(t0, t1, out);
+            }
+
+            @Override
+            public void surface(double t0, double t1, float[] out) {
+                iso.surface(t0, t1, out);
+                float c = (float) (overlap(t0, t1, -COAST_MYR, 0) / COAST_MYR);
+                if (c > 0 && coastUp != null) for (int k = 0; k < N; k++) out[k] += c * coastUp[k];
+            }
+        }, new PlanetStructure(this, seed, shift), p);
+        fine = r.surface;
+        surface = r.mean;
+        erosionRate = r.erosionRate;
+        drainage = r.drainage;
+        closed = r.closed;
+        rain = r.rain;
+        relief = new float[N];
+        for (int k = 0; k < N; k++) {
+            if (e0ref[k] <= 0) surface[k] = 0f;
+            else if (surface[k] <= 0f) surface[k] = Math.max(1f, iso.platform[k]);
+            relief[k] = e0ref[k] > 0 ? surface[k] - iso.platform[k] : 0f;
+        }
+    }
+
+    /**
+     * The relief of {@link com.github.xandergos.terraindiffusionmc.world.WorldTectonics#PLATES}, for worlds made with it, bit
+     * for bit: uplift and erosion on the plates' own grid of 30 km ({@link ContinentalErosion}), before anything is known of
+     * the coasts, and without a part in the rain.
+     *
+     * @param e0   the rank-mapped elevation (m)
+     * @param gP   precipitation (mm/yr), for the runoff
+     * @param wLat 0 on rows whose land is left alone (polar ice)
+     */
+    void erodeFirst(float[] e0, float[] gP, double[] wLat) {
+        // the run starts from the old platform (freeboard, stretched margins, aulacogens, old orogens' heat) above a
+        // floor at the sea, and wears it down; what rose since (back-arc heat, dynamic topography, swells, rift floors)
+        // rises during the run
+        float[] base = new float[N], start = new float[N];
+        for (int k = 0; k < N; k++) {
+            base[k] = e0[k] > 0 ? 1f : 0f;
+            start[k] = e0[k] > 0 ? Math.max(0f, iso.platformOld[k] - 1f) : 0f;
+        }
+        ContinentalErosion.Grid g = new ContinentalErosion.Grid();
         g.w = GW;
         g.h = GH;
         g.dy = CELL_KM * 1000;
@@ -2121,7 +2502,7 @@ final class PlanetTectonics {
             // (a Budyko-like share of the rain runs off: little in dry country, most in wet)
             runoff[k] = (float) (p * p / (p + 0.7));
         }
-        com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Params p = new com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Params();
+        ContinentalErosion.Params p = new ContinentalErosion.Params();
         double oldest = 0;
         for (int k = 0; k < N; k++) {
             if (thickOld[k] > 0) oldest = Math.max(oldest, ageOld[k] + OLD_PULSE);
@@ -2140,25 +2521,25 @@ final class PlanetTectonics {
         p.seed = seed;
         // erodibility, calibrated once (Earth 3997601788640906987) so that the land's hypsometry is Earth's: on a
         // 30 km grid every cell is a channel, so the grid's K is well below a single channel's
-        p.k = Double.parseDouble(System.getProperty("td.planet.lemK", "3.5e-7"));
-        com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Result r =
-                com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.run(g, base, fixed, runoff, null, relief0,
-                        new com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Thickening() {
-                            @Override
-                            public void rate(double t0, double t1, float[] out) {
-                                PlanetTectonics.this.rate(t0, t1, out);
-                            }
+        p.k = 3.5e-7;
+        ContinentalErosion.Result r = ContinentalErosion.run(g, base, fixed, runoff, null, start, new ContinentalErosion.Thickening() {
+            @Override
+            public void rate(double t0, double t1, float[] out) {
+                PlanetTectonics.this.rate(t0, t1, out);
+            }
 
-                            @Override
-                            public void surface(double t0, double t1, float[] out) {
-                                if (iso != null) iso.surface(t0, t1, out);
-                            }
-                        }, p);
-        relief = r.relief;
+            @Override
+            public void surface(double t0, double t1, float[] out) {
+                iso.surface(t0, t1, out);
+            }
+        }, p);
         surface = new float[N];
-        for (int k = 0; k < N; k++) surface[k] = base[k] > 0 ? base[k] + relief[k] : 0f;
+        for (int k = 0; k < N; k++) surface[k] = base[k] > 0 ? base[k] + r.relief[k] : 0f;
         erosionRate = r.erosionRate;
         drainage = r.drainage;
+        // (the relief above the isostatic platform: the ranges, their basins and what erosion took)
+        relief = new float[N];
+        for (int k = 0; k < N; k++) relief[k] = base[k] > 0 ? surface[k] - iso.platform[k] : 0f;
     }
 
     // =========================================================================

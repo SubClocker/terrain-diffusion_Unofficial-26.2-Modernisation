@@ -7,7 +7,10 @@ continents themselves (where land and sea are) do not change: the plates are bui
 Option: `worldgen.planet_tectonics` in `config/terrain-diffusion-mc.properties` (**on by default**; `false` gives the
 placed relief: ranges by the coasts' rules, uplands, basins and hills from noise). It is read when a planet world is
 created and stored with the world, so a world keeps the relief it was made with. Worlds made before the option existed
-keep the placed relief. A config file written by an older version keeps the value it has.
+keep the placed relief. Worlds made with the first version of the plates keep those, with their ranges, to the last block:
+the margins, trenches and collisions described below as "now", and the whole of the erosion below, are for new worlds. (The
+first version wore its ranges down on the plates' own 30 km grid, and the terrain model drew what lay inside a cell.) A
+config file written by an older version keeps the value it has.
 
 Related pages: [[Terrain and Scales]] · [[Geology]] · [[Rivers and Lakes]]
 
@@ -16,29 +19,61 @@ Related pages: [[Terrain and Scales]] · [[Geology]] · [[Rivers and Lakes]]
 ## What is simulated
 
 Everything runs once, when the world's planet map is built, on a grid of about 30 km cells (1296 x 651 cells over
-the sphere, wrapping east-west). The finished map is kept with the world, see [Kept with the world](#kept-with-the-world).
+the sphere, wrapping east-west); the erosion of the land runs on 7.7 km cells, the size of the hint map itself. The finished map is
+kept with the world, see [Kept with the world](#kept-with-the-world).
 
 ### Plates and their motions
 
 After Cortial, Peytavie, Galin and Guérin (2019), *Procedural Tectonic Planets*, Computer Graphics Forum 38(2):
 
-- **Plates.** Each continent of at least 2 million km² (land and its shelf) is the core of a continental plate; very
-  large ones are split along an irregular line. Oceanic plates grow from seeds far from the continents. All plates
+- **Plates.** Each continent of at least 2 million km² (land and its shelf) is the core of a continental plate; large
+  ones (from 26 million km²) are split along irregular lines into two to five plates, about one per 35 million km². Oceanic plates grow from seeds far from the continents. All plates
   grow together over the sphere with noisy speeds, so their boundaries are irregular, not straight Voronoi edges.
-  Continental margins facing a wide ocean are where an oceanic plate meets the continent (active margins); the
-  others stay inside the continent's own plate (passive margins, like the Atlantic coasts).
+  Of the continental margins the two fifths that face the widest ocean are where an oceanic plate meets the
+  continent (active margins): the water in front of them is closed to the continent's own plate, so the trench lies at
+  the foot of the margin. The others stay inside the continent's own plate (passive margins, like the Atlantic
+  coasts). A margin is of one kind over long stretches: the width of the ocean it faces, and then its kind, are
+  averaged along it over some 1,200 km. In the open water the borders are smoothed (tongues of a plate narrower than
+  some 200 km go).
 - **Motions.** Each plate turns about its own Euler pole. The poles are solved together (least squares) so that each
   kind of boundary moves in a plausible way: ocean under continent converges at 50-90 mm/yr, ridges spread at
-  20-140 mm/yr, continents collide at 25-45 mm/yr or rift apart slowly. The velocity of every boundary point then
-  follows from the poles, and the boundary is classified as convergent, divergent or transform from its own
-  velocity.
+  20-140 mm/yr, continents collide at 25-45 mm/yr or rift apart slowly. No motion meets every boundary's wish; a
+  suture meant to close counts four times its length (a choice of the mod), because the long trenches round the
+  continents would outvote it. The Earth does not grow, so what the ridges are asked to open is scaled down to what
+  the trenches and belts are asked to close. The poles are then solved again five times, and each time a boundary in
+  the water that runs against its wish (a ridge that would close, a trench that would open) weighs six times as much
+  and is asked to stand still: sliding past each other is allowed, a trench without a cause in mid-ocean is not. The
+  velocity of every boundary point then follows from the poles, and the boundary is classified as convergent,
+  divergent or transform from its own velocity.
+- **How that compares with Earth.** Means of 21 seeds (first version) and 8 seeds (now). *Earth's side is
+  measured on lines drawn by hand for this purpose, not on a published set of plate boundaries: good to about a fifth,
+  not better.*
+
+  | | Earth (hand-drawn) | first version | now |
+  |---|---|---|---|
+  | land within 500 km of a trench | 9.3 % | 2.2 % | 10.2 % |
+  | land within 500 km of a running collision | 11.8 % | 3.9 % | 8.6 % |
+  | trenches at a continent's margin, land within 300 km, km | 41,500 | 7,000 | 40,900 |
+  | trenches off the continents' margins, km | few | 38,900 | 25,400 |
+  | all trenches, km | 43,800 | 57,900 | 83,000 |
+
+  What does not match: there are nearly twice as many trenches as on Earth, a third of them in the open ocean. They
+  come from plates that turn as stiff caps: one that closes on a continent at one end often closes on an oceanic plate
+  at the other. Such trenches make island arcs only near land and on long fronts (see below) and leave the continents
+  alone.
 
 ### What each boundary does
 
 - **Ocean under continent (subduction):** a trench offshore, a volcanic cordillera 120-260 km inland and, when the
   upper plate pushes against the trench, a wide belt of shortening behind it (Uyeda and Kanamori 1979: compressive
-  "Chilean" against extensional "Mariana" type margins). Andes, Cascades.
-- **Ocean under ocean:** a trench and an island-arc ridge on the younger plate.
+  "Chilean" against extensional "Mariana" type margins). Andes, Cascades. The arc thickens at up to 250 m/Myr, or 44 km3
+  of magma per km of arc and Myr: between the flare-ups (70-90, some 30 Myr long) and the lulls (under 20) of real arcs
+  (Paterson and Ducea 2015). The belt behind it thickens at up to 450 m/Myr (the central Andes shortened by some 300 km
+  in 50 Myr: Giambiagi et al. 2022). Only the coast that faces the trench gets an arc (the first land met going inland from
+  it; none if a sea of more than 700-1,000 km lies between), the other coasts of the same land are passive margins.
+- **Ocean under ocean:** a trench and an island-arc ridge on the younger plate, or on the plate that carries a continent
+  if a sea of more than 700-1,000 km lies between (the Marianas). Both die out over some 400 km towards the
+  ends of the subduction zone, and a zone shorter than about 500 km has hardly an arc.
 - **Continent against continent:** a belt whose size follows how much the plates have shortened since they met (see
   *Collision belts* below): a narrow Alpine wedge, or a wedge with a high plateau behind it (Himalaya and Tibet).
 - **Continental rift:** twin shoulders with a floor between them, on a broad dome. East Africa.
@@ -49,16 +84,22 @@ After Cortial, Peytavie, Galin and Guérin (2019), *Procedural Tectonic Planets*
   plate's track (Hawaii-Emperor; see *The sea floor*); under a continent, a swell with a volcanic field (see
   *Continental volcanism* below).
 - **Old orogens:** the large continents are themselves assembled from older blocks: their sutures carry ranges that
-  stopped growing 260-520 Myr ago and have been wearing down since (Urals, Appalachians, Caledonides). Passive
+  stopped growing 60-490 Myr ago and have been wearing down since (from Verkhoyansk to the Urals, Appalachians and
+  Caledonides), or in the Precambrian and are worn flat. Passive
   margins carry the rift shoulder their ocean left when it opened (Great Escarpment, Western Ghats).
 
 ### Collision belts: Alps or Tibet
 
 Each collision has a start time: the ocean between the two continents closed first at one end of the belt and last at
-the other (scissor closure), so the time since collision grows along the belt, from a few Myr to as much as 60 Myr at
-the old end of the oldest belts. Most belts are young. The shortening since then (convergence rate x time) brings in
-crust; about 30 % of it stays thickened in the belt, the rest is eroded, subducted or pushed out sideways (the India-Asia
-crustal budget: Le Pichon, Fournier and Jolivet 1992).
+the other (scissor closure), so the time since collision grows along the belt. A belt also grows in length as the ocean
+closes, so long ones are old: 4-15 Myr under about 500 km of length, 15-50 Myr over 1,500 km, and 0.6 of that at the end
+that closed last. (The ages of Earth's collisions behind this, India about 50 Myr, the Alps 35, Taiwan and Timor 4-5, are
+general knowledge.) The shortening since then (convergence rate x time) brings in
+crust; half of it thickens the belt, the rest is subducted or pushed out sideways. The India-Asia budgets leave 50 to 100 %
+at the surface: about half is missing (Ingalls et al. 2016), or 40-50 % of India's crust and 3 % of Asia's (Replumaz et
+al. 2010), or 30 % of an average crust and none of a thin one (Yakovlev and Clark 2014). What rivers carry off is not
+part of this share: the erosion run takes it (below), about a third of what the collisions give (on two planets 65 and
+69 % of it still stand).
 
 - While the belt holds little crust it is a **doubly vergent critical wedge** (Willett, Beaumont and Fullsack 1993): a
   gentler pro-wedge over the lower plate (60 % of its width) and a steeper retro-wedge on the upper plate, growing
@@ -254,28 +295,74 @@ ground before the rivers cut into it (so the rivers keep their courses and cut g
 ### Uplift and erosion
 
 After Cordonnier, Braun, Cani, Benes, Galin, Peytavie and Guérin (2016), *Large Scale Terrain Generation from
-Tectonic Uplift and Fluvial Erosion*, Computer Graphics Forum 35(2), with flexure added:
+Tectonic Uplift and Fluvial Erosion*, Computer Graphics Forum 35(2), with flexure, sediment and rain added
+(`lem/ContinentalErosion`). It runs on two grids: what is smooth (thickening, the load and its flexure, climate) on the
+plates' 30 km grid, the ground itself on a finer one, 15 km cells through the distant past and **7.7 km cells, the
+hint's own size, for the last 40 Myr**. So the hint carries real valleys, spurs, water divides and foothills instead of
+smooth ridges.
 
-- The thickening each boundary causes is run forward through time (the old ones first, then the last 60 Myr in
-  10 Myr steps).
-- **Isostasy and flexure:** thickened crust floats on the mantle; the surface rises by only about a fifth of the
-  thickening, and the plate bends under the load (thin elastic plate, flexural parameter 90 km; Hetényi 1946), so a
-  range sinks a **foreland basin** beside it with a forebulge beyond, and an eroding range rebounds.
-- **Plateau height limit:** crust cannot be pushed higher than about 5.5 km; there it spreads under its own weight
-  (Molnar and Lyon-Caen 1988; England and Houseman 1989).
-- **River incision:** the stream-power law `E = K Q^m S`, solved implicitly from the sea upstream (Braun and Willett
-  2013), with a smooth erosion threshold (Shobe et al. 2017) so that low, gentle relief wears down very slowly, and
-  rock that is no longer being deformed harder than rock in an active belt (Molnar, Anderson and Anderson 2007).
-  Discharge is the rain that runs off, more of it on high ground.
-- **Hillslope diffusion** smooths what rivers leave.
-- **Erodibility** K = 3.5e-7 (Q in m3/yr), calibrated once on Earth 3997601788640906987 so that the land comes out
-  with Earth's hypsometry; on a 30 km grid every cell is a channel, so the grid's K is well below a single channel's.
-- Thickening never lifts the surface past the plateau limit within a step: the crust that would stand higher spreads
-  away and takes its load with it. (Before, the front of a thick collision wedge rose as a strip one or two cells
-  wide to 14-16 km, which the hint's cap then showed as a 6-7 km wall.)
+Each step (40 Myr long in the distant past, 10 Myr long since 60 Myr ago):
 
-The result is a 30 km elevation field with drainage basins, valleys cut into ranges and old ranges worn to rolling
-hills. The diffusion model then draws the terrain at 30 m from it, as before.
+- **Thickening.** What each boundary adds to the crust in that time (see above), old orogenies first.
+  A belt does not thicken evenly (`PlanetStructure`):
+  - *thrust sheets*: a critical wedge grows by adding slices at its front (Davis, Suppe and Dahlen 1983), so the uplift
+    goes in bands parallel to the belt, about 38 km apart, wandering, ending along strike, strong in some belts (Zagros)
+    and faint in others (Alps);
+  - *massifs and saddles* along the belt, a quarter up or down over 100-200 km;
+  - *rocks*: how easily rock wears down differs by a factor of about 1.5 either way from place to place (Stock and
+    Montgomery 1999 found far more between rock types). In old orogens the folded beds stand on edge, hard and soft
+    in bands about 30 km apart: once uplift ends the hard ones stay high (Appalachians, Urals).
+- **Isostasy and flexure.** Thickened crust floats on the mantle; the surface rises by only about a fifth of the
+  thickening, and the plate bends under the load (thin elastic plate; Hetényi 1946), so a range sinks a **foreland
+  basin** beside it with a forebulge beyond, and an eroding range rebounds. Cold plates are stiff, hot ones are not:
+  loads on arcs, flat-slab plateaus and hot back-arcs bend a plate 15 km thick (length `(D / (rho_m g))^(1/4)` = 28 km),
+  all others one of 45 km (64 km); between them the load is shared out gradually.
+- **Plateau height.** Thickening fades between 3.5 and 5.5 km and stops there: higher crust spreads under its own weight.
+  What stands high is evened out from below: the lowest part of thick, hot crust **flows** from under high ground to
+  under low, as in a channel (flux `rho g h^3 / (12 eta)` times the slope of the surface; `h` is what lies deeper than
+  45 km where the crust was warmed in the last 250 Myr, than 85 km under blocks older than 800 Myr, 25 km at most;
+  viscosity 1e20 Pa s). The surface answers smoothed over about 100 km, so single ranges and valleys stay. All of this
+  is general knowledge, from no source read, and the numbers are chosen: the depths and ages by judgement, the viscosity
+  by the scatter of real high ground. **It misses the limits set for it beforehand**; see
+  [Limits](#limits).
+- **Drainage.** A priority flood from the sea (Barnes, Lehman and Mulla 2014) finds how far every hollow would have to
+  fill for its water to leave, at the **grade of an alluvial river**: 3.3e-5 for a river of 5e12 m3/yr, going with
+  discharge to the -1/3 (the lower Amazon falls 2e-5, the Volga 6e-5, sand and gravel rivers of 1e9 m3/yr about 4e-4),
+  steeper where the river is loaded with sediment (about the square root of its concentration, after Engelund and Hansen
+  1967), so megafans slope down from young ranges and old lands have flat plains. Each cell then drains to its steepest
+  neighbour, a little randomised (Fairfield and Leymarie 1991) so that rivers do not run in parallel lines.
+- **Rain made by the ground** (`lem/OrographicRain`, last 20 Myr): the linear model of Smith and Barstad (2004). Air
+  pushed up a slope condenses its water, which takes time to turn to drops and to fall, so windward flanks are wet and
+  lee sides dry, by a factor of 0.45 to 2.5. Wetter flanks wear down faster, so the divide moves and the range becomes
+  asymmetric. The planet's rain, and with it its biomes, takes the same factor.
+- **Weathering** takes 10 m per Myr from any ground in wet country whatever its relief, less in dry country (the
+  zero-relief rate of Montgomery and Brandon 2002).
+- **Sediment.** What was worn away in the last step runs down the rivers and is laid down in the hollows on the way, as
+  much as they hold. A hollow that gets too little stays a hollow (a lake in wet country, a Tarim in dry), at most 220 m
+  below its outlet (Caspian and Chad about 50 m, Lake Eyre 120 m, Great Salt Lake 270 m). The sediment's
+  weight sinks the basin further.
+- **River incision:** the stream-power law `E = K Q^m S` (K = 2.0e-6, Q in m3/yr, m = 0.5), solved implicitly from the
+  sea upstream (Braun and Willett 2013), with a smooth erosion threshold (Shobe et al. 2017) so that low, gentle relief
+  wears down very slowly, and rock that is no longer being deformed eight times harder than rock in an active belt
+  (Molnar, Anderson and Anderson 2007). It is weakest from a strain rate of about 14e-9 per year (0.5 km of thickening
+  per Myr); deforming regions strain at 3-100e-9, the inside of plates at under 1e-9 (Kreemer, Blewitt and Klein 2014).
+- **Sea level.** Through the ice ages the sea stood on average some 60 m lower (between today's level and 120-130 m
+  below it), so in the last step rivers cut down to that level; the valleys drowned since fill up with sediment from the
+  shore at the river's own grade. Large rivers come to the sea on a plain, not through a canyon.
+- Thickening never lifts the surface past 5.5 km within a step: the crust that would stand higher spreads away and takes
+  its load with it.
+
+At the end a cell's mean height is that of the surface through its own and its neighbours' rivers, plus 0.4 of the **local relief** its erosion rate keeps up: Montgomery and
+Brandon (2002), `E = E0 + K R / (1 - (R / 1500 m)^2)`. Beyond about 0.5 mm/yr landslides hold the slopes at their
+threshold and the relief stops growing.
+
+**The terrain model takes this ground as given.** Before, the coarse model saw the hint through noise (signal to noise
+0.8) and followed it only over more than about 60 km: given the *real* relief of the Himalaya and the Rockies it drew
+bumps of its own on the plateaus (correlation 0.8-0.9 at 160-400 km, 0.4-0.5 at 60 km, 0.1 below 25 km), and a stronger
+signal changed nothing below 60 km. Now, on planets with plates, the elevation (land and sea) is not drawn but given at
+every step of the model's denoising (imputation with a diffusion model: Song et al. 2021; Lugmayr et al. 2022,
+*RePaint*), and the model draws the rest to match it: valley floors, climate, the sea floor, and in its next stages the
+ground inside the 7.7 km cells. The polar regions and worlds without plates are drawn as before.
 
 ### The continents' platform: isostasy, heat and the mantle
 
@@ -283,8 +370,10 @@ The ranges stand on a continental platform whose height is computed too, not dra
 ranges stood on the continents' own lowland field, and uplands, basins and hills came from noise). All of it is a
 sum of published physical models on the 30 km grid (`ContinentalIsostasy`):
 
-- **Freeboard.** Unstretched continental crust in thermal equilibrium stands 360 m above the sea before erosion (stable
-  shields stand at 200-500 m; constant freeboard: Wise 1974, Galer 1991). Old cratons stand there too: their thick, cold
+- **Freeboard.** Unstretched continental crust in thermal equilibrium stands 420 m above the sea, the mean of
+  17 shields and platforms measured in the elevation data (median 329 m), and keeps that height through the long past
+  (constant freeboard: Wise 1974, Galer 1991): until 60 Myr ago, what quiet crust loses to erosion on average is given
+  back to all the ground. Old cratons stand there too: their thick, cold
   lithosphere is chemically depleted and about as buoyant as it is cold (the isopycnic hypothesis, Jordan 1978), so
   they are low, flat, stable shields.
 - **Stretched lithosphere** (McKenzie 1978). Stretching by a factor beta thins the crust and lifts hot asthenosphere;
@@ -303,16 +392,25 @@ sum of published physical models on the 30 km grid (`ContinentalIsostasy`):
 - **Hot back-arcs** (Hyndman, Currie and Mazzotti 2005; Hyndman and Currie 2011). The lithosphere behind a subduction
   zone is thin and hot (Moho 800-900 degC against 400-500 under a craton) and thermal expansion holds it about 1.1 km
   higher than a craton on crust no thicker (the North American Cordillera stands about 1.5 km, the craton 0.4 km).
-  Hot: the upper plate behind active subduction zones, collision belts, and where a past flat slab rolled back (the
-  Great Basin); old orogens keep `exp(-age/tau_L)` of it, tau_L = 200 km squared over pi^2 kappa = 160 Myr.
+  Hot: the upper plate behind the arcs of active subduction zones, evenly across a back-arc 350-900 km wide (Currie and
+  Hyndman 2006 find even heat across widths of 250 to more than 900 km), but not the fore-arc, which the slab keeps cold
+  and low (Chile's and Oregon's coastal valleys); collision belts, and where a past flat slab rolled back (the Great Basin); old orogens keep `exp(-age/tau_L)` of it, tau_L = 200 km squared over pi^2 kappa = 160 Myr.
 - **Dynamic topography** (Hager and Richards 1989; Lithgow-Bertelloni and Silver 1998). The mantle's flow holds the
   surface down above sinking slabs and up above the broad upwellings between them. The density anomalies are the slabs
   of the present subduction zones (convergence x length, under the upper plate 500 km behind the trench); the surface
   takes their field smoothed at the long wavelengths that dominate the mantle's response (a Gaussian of 1,500 km on the
-  sphere), with zero mean over the planet and an rms of 300 m (a few hundred metres at these wavelengths:
-  Molnar, England and Jones 2015). A continent ringed by trenches sits low and floods
+  sphere), with an rms of 300 m (a few hundred metres at these wavelengths: Molnar, England and Jones 2015). A continent ringed by trenches sits low and floods
   (Western Interior Seaway: Mitrovica, Beaumont and Jarvis 1989; Gurnis 1990), one far from every trench stands high
-  (the African superswell).
+  (the African superswell). Its mean over the land is taken out: the sea level, and with it the freeboard above, already
+  knows it.
+- **Swells and basins.** Smaller cells of the mantle lift and lower the surface by a few hundred metres over about
+  1,000-2,000 km (Hoggard, White and Al-Attar 2016: about 500 m either way from residual depths and heights). Continents
+  that move slowly carry them as basins and swells side by side (Holmes 1965; Burke and Gunnell 2008: Congo, Chad and
+  Kalahari with the high ground between them). Here a smooth field of 1,800 km and 260 m rms: rivers gather in the
+  basins and the swells wear into dissected uplands.
+- **The shore is where the ground meets the sea.** What lifts a coast moves it seaward rather than raising it, and the
+  coasts here stay where they are, so the lift of heat, dynamic topography and swells comes up from nothing at the shore
+  (over about 60 km), and active margins thin towards the trench as passive ones do towards the ocean (over 50 km).
 - **Plume swells** (Sleep 1990): `B = rho_m W E v`, the height from the plume's buoyancy flux and the plate's speed
   over it, a few hundred metres to 1.2 km over 250-950 km. The swell is the dome over the plume (no separate placed
   domes with the plates).
@@ -320,9 +418,10 @@ sum of published physical models on the 30 km grid (`ContinentalIsostasy`):
 The old parts (freeboard, margins, aulacogens, the heat old orogens keep) are the surface the erosion run starts from
 and wears down towards the sea, with isostatic rebound, faster where more rain runs off: old shields end at 300-500 m,
 sediment-covered lowlands near the sea. The young parts (back-arc heat, dynamic topography, swells, rift floors) rise
-during the present plate motions, and rivers cut into what rises. The terrain model draws the relief inside each 30 km
+during the present plate motions, and rivers cut into what rises. The terrain model draws the relief inside each 7.7 km
 cell, its ruggedness steered by the eroded relief (below): there are no hills of noise any more (`PlanetCliffs` keeps
-its coastal cliffs and hint-following scarps, but its noise hills on 300-600 m uplands are off with the plates).
+its coastal cliffs; its noise hills on 300-600 m uplands and its hint-following scarps are off with the plates, whose
+erosion run cuts its own escarpments).
 
 **Islands, peninsulas and provinces.** With the plates, small islands no longer get random mountains (three in five
 before): an island is as high as its plates made it (an arc, a fragment, a hotspot volcano). Peninsulas keep their
@@ -330,7 +429,8 @@ shapes, but their template mountain spines are left out: their mountains are the
 only where the crust stretches (behind a margin whose past flat slab rolled back), and cuts tilted blocks into the
 hot back-arc's own surface instead of setting the floor at 0.9-1.4 km; mesas are placed only on flat-lying cover that
 a young broad uplift has raised (the Colorado Plateau) and are cut down in steps from that surface instead of being set
-at 1.3-2 km; separate domes are not placed (the swells are the domes). Piedmonts, arc volcanoes, the large volcanoes
+at 1.3-2 km; separate domes and piedmont ramps are not placed (the swells are the domes, sediment laid down by the rivers makes the
+piedmonts); the blocks of basin and range stand 26-35 km apart, as in Nevada. Arc volcanoes, the large volcanoes
 of continental plumes, Laramide uplifts and flood basalts stay as they were.
 
 ### How rugged the ground is
@@ -385,14 +485,14 @@ the 30 km grid, 10th / 50th / 90th percentile):
 
 Along a section through a collision belt (grid row 150, latitude 48 degrees) the belt stands up to 5.7 km, its
 flexural foreland basins on both sides fall to 0-260 m, and the cratons beyond stand at 200-400 m.
-Run through the terrain model at scale 8 (four windows of 983 km), the model follows the new hint more closely than
-the old ones: correlation 0.94-0.97 (0.93-0.95 before with the plates, 0.81-0.93 with the placed relief).
+The terrain model's coarse stage is not left to follow this ground: on a planet with plates it is given the worn-down land
+and the sea around it cell by cell (7.7 km), except in the polar regions, and gives back the same heights. What it adds
+comes from the finer stages.
 
 Earth's collision belts are mostly old and fast, so most of their length carries a plateau, about as on Earth, where
 Tibet and the Iranian and Anatolian plateaus take more than half the Alpine-Himalayan belt. The valley and ridge
 comes out with ridges 2.7-3 km apart, since each fold limb crosses several hard beds. The young folds in front of
-young belts come out about 10 km apart. Run through the terrain model at scale 8, the model follows these hints
-closely (correlation 0.90-0.96 over windows of 740 km).
+young belts come out about 10 km apart.
 
 The sea floor of Earth 3997601788640906987 (plates on):
 
@@ -424,7 +524,45 @@ The map explorer's previews of other seeds are not kept.
 
 - The continents come first and the plates are fitted to them, not the other way round: the simulation does not move
   continents through time.
-- The grid is 30 km: single valleys and ridges come from the diffusion model, not from this simulation.
+- **No Tibet.** The highest plateaus are about as wide as the Altiplano, not as Tibet: their innermost place lies 240 to
+  300 km from the edge (Altiplano 210, Tibet 590, all measured the same way in the heights). On four planets none of the
+  15 collisions gives more than 25,000 km² of crust per km of front, where a plateau like Tibet needs 34,000 to 40,000
+  by the mod's own balance. (That India has pushed faster and longer than any of them is general knowledge, from no
+  source opened.) Two rules that would have made the speed of a collision follow from the plates' trenches were counted
+  on the four planets and dropped: slabs drive the plates (60-70 % of the force in some models, 90 % by others' account:
+  Putirka, arXiv 2404.15428), but a continent's plate here has next to no trench of its own (2-5 % of its rim), so its
+  collisions would have come to a stop; and where the ocean floor beside a collision was handed to the plate that closes,
+  the pair turned towards that trench and off the collision.
+- **High plateaus are rougher than Earth's, and too high in cold latitudes.** Limits were set before the flow in the hot
+  crust was judged; it misses those marked with a star. Heights are means over 7.7 km cells; the scatter is that of the
+  cells about their mean over 100 km. This first table is the surface as the erosion leaves it, before volcanoes and other
+  landforms are set on it; what the worlds get is in the second one.
+
+  | | Limit | Earth | World 5225971578199142948 | World 1669759442707265981 without the flow | with it |
+  |---|---|---|---|---|---|
+  | Scatter at 5,000-5,500 m | 190-290 m | 238 m | 377 m* | 658 m* | 387 m* |
+  | Ground above 6,000 m | at most 20,000 km² | 5,000 | 25,000* | 89,000* | 23,000* |
+  | Highest cell | at most 7,500 m | 6,880 m | 7,079 m | 12,032 m* | 7,619 m* |
+  | Highest mean over 100 km | at most 5,700 m | 5,522 m | 5,613 m | 5,822 m* | 5,898 m* |
+  | Largest nearly flat piece above 5,400 m | at most 2,000 km² | 152 | 526 | 644 | 2,895* |
+  | Way down from 4,000 to 1,000 m, steepest quarter of the edges | at most 5 % wider with the flow | | 99 km (99 without) | 81 km | 88 km* |
+
+  | What the worlds get (within 56 degrees of the equator) | Limit | Earth | World 5225971578199142948 | World 1669759442707265981 |
+  |---|---|---|---|---|
+  | Scatter at 5,000-5,500 m | 190-290 m | 238 m | 374 m* | 377 m* |
+  | Ground above 6,000 m | at most 20,000 km² | 5,000 | 23,000* | 22,000* |
+
+  So the high plateaus stay more than half as rough again as Earth's, and there is four to five times as much ground above 6,000 m.
+  Cold ranges get no extra glacial ridges and troughs here: the erosion has cut the valleys of this size already, and with both
+  the scatter was 424 and 464 m.
+
+  Two causes were found. Rivers cut into the plateaus: ground they lower by less than 25 m/Myr scatters like Earth's
+  (250 and 299 m against 258, 100-200 km from low ground), ground they lower faster by about 400 m. And beyond 40 degrees
+  of latitude Earth has no ground whose mean over 100 km passes 4,000 m, the two worlds 578,000 and 898,000 km²; all four
+  records of the second lie there. Ice may keep it down on Earth, though chance has a part in where its continents
+  collide today. Ice was not built in: the snow line it needs was tried in two forms, and both failed a test on real
+  mountains.
+- The erosion's grid is 7.7 km: valleys and ridges closer together than about 20 km come from the diffusion model.
 - The polar continent keeps its own ice-sheet surface.
 - The mechanisms are placed by plate geometry, not grown through time: a belt's age, a flat slab, a plume are drawn
   once from the present plates, not from a history of moving continents.
@@ -440,10 +578,32 @@ The map explorer's previews of other seeds are not kept.
   slabs, not the heat a supercontinent traps under itself (Gurnis 1988), which would lift it.
 - The dynamic topography is a smoothed field of the slabs, not a solution of mantle flow with depth-dependent
   response kernels.
-- On the 30 km grid the hint keeps some steps between cells; the terrain model smooths them out. The stepped levels of
-  a mesa province are not followed by the model.
 - Ridge segments are offset along the flow lines, but the ridge crest itself follows the plates' boundary, which the
   plate growth left irregular rather than as a staircase of straight segments and transforms.
 - Hotspot chains on young plates near a ridge come out closely spaced (11-25 km: the thin plate's flexural parameter
   is small), more like aseismic ridges than island chains.
 - Guyot summit depths do not deepen steadily with age across chains (each chain's swell and plate age differ).
+
+## Where the numbers come from
+
+Most models above were ported or checked against the papers' own equations. These numbers were read in abstracts,
+summaries or search results only, because the papers themselves could not be opened; check them before building on them:
+
+- the share of crust missing from the India-Asia collision (Ingalls et al. 2016; Replumaz et al. 2010; Yakovlev and
+  Clark 2014);
+- the growth of continental arcs in flare-ups and lulls (Paterson and Ducea 2015) and the shortening of the central Andes
+  (Giambiagi et al. 2022);
+- how fast quiet ground wears down (5-12 m/Myr on old low relief; outcrops 5.4 m/Myr in the median: Portenga and Bierman
+  2011) and what the world's rivers carry (54 m/Myr and 15 Gt/yr: Wittmann et al. 2020; up to 23 Gt/yr: Willenbring et
+  al. 2013 and their reply);
+- the width of hot back-arcs (Currie and Hyndman 2006).
+
+The thickness of the plate that bends (15 km where it is hot, 45 km elsewhere) is a choice within what a web search
+gave for the Andes: about 10-20 km under the high plateau and the arc, over 70 km in the shield before them. None of the
+papers was opened.
+
+From general knowledge, not looked up again: the strain rates of deforming regions (Kreemer, Blewitt and Klein 2014), the
+cold fore-arc, and the mean ice-age sea level of about half the lowstand.
+
+Measured in the elevation data: heights by class, by distance from the sea and by kind of coast (the trenches drawn by
+hand from the usual maps), river mouths, slopes, and the height of 17 shields and platforms (boxes drawn by hand).

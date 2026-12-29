@@ -107,11 +107,14 @@ public final class KeptPlanet {
     /** The other classes that have a part in making it. */
     private static final Set<String> MAKERS = names("lem.ContinentalErosion", "lem.ContinentalErosion$Flexure",
             "lem.ContinentalErosion$Grid", "lem.ContinentalErosion$Params", "lem.ContinentalErosion$Result",
-            "lem.ContinentalErosion$Thickening", "lem.LandscapeEvolution", "lem.LandscapeEvolution$Heap",
+            "lem.ContinentalErosion$Thickening", "lem.LargeRelief", "lem.LargeRelief$Fine",
+            "lem.LargeRelief$Flexure", "lem.LargeRelief$Grid", "lem.LargeRelief$Level", "lem.LargeRelief$Params",
+            "lem.LargeRelief$Result", "lem.LargeRelief$Structure", "lem.LargeRelief$Thickening", "lem.LandscapeEvolution", "lem.LandscapeEvolution$Heap",
+            "lem.OrographicRain", "lem.OrographicRain$Fft",
             "pipeline.ContinentalIsostasy", "pipeline.PlanetLandforms$CellTest",
             "pipeline.PlanetLandforms$CellWeight", "pipeline.PlanetLandforms$Params", "pipeline.PlanetOrogeny$Chain",
-            "pipeline.PlanetSeaFloor$CellGrad", "pipeline.PlanetSeaFloor$CellVec", "pipeline.PlanetTectonics",
-            "pipeline.PlanetTectonics$1", "pipeline.PlanetTectonics$CellTest", "pipeline.PlanetTectonics$EdgeTest",
+            "pipeline.PlanetSeaFloor$CellGrad", "pipeline.PlanetSeaFloor$CellVec", "pipeline.PlanetStructure", "pipeline.PlanetTectonics",
+            "pipeline.PlanetTectonics$1", "pipeline.PlanetTectonics$2", "pipeline.PlanetTectonics$CellTest", "pipeline.PlanetTectonics$EdgeTest",
             "pipeline.PlanetTectonics$Heap", "pipeline.PlanetTectonics$Pass", "pipeline.PlanetTectonics$Plate",
             "pipeline.PlanetTectonics$WorldPlanetGrid", "pipeline.PolarContinent$Noise2", "pipeline.SeaStreams", "pipeline.SeaStreams$Sets",
             "pipeline.SyntheticMapFactory",
@@ -131,6 +134,8 @@ public final class KeptPlanet {
      * 1.7 million references; both are the same for every planet.
      */
     static final int MOST_IN_ARRAY = 1 << 21, MOST_DEEP = 20, MOST_REFERENCES = 10 * PlanetMap.GW * PlanetMap.GH;
+    /** The one longer array: the eroded surface of the plates, a short number for every coarse cell of the hint. */
+    static final int MOST_IN_SURFACE = PlanetMap.NC * 2 * (PlanetMap.ZP + PlanetMap.G);
     private static final long MOST_BYTES = 400L << 20;
 
     /** The world that is open: its folder for the map, and its seed (the explorer may show other ones; their maps are not kept). */
@@ -183,19 +188,19 @@ public final class KeptPlanet {
                 key = null;
             }
         }
-        if (key == null) return made(() -> made(seed, size, moved, told));
+        if (key == null) return made(() -> made(seed, size, plates, told));
         PlateHistory h = told ? read(p.dir.resolve(PLATES_FILE), own, PlateHistory.class) : null;
         if (told && h == null) {
             // (the plates are gone by the time a map is kept: it is made once more, and comes out the same)
-            Planet made = made(() -> made(seed, size, true, true));
+            Planet made = made(() -> made(seed, size, plates, true));
             keep(p, new Kept(FILE, key, made.map), new Kept(PLATES_FILE, own, made.plates));
             return made;
         }
-        return new Planet(of(p, key, PlanetMap.class, () -> made(seed, size, moved, false).map), h);
+        return new Planet(of(p, key, PlanetMap.class, () -> made(seed, size, plates, false).map), h);
     }
 
-    private static Planet made(long seed, ContinentSize size, boolean moved, boolean told) {
-        PlanetMap map = new PlanetMap(seed, size, moved);
+    private static Planet made(long seed, ContinentSize size, int plates, boolean told) {
+        PlanetMap map = new PlanetMap(seed, size, plates);
         PlanetOrogeny o = map.orogeny;
         PlateHistory h = null;
         if (told && o != null && o.tectonics != null) {
@@ -341,7 +346,9 @@ public final class KeptPlanet {
 
     /** What may be read: see the comment of the class. Everything not named here is refused. */
     static ObjectInputFilter.Status allowed(ObjectInputFilter.FilterInfo i) {
-        if (i.arrayLength() > MOST_IN_ARRAY || i.depth() > MOST_DEEP || i.references() > MOST_REFERENCES || i.streamBytes() > MOST_BYTES)
+        // (the eroded surface of the plates has a height for every coarse cell: one array of short numbers, of just that length)
+        boolean surface = i.serialClass() == short[].class && i.arrayLength() <= MOST_IN_SURFACE;
+        if (i.arrayLength() > MOST_IN_ARRAY && !surface || i.depth() > MOST_DEEP || i.references() > MOST_REFERENCES || i.streamBytes() > MOST_BYTES)
             return ObjectInputFilter.Status.REJECTED;
         Class<?> c = i.serialClass();
         if (c == null) return ObjectInputFilter.Status.UNDECIDED;   // (only the numbers above were asked about)

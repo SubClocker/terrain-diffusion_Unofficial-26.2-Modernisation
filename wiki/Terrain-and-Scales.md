@@ -34,6 +34,9 @@ runs on your GPU (or CPU) while you play.
 - It runs in three stages: a coarse stage (20 solver steps), a latent stage (2 steps) and a decoder (1 step). The
   coarse stage is guided by large-scale climate maps made from noise whose values are matched to real-world climate
   and elevation statistics, so every seed gives different continents with realistic climates.
+- On new planets with [[Plate Tectonics]] the coarse stage does not draw the elevation: land and sea floor (7.7 km cells) come
+  from the plates and their erosion and are given to it at every solver step; it draws the climate to match, and the later
+  stages draw the ground inside the cells.
 - The world is generated in square **tiles** (256 x 256 blocks by default, see `tile_size` below) as you explore. A
   tile is a pure function of its position, the world scale and the seed, so the same world gives the same terrain in
   every session.

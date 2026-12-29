@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.github.xandergos.terraindiffusionmc.world.WorldTectonics;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -71,10 +72,14 @@ final class PlanetOrogeny implements java.io.Serializable {
     static final boolean KEEP_PLATES = Boolean.getBoolean("td.planet.keepPlates");
     /** With the plates: the plates themselves, only with {@link #KEEP_PLATES} (else null, also with the plates). */
     transient PlanetTectonics tect;
+    /** With the plates: how much their ranges change the rain (1 not at all), for {@link PlanetMap}, which takes it and lets it go. */
+    transient float[] rain;
     /** With the plates: how rugged their eroded relief is (0-1, from its local relief). */
     private float[] gRug;
     /** With the plates: the continental platform the relief stands on (m; {@link ContinentalIsostasy}), 0 at sea. */
     private float[] gBase;
+    /** With the plates: their eroded surface (m) on every coarse cell of the hint, 0 where it was not computed. */
+    private short[] gFine;
     /** The plates' sea floor, sampled at any position (null without the plates). */
     PlanetSeaFloor sea;
     float gainA = 1, gainB = 1;
@@ -174,7 +179,8 @@ final class PlanetOrogeny implements java.io.Serializable {
     }
 
     PlanetOrogeny(long seed, boolean supercontinent, boolean polarNorth, boolean polarSouth, float[] gridF, float seaF,
-                  float[] gridE0, int shift, PlanetPeninsulas pen, float[] gT, float[] gP, boolean plates) {
+                  float[] gridE0, int shift, PlanetPeninsulas pen, float[] gT, float[] gP, int version, boolean[] fineLand) {
+        boolean plates = version >= WorldTectonics.PLATES;
         this.shift = shift;
         int s = (int) (seed ^ (seed >>> 32));
         nU1 = noise(s ^ 0x3001, 1f / 260f, 3, false);
@@ -208,30 +214,12 @@ final class PlanetOrogeny implements java.io.Serializable {
         // ---- the plates and the relief their thickening leaves after erosion
         PlanetTectonics tect = null;
         if (plates) {
-            tect = PlanetTectonics.of(seed, supercontinent, gridE0, shift, gP, gT, wLat);
-            gRug = new float[N];
+            tect = PlanetTectonics.of(seed, supercontinent, gridE0, shift, gT, version >= WorldTectonics.MARGINS);
             sea = tect.sea;
-            float[] z = new float[N];
-            gBase = new float[N];
-            for (int k = 0; k < N; k++) {
-                z[k] = gridE0[k] > 0 ? tect.surface[k] : 0f;
-                gBase[k] = gridE0[k] > 0 ? tect.iso.platform[k] : 0f;
+            if (!tect.margins) {
+                tect.erodeFirst(gridE0, gP, wLat);
+                eroded(tect, gridE0, land);
             }
-            for (int g = 0; g < GH; g++)
-                for (int c = 0; c < GW; c++) {
-                    int k = g * GW + c;
-                    if (!land[k]) continue;
-                    // local relief over about 90 km
-                    float lo = z[k], hi = z[k];
-                    for (int dg = -1; dg <= 1; dg++)
-                        for (int dc = -1; dc <= 1; dc++) {
-                            int gg = Math.max(0, Math.min(GH - 1, g + dg)), q = gg * GW + Math.floorMod(c + dc, GW);
-                            if (!land[q]) continue;
-                            lo = Math.min(lo, z[q]);
-                            hi = Math.max(hi, z[q]);
-                        }
-                    gRug[k] = (float) smooth(150, 1100, hi - lo);
-                }
         }
         this.fromPlates = plates;
         this.tectGrids = tect != null ? new TectonicRelief.Grids(tect) : null;
@@ -404,6 +392,21 @@ final class PlanetOrogeny implements java.io.Serializable {
             aAct[k] = Math.min(1f, 1.5f * aAct[k]);
             aCol[k] = Math.min(1f, 1.7f * aCol[k]);
             aEsc[k] = Math.min(1f, 1.5f * aEsc[k]);
+        }
+
+        // ---- with the plates: uplift and erosion, the rocky coasts risen lately
+        if (tc != null && tc.margins) {
+            float[] up = new float[N];
+            for (int k = 0; k < N; k++) {
+                if (!land[k] || aCliff[k] < 0.05f || dist[k] > 400) continue;
+                // (the strip along a rocky coast, not the land behind it: that takes a mountain range or an escarpment)
+                double d = dist[k] / 50;
+                up[k] = (float) (aCliff[k] * (80 + 220 * smooth(-0.35, 0.4, sph(nBelt, noiseVec(k), 97))) * Math.exp(-d * d));
+            }
+            tc.erode(fineLand, gP, gT, wLat, up);
+            gFine = tc.fine;
+            rain = tc.rain;
+            eroded(tc, gridE0, land);
         }
 
         // ---- belts along the margins
@@ -818,13 +821,72 @@ final class PlanetOrogeny implements java.io.Serializable {
     private double[] shapePlates(double col, double row, double[] pu, double open, double cliff) {
         double base = PlanetMap.bilinear(gBase, col, row);
         double env = PlanetMap.bilinear(gRange, col, row), plat = PlanetMap.bilinear(gPlat, col, row);
-        double a = 0;
+        double a = 0, fine = fine(col, row);
+        // (rivers, valleys and ridges at the hint's own resolution; the rocky coasts rose before they were cut)
+        if (fine > 0) env = fine - base;
         // a cliffed coast stands high from the shore on: a coastal upland of 100 to 500 m, uneven along the coast
-        if (cliff > 0.05) a = Math.max(a, cliff * (110 + 420 * smooth(-0.35, 0.4, sph(nBelt, pu, 97))) * (0.85 + 0.3 * sph(nH1, pu)) - Math.max(0, base + env));
+        else if (cliff > 0.05) a = Math.max(a, cliff * (110 + 420 * smooth(-0.35, 0.4, sph(nBelt, pu, 97))) * (0.85 + 0.3 * sph(nH1, pu)) - Math.max(0, base + env));
         double[] r = {a, env, Math.max(0, env), 0, 1, plat, 0};
-        if (landforms != null && open > 1e-3) landforms.apply(col, row, pu, r);
+        if (landforms != null && open > 1e-3) landforms.apply(col, row, pu, r, fine > 0);
         // (a province that replaces the plateau takes it out of the relief)
-        return new double[]{open * r[0], open * (r[1] - (plat - r[5])), cliff, open * r[3], r[4], open * r[6], base};
+        // (the eroded surface already comes down to its coasts: only the polar regions take it away)
+        double rise = fine > 0 ? latWeight(row) * env + open * (r[1] - env - (plat - r[5])) : open * (r[1] - (plat - r[5]));
+        return new double[]{open * r[0], rise, cliff, open * r[3], r[4], open * r[6], base, fine > 0 ? 1 : 0};
+    }
+
+    /** What the plates' eroded relief stands on, and how rugged it is: its local relief over about 90 km. */
+    private void eroded(PlanetTectonics tc, float[] e0, boolean[] land) {
+        final int N = GW * GH;
+        gRug = new float[N];
+        gBase = new float[N];
+        float[] z = tc.surface;
+        for (int k = 0; k < N; k++) gBase[k] = e0[k] > 0 ? tc.iso.platform[k] : 0f;
+        for (int g = 0; g < GH; g++)
+            for (int c = 0; c < GW; c++) {
+                int k = g * GW + c;
+                if (!land[k]) continue;
+                float lo = z[k], hi = z[k];
+                for (int dg = -1; dg <= 1; dg++)
+                    for (int dc = -1; dc <= 1; dc++) {
+                        int gg = Math.max(0, Math.min(GH - 1, g + dg)), q = gg * GW + Math.floorMod(c + dc, GW);
+                        if (!land[q]) continue;
+                        lo = Math.min(lo, z[q]);
+                        hi = Math.max(hi, z[q]);
+                    }
+                gRug[k] = (float) smooth(150, 1100, hi - lo);
+            }
+    }
+
+    /** The plates' eroded surface (m) at canonical (col, row), between its cells; 0 where there is none. */
+    private double fine(double col, double row) {
+        if (gFine == null) return 0;
+        double y = Math.max(0, Math.min(2 * PlanetMap.ZP, row + PlanetMap.ZP));
+        int x0 = (int) Math.floor(col), y0 = Math.min(2 * PlanetMap.ZP - 1, (int) y);
+        double fx = col - x0, fy = y - y0, sw = 0, s = 0;
+        for (int i = 0; i < 4; i++) {
+            double w = ((i & 1) == 0 ? 1 - fx : fx) * ((i & 2) == 0 ? 1 - fy : fy);
+            if (w <= 0) continue;
+            int e = gFine[(y0 + (i >> 1)) * PlanetMap.NC + Math.floorMod(x0 + (i & 1), PlanetMap.NC)];
+            if (e <= 0) continue;
+            sw += w;
+            s += w * e;
+        }
+        return sw > 1e-6 ? s / sw : 0;
+    }
+
+    /** Whether the relief is the large relief of worlds made now ({@link WorldTectonics#MARGINS}). */
+    boolean large() {
+        return gFine != null;
+    }
+
+    /** Whether a canonical row takes its land and sea from the plates as they are, outside the polar regions. */
+    boolean plain(double row) {
+        return gFine != null && latWeight(row) >= 0.999;
+    }
+
+    /** Whether the plates' erosion run worked out the ground at canonical (col, row), outside the polar regions. */
+    boolean worked(double col, double row) {
+        return plain(row) && fine(col, row) > 0;
     }
 
     /** How much of the relief a canonical row keeps, 0-1 (it fades out towards the polar regions). */
@@ -840,14 +902,24 @@ final class PlanetOrogeny implements java.io.Serializable {
         return PlanetMap.bilinear(gCliff, col, row) * latWeight(row);
     }
 
+    /** Targets (m) above 5,600 m, pressed towards 6,800 m: the terrain model has seen few means of a cell that high. */
+    private static double pressed(double e) {
+        return e > 5600 ? 5600 + 1200 * Math.tanh((e - 5600) / 1200) : e;
+    }
+
     private static double lift(double e0, double[] ab, double ga, double gb) {
+        if (ab.length > 7 && ab[7] > 0) {
+            // with the plates' eroded surface: it is the ground, down to the shore
+            double e = Math.max(1, ab[6] + ab[0] + ab[1] + ab[3]);
+            return pressed(e);
+        }
         if (ab.length > 6) {
             // with the plates: the platform and its relief; the lowland field only keeps land land at the coast
             double c1 = 1 - Math.min(1, ab[2]);
             double rel = ga * ab[0] + gb * ab[1] + ab[3];
             double e = ab[6] + smooth(0, 6 + 110 * c1 * c1, Math.max(e0, ab[6])) * rel;
             e = Math.max(e, 0.4 * e0);
-            return e > 5600 ? 5600 + 1200 * Math.tanh((e - 5600) / 1200) : e;
+            return pressed(e);
         }
         // (lowlands a fifth lower: the model lifts them; the relief comes in over the first metres above the sea on
         // a cliffed coast, over the first 100 m on a low one)
@@ -855,7 +927,7 @@ final class PlanetOrogeny implements java.io.Serializable {
         double e = 0.8 * e0 + smooth(0, 6 + 110 * c1 * c1, e0) * (ga * ab[0] + gb * ab[1] + ab[3]);
         // (a foreland basin or graben below the lowland stays land)
         e = Math.max(e, 0.4 * e0);
-        return e > 5600 ? 5600 + 1200 * Math.tanh((e - 5600) / 1200) : e;
+        return pressed(e);
     }
 
     /** The sea floor (m) where the lowland elevation is {@code e0} (m, at or below the sea): the plates' depth offshore. */

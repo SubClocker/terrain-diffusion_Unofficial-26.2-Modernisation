@@ -41,8 +41,11 @@ public final class WorldPipeline implements AutoCloseable {
     static final float RESIDUAL_MEAN = WorldPipelineModelConfig.residualMean();
     static final float RESIDUAL_STD  = WorldPipelineModelConfig.residualStd();
 
-    /** Configured conditioning SNRs; a world's own follow from its {@link ContinentSize}. */
-    static final float[] CONFIG_COND_SNR = WorldPipelineModelConfig.conditioningSnr();
+    /**
+     * Configured noise in the hints (the configuration calls it {@code cond_snr}, but larger is looser: see
+     * {@link ContinentSize}); a world's own follows from its {@link ContinentSize}.
+     */
+    static final float[] CONFIG_COND_NOISE = WorldPipelineModelConfig.conditioningNoise();
     static final float[] CONFIG_FREQUENCY_MULT = WorldPipelineModelConfig.frequencyMultipliers();
     static final int COARSE_POOLING = WorldPipelineModelConfig.coarsePooling();
     static {
@@ -52,24 +55,24 @@ public final class WorldPipeline implements AutoCloseable {
     }
 
     /**
-     * What the coarse model is conditioned on in one world: the synthetic hint map, how strongly
-     * each hint channel is followed (SNR) and the matching model input log(SNR / 8), as in
-     * training. Replaced as a whole, between tiles.
+     * What the coarse model is conditioned on in one world: the synthetic hint map, how much noise
+     * is mixed into each hint channel (more noise: followed less) and the matching model input
+     * log(noise / 8), as in training. Replaced as a whole, between tiles.
      */
-    private record Conditioning(HintMap map, float[] snr, float[] vals, ContinentSize size, PlanetMap planet, boolean plates, PlateHistory history) {
+    private record Conditioning(HintMap map, float[] noise, float[] vals, ContinentSize size, PlanetMap planet, int plates, PlateHistory history) {
         static Conditioning of(long seed, ContinentSize size, boolean planet) {
-            float[] snr = size.condSnr(CONFIG_COND_SNR);
-            float[] vals = new float[snr.length];
-            for (int i = 0; i < snr.length; i++) vals[i] = (float) Math.log(snr[i] / 8.0);
+            float[] noise = size.condNoise(CONFIG_COND_NOISE);
+            float[] vals = new float[noise.length];
+            for (int i = 0; i < noise.length; i++) vals[i] = (float) Math.log(noise[i] / 8.0);
             if (planet) {
-                boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+                int plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version();
                 KeptPlanet.Planet kept = KeptPlanet.of(seed, size, com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version(),
                         com.github.xandergos.terraindiffusionmc.world.WorldRock.history());
                 PlanetMap pm = kept.map();
-                LOG.info("Planet world (seed {}, {}, relief {}): {}", seed, size, plates ? "from plates" : "placed", pm.polarSummary());
-                return new Conditioning(pm, snr, vals, size, pm, plates, kept.plates());
+                LOG.info("Planet world (seed {}, {}, relief {}): {}", seed, size, plates > 0 ? "from plates, version " + plates : "placed", pm.polarSummary());
+                return new Conditioning(pm, noise, vals, size, pm, plates, kept.plates());
             }
-            return new Conditioning(new SyntheticMapFactory(seed, size.frequencyMult(CONFIG_FREQUENCY_MULT), size.seaShift, size.continentCells), snr, vals, size, null, false, null);
+            return new Conditioning(new SyntheticMapFactory(seed, size.frequencyMult(CONFIG_FREQUENCY_MULT), size.seaShift, size.continentCells), noise, vals, size, null, 0, null);
         }
     }
 
@@ -347,8 +350,8 @@ public final class WorldPipeline implements AutoCloseable {
         // cond_img_mixed = cos(t_cond) * normalized + sin(t_cond) * noise
         float[] condMixed = new float[5 * S * S];
         for (int ch = 0; ch < 5; ch++) {
-            float cosT = (float) Math.cos(Math.atan(cond.snr()[ch]));
-            float sinT = (float) Math.sin(Math.atan(cond.snr()[ch]));
+            float cosT = (float) Math.cos(Math.atan(cond.noise()[ch]));
+            float sinT = (float) Math.sin(Math.atan(cond.noise()[ch]));
             for (int px = 0; px < S * S; px++) {
                 condMixed[ch * S * S + px] = cosT * condImg[ch * S * S + px]
                         + sinT * condNoise[ch * S * S + px];
@@ -359,6 +362,19 @@ public final class WorldPipeline implements AutoCloseable {
         EDMScheduler sched = new EDMScheduler(20);
         float[] sample = flatten3D(GaussianNoisePatch.generate(seed + 1, i1, j1, S, S, 6, S, S));
         for (int k = 0; k < sample.length; k++) sample[k] *= sched.sigmas[0];
+
+        // Ground that is known (the plates' eroded relief): not drawn but given. At every noise level the elevation
+        // channel holds the known ground plus that level's share of the starting noise, which is where the solver's path
+        // to that ground runs, and the model draws the other channels (valley floors, climate) to match: imputation with
+        // a diffusion model (Song et al. 2021; Lugmayr et al. 2022, RePaint, without its resampling)
+        float[] known = cond.planet() == null || cond.plates() < com.github.xandergos.terraindiffusionmc.world.WorldTectonics.MARGINS ? null : cond.planet().knownGround(j1, i1, S, S);
+        float[] eps = known == null ? null : new float[S * S];
+        if (known != null)
+            for (int px = 0; px < S * S; px++) {
+                eps[px] = sample[px] / sched.sigmas[0];
+                if (known[px] == known[px])
+                    known[px] = ((float) (Math.signum(known[px]) * Math.sqrt(Math.abs(known[px]))) - MODEL_MEANS[0]) / MODEL_STDS[0] * SIGMA_DATA;
+            }
 
         // 20-step DPM-Solver++
         float[][] condInputs = new float[5][1];
@@ -378,6 +394,9 @@ public final class WorldPipeline implements AutoCloseable {
             float[] modelOut = coarseModel.runModel(
                     xIn, new long[]{1, 11, S, S}, new float[]{cnoise}, condInputs, condShapes);
             sample = sched.step(modelOut, sample);
+            if (known != null)
+                for (int px = 0; px < S * S; px++)
+                    if (known[px] == known[px]) sample[px] = known[px] + sched.sigmas[step + 1] * eps[px];
         }
 
         // Denormalize: sample / sigma_data → raw, then * STDS + MEANS

@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.github.xandergos.terraindiffusionmc.world.WorldTectonics;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 
 import java.util.ArrayList;
@@ -343,8 +344,13 @@ public final class PlanetMap implements HintMap, java.io.Serializable {
         this(worldSeed, size, false);
     }
 
-    /** A planet; its relief from the plates ({@link PlanetTectonics}) when {@code plates}, else placed. */
+    /** A planet; its relief from the plates ({@link PlanetTectonics}) of today when {@code plates}, else placed. */
     public PlanetMap(long worldSeed, ContinentSize size, boolean plates) {
+        this(worldSeed, size, plates ? WorldTectonics.CURRENT : WorldTectonics.PLACED);
+    }
+
+    /** A planet; its relief placed, or from the plates, as the version {@code plates} of {@link WorldTectonics} says. */
+    public PlanetMap(long worldSeed, ContinentSize size, int plates) {
         this.seed = worldSeed;
         this.supercontinent = size == ContinentSize.SUPERCONTINENT;
         SplittableRandom rnd = new SplittableRandom(worldSeed ^ 0x51A7E7L);
@@ -469,7 +475,11 @@ public final class PlanetMap implements HintMap, java.io.Serializable {
         if (PlanetOrogeny.enabled) {
             float[] e0 = new float[GW * GH];
             for (int k = 0; k < e0.length; k++) e0[k] = elevation(gridF[k]);
-            this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen, gT, gP, plates);
+            this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen, gT, gP, plates, plates >= WorldTectonics.MARGINS ? fineLand() : null);
+            // the ranges change the rain: wet windward flanks, dry lee sides
+            if (orogeny.rain != null)
+                for (int k = 0; k < gP.length; k++) gP[k] = Math.max(15f, gP[k] * orogeny.rain[k]);
+            orogeny.rain = null;
         }
         gridF = null;   // (only the building above needs it)
     }
@@ -1456,6 +1466,30 @@ public final class PlanetMap implements HintMap, java.io.Serializable {
         return out;
     }
 
+    /**
+     * Whether each coarse cell (rows -ZP..ZP x {@link #NC}) is land. The field is only evaluated within a cell of the
+     * grid's coasts; elsewhere the grid says it.
+     */
+    private boolean[] fineLand() {
+        boolean[] out = new boolean[(2 * ZP + 1) * NC];
+        IntStream.rangeClosed(-ZP, ZP).parallel().forEach(row -> {
+            int g0 = Math.floorDiv(row - GR0, G);
+            for (int c = 0; c < GW; c++) {
+                int n = 0, of = 0;
+                for (int g = Math.max(0, g0 - 1); g <= Math.min(GH - 1, g0 + 2); g++)
+                    for (int d = -1; d <= 2; d++) {
+                        of++;
+                        n += gLand[g * GW + Math.floorMod(c + d, GW)];
+                    }
+                for (int i = 0; i < G; i++) {
+                    boolean l = n == of || n > 0 && elevation(field(c * G + i, row)) > 0;
+                    if (l) out[(row + ZP) * NC + c * G + i] = true;
+                }
+            }
+        });
+        return out;
+    }
+
     /** Box blur of a grid field, +-rx columns (periodic) and +-ry rows (clamped), twice (about a tent). */
     static void blur(float[] f, int rx, int ry) {
         blur(f, GW, GH, rx, ry);
@@ -1641,8 +1675,10 @@ public final class PlanetMap implements HintMap, java.io.Serializable {
     /**
      * Hint elevation (m) at (col, row) for true sea-level temperature tSea: cold land on the ocean pole's side
      * (continental interiors of the boreal and tundra belts) lowered by up to a quarter, because the model lifts cold
-     * hints (real-model strips 2026-12-15: cold hints at 0-500 m, median 270 m, came out at 393 m). The land pole's
-     * ice is left as it is.
+     * hints (real-model strips 2026-12-15, without this: cold hints at 0-500 m, median 270 m, came out at 393 m).
+     * With it cold ground is lifted no more than other ground (204 real coarse windows of one seed, 2026-12-23: below
+     * -6 C 175 m asked for came out at 221 m and 373 m at 397 m; at 3 to 12 C 139 m at 186 m and 437 m at 463 m), so
+     * steep cold coasts are the planet's own, not the model's. The land pole's ice is left as it is.
      */
     private float hintElevation(double col, double row, float tSea) {
         double[] cr = canon(col, row);
@@ -1675,6 +1711,31 @@ public final class PlanetMap implements HintMap, java.io.Serializable {
                 out[2][r][c] = sd;
                 out[3][r][c] = precip;
                 out[4][r][c] = pStd;
+            }
+        return out;
+    }
+
+    /** Whether the plates' ranges are the large relief of worlds made now ({@link WorldTectonics#MARGINS}). */
+    boolean largeRelief() {
+        return orogeny != null && orogeny.large();
+    }
+
+    /**
+     * The elevation (m) of coarse cells that the plates worked out, for the terrain model to take as it is: the eroded
+     * land, and the sea around it (left to itself, the model makes land of a third of the shallow sea beside mountains);
+     * rows y1.. x columns x1.., row-major; NaN where there is none (polar regions, no plates).
+     */
+    float[] knownGround(int x1, int y1, int W, int H) {
+        float[] out = new float[H * W];
+        for (int r = 0; r < H; r++)
+            for (int c = 0; c < W; c++) {
+                double[] cr = canon(x1 + c, y1 + r);
+                float e = Float.NaN;
+                if (orogeny != null && orogeny.plain(cr[1])) {
+                    e = hintElevation(x1 + c, y1 + r);
+                    if (e > 0f && !orogeny.worked(cr[0], cr[1])) e = Float.NaN;
+                }
+                out[r * W + c] = e;
             }
         return out;
     }

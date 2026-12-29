@@ -42,9 +42,9 @@ public final class WorldPipelineModelConfig {
         return CONFIG.coarseStds.clone();
     }
 
-    /** Per-conditioning-channel SNR values (5 channels). */
-    public static float[] conditioningSnr() {
-        return CONFIG.condSnr.clone();
+    /** Noise mixed into each hint channel (5 channels), {@code cond_snr} in the file; larger is looser. */
+    public static float[] conditioningNoise() {
+        return CONFIG.condNoise.clone();
     }
 
     /** Synthetic map frequency multipliers (5 channels). */
@@ -107,7 +107,7 @@ public final class WorldPipelineModelConfig {
         }
         requireArrayLength(config.coarseMeans, 6, "coarse_means");
         requireArrayLength(config.coarseStds, 6, "coarse_stds");
-        requireArrayLength(config.condSnr, 5, "cond_snr");
+        requireArrayLength(config.condNoise, 5, "cond_snr");
         requireArrayLength(config.frequencyMult, 5, "frequency_mult");
         if (config.coarsePooling <= 0) {
             throw new IllegalArgumentException("coarse_pooling must be > 0");
@@ -146,7 +146,7 @@ public final class WorldPipelineModelConfig {
         float[] coarseStds;
 
         @SerializedName("cond_snr")
-        float[] condSnr;
+        float[] condNoise;
 
         @SerializedName("drop_water_pct")
         float dropWaterPercent;

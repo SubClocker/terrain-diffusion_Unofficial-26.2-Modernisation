@@ -11,11 +11,14 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
  * <ul>
  *   <li>{@link #PLACED} (0): worlds made before, or with the option off.</li>
  *   <li>{@link #PLATES} (1): the relief of plate motions, eroded.</li>
+ *   <li>{@link #MARGINS} (2): the same with trenches at the foot of the active margins and more running collisions, so
+ *       coastal ranges, volcano belts and collision belts stand elsewhere; and with the large relief: the ranges are worn
+ *       down on the hint's own cells of 7.7 km ({@code lem.LargeRelief}), and the terrain model is given that ground.</li>
  * </ul>
  */
 public final class WorldTectonics {
     public static final String KEY = "tectonics";
-    public static final int PLACED = 0, PLATES = 1;
+    public static final int PLACED = 0, PLATES = 1, MARGINS = 2, CURRENT = MARGINS;
 
     private static volatile int version = PLACED;
 
@@ -33,12 +36,12 @@ public final class WorldTectonics {
 
     /** What a world created now gets. */
     public static int forNewWorld() {
-        return TerrainDiffusionConfig.planetTectonics() ? PLATES : PLACED;
+        return TerrainDiffusionConfig.planetTectonics() ? CURRENT : PLACED;
     }
 
     /** @return true if it changed (terrain caches must then be dropped) */
     public static boolean set(int v) {
-        int next = Math.max(PLACED, Math.min(PLATES, v));
+        int next = Math.max(PLACED, Math.min(CURRENT, v));
         boolean changed = next != version;
         version = next;
         return changed;

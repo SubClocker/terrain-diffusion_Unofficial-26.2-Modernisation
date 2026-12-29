@@ -101,7 +101,7 @@ public final class SpawnClimateCheck {
             long t = System.nanoTime();
             String kept = System.getProperty("kept");
             if (kept != null) KeptPlanet.open(java.nio.file.Path.of(kept, s), Long.parseLong(s));
-            PlanetMap map = kept == null ? new PlanetMap(Long.parseLong(s), ContinentSize.EARTH, true) : KeptPlanet.of(Long.parseLong(s), ContinentSize.EARTH, WorldTectonics.PLATES, false).map();
+            PlanetMap map = kept == null ? new PlanetMap(Long.parseLong(s), ContinentSize.EARTH, WorldTectonics.PLATES) : KeptPlanet.of(Long.parseLong(s), ContinentSize.EARTH, WorldTectonics.PLATES, false).map();
             SpawnClimate.Planet p = SpawnClimate.of(map);
             int[] old = map.temperateLandCell();
             System.out.printf("%s (map made in %d s), looked for so far at %s%n", s, (System.nanoTime() - t) / 1_000_000_000L, place(old));

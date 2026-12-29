@@ -28,7 +28,7 @@ import java.util.*;
  *     com.github.xandergos.terraindiffusionmc.pipeline.WorldSwitchCheck GAMEDIR SUMS fresh|switch|keys WORLD...|all|endless
  * </pre>
  * GAMEDIR needs the folder terrain-diffusion-models with the model files and an empty folder config. SUMS is a folder: one
- * file of checksums per world, and the places. {@code keys} makes what it needs in both ({@code gradle worldKeysCheck}). {@code all}: every world but the one with plates, which needs 1.5 GB; {@code endless}: without the planet too, whose map takes half a minute of a processor each time. Exit code 0 when all agree.
+ * file of checksums per world, and the places. {@code keys} makes what it needs in both ({@code gradle worldKeysCheck}). {@code all}: every world but the ones with plates, which need 1.5 GB; {@code endless}: without the planet too, whose map takes half a minute of a processor each time. Exit code 0 when all agree.
  */
 public final class WorldSwitchCheck {
     /** How a world differs from the first one: options of the file, and what is set after everything else. */
@@ -59,6 +59,7 @@ public final class WorldSwitchCheck {
         add("metre", SEED, ContinentSize.SUPERCONTINENT, false, WorldScaleManager.METRE, Map.of(), () -> { });   // 1 block = 1 metre
         add("planet", SEED, ContinentSize.SUPERCONTINENT, true, 8, Map.of(), () -> WorldTectonics.set(WorldTectonics.PLACED));
         add("planet_plates", SEED, ContinentSize.SUPERCONTINENT, true, 8, Map.of(), () -> WorldTectonics.set(WorldTectonics.PLATES));
+        add("planet_large_relief", SEED, ContinentSize.SUPERCONTINENT, true, 8, Map.of(), () -> WorldTectonics.set(WorldTectonics.MARGINS));
         add("frozen", 4242L, ContinentSize.SUPERCONTINENT, false, 8, Map.of(), () -> cold = true);
         setting("no_rivers", () -> WorldRivers.set(false));
         setting("older_terrain", () -> WorldTerrain.set(WorldTerrain.NATURAL_RIVERS));
@@ -473,7 +474,7 @@ public final class WorldSwitchCheck {
         Files.createDirectories(sums);
         List<String> to = new ArrayList<>(List.of(a).subList(3, a.length));
         for (String every : List.of("all", "endless")) if (to.remove(every)) {
-            for (String w : WORLDS.keySet()) if (!to.contains(w) && !w.equals("planet_plates") && (every.equals("all") || !w.equals("planet"))) to.add(w);
+            for (String w : WORLDS.keySet()) if (!to.contains(w) && !w.startsWith("planet_") && (every.equals("all") || !w.equals("planet"))) to.add(w);
         }
         if (a[2].equals("fresh")) {
             if (!Files.exists(sums.resolve("places.txt"))) to.add(0, "first");

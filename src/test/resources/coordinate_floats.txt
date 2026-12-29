@@ -120,6 +120,9 @@ pipeline/PlanetCliffs.java | n | 3 | waves of several hundred metres and more, o
 pipeline/PlanetMap.java | cliffedCoast | 1 | no place: a weight or a height
 pipeline/PlanetMap.java | field | 1 | no place: a weight or a height
 pipeline/PlanetMap.java | reliefWeight | 1 | no place: a weight or a height
+pipeline/PlanetOrogeny.java | raise | 1 | no place: a height, between cells of 7.7 km
+pipeline/PlanetOrogeny.java | rugged | 1 | no place: a share, between cells of 7.7 km
+pipeline/PlanetTectonics.java | plumes | 2 | no place: a share that falls with the distance from a middle
 pipeline/ReliefDetail.java | add | 4 | waves of 420 m and more
 pipeline/RiverCarver.java | carve | 2 | counted from where the cell's rivers are (RiverRouter.origin), or which cells lie near, with a pixel to spare
 pipeline/RiverCarver.java | nearestJunction | 2 | counted from where the cell's rivers are (RiverRouter.origin), or which cells lie near, with a pixel to spare
