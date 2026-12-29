@@ -73,9 +73,6 @@ broken by no other bed thicker than 20, up to three caves of a region lead down 
   blocks down on every twelve, and drops down a shaft where wide joints cross, at a fault, and rarely elsewhere. It
   takes the easiest way: along wide joints and through broken rock rather than across them.
 - **Shafts** are 6 to 60 blocks deep, many short ones and few deep ones. Of 183 half were 15 blocks deep or less, 41 over 24, the deepest 56.
-- **Their walls** follow a joint: an oval, up to about twice as long as wide, one and a third to one and a half times as large at the foot as
-  at the top. The middle and the width change from block to block, by one block at most, so there are small ledges, and grooves run down
-  the wall where a shaft is six blocks wide or more. Straight down the middle it stays open. Chosen by eye, no measured shaft stands behind it.
 - **The way ends** in a pool at the height of the water, in another such cave, or too narrow to follow where rock that does not dissolve
   lies below. A bed of that kind up to 20 blocks thick is crossed through a narrow winding crack.
 - **Nobody is caught in one.** Past every shaft deeper than five blocks a small side canyon leads down on foot, a block at a time.

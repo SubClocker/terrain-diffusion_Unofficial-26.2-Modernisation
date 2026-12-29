@@ -74,11 +74,7 @@ public final class CaveBlocks {
     /** Thickest loose ground in blocks, with the stones under it. */
     private final int thickest;
 
-<<<<<<< ours
     /** For checks: a rule left out. 0 none, 1 water sealed, 2 roof, 3 what is built, 4 thin floors, 5 water in dips, 6 shafts and mouths led on, 7 nothing loose over a cave. 8: no short cuts, 9: one that cuts too much, 10: a heap under a shaft leaves the passage open, 11: heaps, 12: water that runs into an opening. */
-=======
-    /** For checks: a rule left out. 0 none, 1 water sealed, 2 roof, 3 what is built, 4 thin floors, 5 water in dips, 6 shafts and mouths led on, 7 nothing loose over a cave. 8: no short cuts, 9: one that cuts too much, 10: a heap under a shaft leaves the passage open, 11: heaps, 12: water that runs into an opening, 13: trees kept off the ways in, 14: also where rubble lies on them, 15: walls of shafts. */
->>>>>>> theirs
     int without;
 
     public CaveBlocks(CavePlan plan, IntFunction<CaveNet> nets, Land land) {
@@ -117,8 +113,6 @@ public final class CaveBlocks {
         final Way[][] ways;
         /** What each of them can open: {lowest x, y, z, highest x, y, z}. */
         final Map<Way, double[]> boxes = new IdentityHashMap<>();
-        /** Shafts whose walls are not simply round. */
-        final Map<Way, CaveShaft> shafts = new IdentityHashMap<>();
         /** By the column of 16 x 16 blocks, where soil has slid off: {first block over what is left}, then {lowest, first over} of a heap. */
         final int[][] left, heap;
         /** Mouths and shafts that stay shut: 0 not to be led out, 1 water, 2 something built, 3 no rock in reach, 4 beside a larger one. */
@@ -135,11 +129,8 @@ public final class CaveBlocks {
             ways = new Way[side * side][];
             left = new int[side * side][];
             heap = new int[side * side][];
-            List<Way> led = openings(net);
-            for (Way w : led) {
-                CaveShaft shaft = without == 15 || w.piece.kind() != Kind.SHAFT ? null : walls(w, led);
-                if (shaft != null) shafts.put(w, shaft);
-                double[] b = shaft == null ? CaveShape.box(w.piece) : shaft.box();
+            for (Way w : openings(net)) {
+                double[] b = CaveShape.box(w.piece);
                 boxes.put(w, b);
                 // (a block further out: what is next to an opening counts too)
                 for (int cz = Math.max(0, (int) Math.floor((b[2] - z0 - 17) / 16)); cz <= Math.min(side - 1, Math.floor((b[5] - z0 + 1) / 16)); cz++)
@@ -150,16 +141,6 @@ public final class CaveBlocks {
                         a[a.length - 1] = w;
                     }
             }
-        }
-
-        private CaveShaft walls(Way way, List<Way> led) {
-            Piece p = way.piece;
-            List<Piece> about = new ArrayList<>();
-            for (Way w : led)
-                if (CaveShape.aside(w.piece, p.bx(), p.bz()) < w.piece.half() + 14 && Math.min(w.piece.ay(), w.piece.by()) - 12 < p.ay() && Math.max(w.piece.ay(), w.piece.by()) + 14 > p.by()) about.add(w.piece);
-            // (never over the edge of the region, and with a full roof also where the way down is open to the sky)
-            return CaveShaft.of(p, about, joints, seed, (x, y, z) -> x >= x0 + 2 && z >= z0 + 2 && x < x0 + plan.blocks - 2 && z < z0 + plan.blocks - 2
-                    && (way.open == 0 || land.top(x, z) - land.soil(x, z) - y > CavePlan.ROOF + 1));
         }
 
         /** The pieces of a net, mouths and shafts led on to the finished ground, or left shut where they must not be open. */
@@ -504,27 +485,7 @@ public final class CaveBlocks {
 
     /** Asks the ground for all that a region needs, so that whoever carves later finds it. */
     void ready(int region) {
-<<<<<<< ours
         record(region);
-=======
-        ways(region);
-    }
-
-    /** For checks: the shafts of a region with walls of their own. */
-    Map<Piece, CaveShaft> shafts(int region) {
-        Record r = about(region % plan.n * plan.blocks, region / plan.n * plan.blocks);
-        Map<Piece, CaveShaft> out = new IdentityHashMap<>();
-        r.shafts.forEach((w, s) -> out.put(w.piece, s));
-        return out;
-    }
-
-    /** What keeps off the ways into the caves of a region. */
-    CaveWays ways(int region) {
-        Record r = record(region);
-        CaveWays w = r.over;
-        if (w == null) r.over = w = new CaveWays(without == 13 ? List.of() : r.in, without == 14 ? r::top : r);   // (the same whoever makes it)
-        return w;
->>>>>>> theirs
     }
 
     /** How many mouths and shafts of a region stay shut, by the reason. */
@@ -607,8 +568,7 @@ public final class CaveBlocks {
                 }
                 double pool = without == 5 || p.pool() != p.pool() ? Double.NEGATIVE_INFINITY : p.pool(), stands = r.water == r.water ? Math.max(pool, r.water) : pool;
                 boolean room = p.kind() == Kind.ROOM, gentle = !room && !CaveShape.steep(p) && without != 8;
-                CaveShaft shaft = r.shafts.get(way);
-                double wide = without == 8 || shaft != null ? 1e9 : CaveShape.wide(p);
+                double wide = without == 8 ? 1e9 : CaveShape.wide(p);
                 for (int z = za; z <= zb; z++)
                     for (int x = xa; x <= xb; x++) {
                         double aside = CaveShape.aside(p, x + 0.5, z + 0.5);
@@ -626,7 +586,7 @@ public final class CaveBlocks {
                         boolean bare = p.level() == CaveNet.CLEFTS;
                         double pile = room ? CaveShape.pile(p, x, z, plan.seed) : 0;
                         for (int y = low; y <= high; y++) {
-                            if (shaft != null ? !shaft.open(x, y, z) : !CaveShape.open(p, x + 0.5, y + 0.5, z + 0.5)) continue;
+                            if (!CaveShape.open(p, x + 0.5, y + 0.5, z + 0.5)) continue;
                             if (!open && soil[c] < 0 && y >= top[c] - thickest - UNDER_SOIL) {
                                 soil[c] = without == 7 ? 0 : land.soil(x, z);
                                 high = Math.min(high, top[c] - soil[c] - UNDER_SOIL - 1);
