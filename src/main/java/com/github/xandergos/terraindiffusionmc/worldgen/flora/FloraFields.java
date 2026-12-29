@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen.flora;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.CoastStep;
 import com.github.xandergos.terraindiffusionmc.pipeline.FloraGrid;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
@@ -46,6 +47,10 @@ final class FloraFields {
     /** Topographic wetness index ln(a / tan&beta;) and ln(heat load / heat load of level ground) (see {@link TopoIndex}). */
     final float[] twi, heat;
     final TDBiome[] biome;
+    /** On an atoll how thick trees and shrubs may stand, 1 (none: beach and reef) to 100; 0 everywhere else. Null where no atoll lies. */
+    byte[] islet;
+    /** How thick they may stand in the strip between an islet and the lagoon (chosen). */
+    private static final byte QUIET = 30;
     /**
      * Vegetation zone of the column ({@link FloraZones}), the other zone met within {@link #ZR} blocks (the same
      * zone where there is none) and that zone's share (0 well inside the column's own zone, up to one half at the
@@ -132,6 +137,10 @@ final class FloraFields {
         System.arraycopy(q.twi, src, twi, dst, P);
         System.arraycopy(q.heat, src, heat, dst, P);
         System.arraycopy(q.biome, src, biome, dst, P);
+        if (q.islet != null) {
+            if (islet == null) islet = new byte[biome.length];
+            System.arraycopy(q.islet, src, islet, dst, P);
+        }
         System.arraycopy(q.zoneA, src, zoneA, dst, P);
         System.arraycopy(q.zoneB, src, zoneB, dst, P);
         System.arraycopy(q.zoneMix, src, zoneMix, dst, P);
@@ -345,6 +354,14 @@ final class FloraFields {
                 elev[k] = eCol;
                 tpiS[k] = tpi;
                 coast[k] = sea;
+                int zone = d.shore == null ? 0 : CoastStep.zone(d.shore[lz * d.width + lx]);
+                float fresh = 0f;
+                if (zone == CoastStep.ISLET || zone >= CoastStep.REEF_FRONT && zone <= CoastStep.REEF_LEE) {
+                    if (islet == null) islet = new byte[N * N];
+                    // nothing stands in the water of the reef but a few in the quiet strip to the lagoon; the beach stays bare, and 40 m from the shore they stand as thick as they can
+                    if (zone == CoastStep.ISLET) fresh = clamp((CoastStep.distBlocks(d.shore[lz * d.width + lx]) * mpb - 10f) / 30f, 0f, 1f);
+                    islet[k] = (byte) (zone == CoastStep.REEF_LEE ? QUIET : 1 + Math.round(99 * fresh));
+                }
                 rockP[k] = smooth(0.8f, 1.1f, sl);
                 expo[k] = clamp(tpi / R, 0f, 1f) * clamp(sea * 4f + (eCol > 1500f ? 0.5f : 0f), 0f, 1f);
                 TDBiome b = d.biomeIds != null ? TDBiome.byId(d.biomeIds[lz][lx]) : null;
@@ -372,6 +389,8 @@ final class FloraFields {
 
                 float sv = smooth(0.05f, 0.25f, sea) * (1f - smooth(Math.max(2f, mpb), Math.max(4f, 2f * mpb), eCol));
                 if (b != null) sv = Math.max(sv, saltBiome(b));
+                // an islet carries a lens of fresh water under its middle (Laura on Majuro: fresh up to 30 m from the lagoon's shore)
+                if (fresh > 0f) sv *= 1f - 0.9f * fresh;
                 sal[k] = sv;
 
                 if (d.water != null && d.water[lz][lx] != HeightmapData.NO_WATER) {

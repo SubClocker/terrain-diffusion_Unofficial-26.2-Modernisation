@@ -1487,7 +1487,7 @@ final class ExplorerFeatures {
     // JSON for the page and the exports
     // =========================================================================
 
-    private static Map<String, Object> place(Place p) {
+    static Map<String, Object> place(Place p) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("lat", Math.round(p.lat() * 1000) / 1000.0);
         m.put("lon", Math.round(p.lon() * 1000) / 1000.0);
@@ -1497,7 +1497,7 @@ final class ExplorerFeatures {
         return m;
     }
 
-    private static Map<String, Object> named(String fid, String gen, Map<String, String> names) {
+    static Map<String, Object> named(String fid, String gen, Map<String, String> names) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", fid);
         String o = names.get(fid);
@@ -1624,6 +1624,7 @@ final class ExplorerFeatures {
             rs.add(o);
         }
         m.put("rivers", rs);
+        m.put("atolls", ExplorerAtolls.json(f, names));
         m.put("volcanoes", volcanoes(f, names, false));
         List<Object> rg = new ArrayList<>();
         for (Range r : f.ranges) {

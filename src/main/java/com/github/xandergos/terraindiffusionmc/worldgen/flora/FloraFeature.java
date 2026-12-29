@@ -637,6 +637,15 @@ public final class FloraFeature {
         return FloraFields.clamp(v, lo, hi);
     }
 
+    /** The same for a column, on an atoll's islet by how far the shore is. */
+    private static float siteC(FloraFields f, int k) {
+        return f.islet == null || f.islet[k] == 0 ? siteC(f.biome[k]) : f.islet[k] == 1 ? 0f : f.islet[k] / 100f;
+    }
+
+    private static float siteS(FloraFields f, int k) {
+        return f.islet == null || f.islet[k] == 0 ? siteS(f.biome[k]) : f.islet[k] == 1 ? 0f : f.islet[k] / 100f;
+    }
+
     /** Cover a site multiplier allows, per layer (canopy, shrubs, field), for the biomes that encode structure. */
     private static float siteC(TDBiome b) {
         if (b == null) return 1f;
@@ -1030,7 +1039,7 @@ public final class FloraFeature {
             if (Float.isNaN(v)) {
                 v = 0f;
                 for (Species s : spC) v = Math.max(v, s.cover * gCover(suit(s, k)));
-                v *= siteC(f.biome[k]) * zBlend(zones.tree, k);
+                v *= siteC(f, k) * zBlend(zones.tree, k);
                 cC[k] = v;
             }
             return v;
@@ -1041,7 +1050,7 @@ public final class FloraFeature {
             if (Float.isNaN(v)) {
                 v = 0f;
                 for (Species s : spE) v = Math.max(v, s.cover * gCover(suit(s, k)));
-                v *= siteC(f.biome[k]) * zBlend(zones.tree, k) * Math.min(1f, zBlend(zones.giant, k));
+                v *= siteC(f, k) * zBlend(zones.tree, k) * Math.min(1f, zBlend(zones.giant, k));
                 cE[k] = v;
             }
             return v;
@@ -1706,7 +1715,7 @@ public final class FloraFeature {
             float canopy = coverCEff(x, z) * Math.min(1f, density(sAge[k]));
             float lbar = 1f - 0.85f * canopy;
             float edge = 4f * canopy * (1f - canopy);
-            float site = siteS(f.biome[k]);
+            float site = siteS(f, k);
             if (site <= 0f) return null;
             float best = 0f;
             site *= zBlend(zones.shrub, k);

@@ -69,6 +69,7 @@ public final class WorldPipeline implements AutoCloseable {
                 KeptPlanet.Planet kept = KeptPlanet.of(seed, size, com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version(),
                         com.github.xandergos.terraindiffusionmc.world.WorldRock.history());
                 PlanetMap pm = kept.map();
+                Reefs.prepare(pm);
                 LOG.info("Planet world (seed {}, {}, relief {}): {}", seed, size, plates > 0 ? "from plates, version " + plates : "placed", pm.polarSummary());
                 return new Conditioning(pm, noise, vals, size, pm, plates, kept.plates());
             }
@@ -1058,7 +1059,9 @@ public final class WorldPipeline implements AutoCloseable {
         // wave-driven sandy coastlines (CoastEvolution)
         if (CoastEvolution.on()) flat = CoastEvolution.apply(this, i1, j1, i2, j2, flat);
         // barrier islands, lagoons and inlets on gentle sandy coasts (BarrierIslands, after BRIE)
-        return BarrierIslands.on() ? BarrierIslands.apply(this, i1, j1, i2, j2, flat) : flat;
+        if (BarrierIslands.on()) flat = BarrierIslands.apply(this, i1, j1, i2, j2, flat);
+        // atolls on drowned volcanoes
+        return Reefs.apply(this, i1, j1, i2, j2, flat);
     }
 
     /** The elevation with every landform pass but those of the coast, which start from it. */

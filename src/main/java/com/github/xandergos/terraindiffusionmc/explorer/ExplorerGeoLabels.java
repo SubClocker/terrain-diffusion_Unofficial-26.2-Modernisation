@@ -691,6 +691,18 @@ final class ExplorerGeoLabels {
             }
             out.add(c);
         }
+        if (cats.contains("landmasses") && kmU < 1) for (ExplorerAtolls.Atoll a : ExplorerAtolls.all(f)) {   // (only where a ring is larger than a dot)
+            float[] s = pt(p, a.at().lat(), a.at().lon());
+            if (s == null) continue;
+            Cand c = new Cand();
+            c.category = "landmasses";
+            c.text = a.name(names);
+            c.x = s[0]; c.y = s[1]; c.anchor = 0;
+            c.size = u * 9;
+            c.style = Style.ISLAND;
+            c.prio = 420;
+            out.add(c);
+        }
         if (cats.contains("oceans")) for (ExplorerFeatures.Basin b : f.basins) {
             if (b.areaKm2 < 1e6 && !names.containsKey(b.fid)) continue;
             float[] s = pt(p, b.inner.lat(), b.inner.lon());

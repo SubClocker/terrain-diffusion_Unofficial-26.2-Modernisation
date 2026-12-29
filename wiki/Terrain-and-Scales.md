@@ -56,21 +56,34 @@ at scale 1 and 266 blocks above it at scale 8.
 
 ### Sea floor
 
-Below sea level the depth is compressed with a square root, the same at every scale, so that even the deepest ocean
-fits in the 128 blocks between the sea and the bottom of the world:
+The deepest ocean is 11 km deep, and the bottom of the world lies only 128 blocks under the sea, so the depth has to be
+flattened. Near the coast, where you see it, it isn't: **down to 75 m the sea is as deep as it really is** at scales 3 to 8.
+From there on the floor falls more and more gently than it should, without a step.
+In a 1:1 world (1 block = 1 metre) the sea has its true depth everywhere, and nothing of this applies.
 
-| Real depth | Blocks below sea level |
-|---|---|
-| 10 m | 2 |
-| 50 m | 5 |
-| 100 m | 8 |
-| 200 m | 12 |
-| 500 m | 20 |
-| 1000 m | 29 |
-| 2000 m | 42 |
-| 4000 m | 61 |
-| 6000 m | 75 |
-| 11 000 m | 102 |
+| Real depth | Scales 1 and 2 | Scale 3 | Scale 4 | Scale 6 | Scale 8 |
+|---|---|---|---|---|---|
+| 10 m | 1 | 1 | 1 | 2 | 3 |
+| 20 m | 2 | 2 | 3 | 4 | 5 |
+| 30 m | 3 | 3 | 4 | 6 | 8 |
+| 50 m | 5 | 5 | 7 | 10 | 13 |
+| 75 m | 6 | 8 | 10 | 15 | 20 |
+| 100 m | 7 | 10 | 13 | 20 | 26 |
+| 200 m | 11 | 14 | 18 | 25 | 32 |
+| 1000 m | 29 | 30 | 33 | 37 | 41 |
+| 4000 m | 60 | 61 | 61 | 62 | 63 |
+| 11 000 m | 102 | 102 | 102 | 102 | 102 |
+
+(Blocks of depth, rounded; the water is a block more, as its top block lies at sea level.) At scales 1 and 2 blocks are so large that
+the flattened sea is already deeper than the true one near the coast, and they keep it; at scales 3 and 4 that is so for the first 37 m
+and 9 m. The price at scale 8: between 200 m and 2,000 m the floor falls only half to two thirds as steeply as in older worlds, so the
+slope down to the deep sea looks flatter.
+
+A chunk of shallow sea holds up to three times as much water as before at scale 8, and takes about 1 % longer to build (its blocks and
+light, measured on made-up ground). That is without plants on the sea floor; what kelp and seagrass add on a deeper floor isn't measured.
+
+Worlds made before keep their floor, which is flattened everywhere, as at scales 1 and 2. So do new worlds with
+`worldgen.true_sea_depth=false`.
 
 ### Upsampling and slope detail
 

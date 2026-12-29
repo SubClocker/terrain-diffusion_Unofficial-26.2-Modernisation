@@ -177,6 +177,8 @@ public final class WorldScaleManager {
         ExactPlaces.set(false);
         RiverWater.setActive(false);
         WorldDeltas.set(WorldDeltas.CURRENT);
+        WorldSeaDepth.set(WorldSeaDepth.TRUE_SHALLOWS);
+        WorldReefs.set(WorldReefs.ATOLLS);
         KeptMouths.close();
         com.github.xandergos.terraindiffusionmc.hydro.KeptDeltas.close();
         // the explorer, used with no world open, shows the original continents

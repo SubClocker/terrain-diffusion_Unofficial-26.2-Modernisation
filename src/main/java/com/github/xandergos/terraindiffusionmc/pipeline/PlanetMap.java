@@ -290,6 +290,13 @@ public final class PlanetMap implements HintMap, java.io.Serializable {
     PlanetPeninsulas peninsulas;
     /** The planet's relief (ranges, plateaus, uplands, cliffed coasts), or null when switched off. */
     PlanetOrogeny orogeny;
+    /** The atolls ({@link Reefs#prepare}), worked out when the map is taken up. */
+    transient java.util.List<Reefs.Site> atolls = java.util.List.of();
+
+    /** Middle of every atoll in native pixels and what a map says about it: {row, column, radius of the ring (m) if it were round, depth (m) the volcano has sunk since its reef began}. */
+    public java.util.List<double[]> atollPlaces() {
+        return atolls.stream().map(s -> new double[]{s.row(), s.col(), s.shape().ring(), s.shape().sunk()}).toList();
+    }
 
     /**
      * The plates of a planet whose relief comes from them ({@link PlanetTectonics}), read-only, for maps: on the

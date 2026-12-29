@@ -57,7 +57,7 @@ final class ExplorerLayers {
             new Layer("slope", "Slope", "Terrain", "Slope of the ground in degrees at the map's detail (gentler when zoomed out: the cells are wider). The readout adds the terrain ruggedness index (Riley et al. 1999) of the planet grid.",
                     "server", "server", "raster", T, false, 0.8, false),
             // ---- Geography (planet worlds: found on the whole planet's map)
-            new Layer("landmasses", "Landmasses & peaks", "Geography", "Continents (at least 1 % of the planet) and islands, each with its highest point; click one for its statistics, click a name to rename it.",
+            new Layer("landmasses", "Landmasses & peaks", "Geography", "Continents (at least 1 % of the planet) and islands, each with its highest point, and atolls; click one for its statistics, click a name to rename it.",
                     "server", "server", "raster", T | FE, false, 0.75, false),
             new Layer("summits", "Summits by prominence", "Geography", "Peaks with at least 400 m of topographic prominence on the planet grid, with prominence and isolation; the highest of each continent marked.",
                     "vector", "overlay", "vector", FE, false, 1.0, false),
@@ -332,7 +332,7 @@ final class ExplorerLayers {
                 ramp(m, "Crop suitability (open field)", ExplorerPaint.CROPS, 0, 1, new double[]{0, 0.25, 0.5, 0.75, 1}, "");
                 m.put("note", "FarmModel's crops (wheat, potato, carrot, beetroot, melon, pumpkin, cocoa, sweet berries): the best one counts.");
             }
-            case "landmasses" -> note(m, "Landmasses & peaks", "Continents in colour, islands pale, islets grey; ▲ the highest point of each. Click a landmass for its card.");
+            case "landmasses" -> note(m, "Landmasses & peaks", "Continents in colour, islands pale, islets grey; ▲ the highest point of each, a small ring an atoll. Click one for its card.");
             case "summits" -> note(m, "Summits", "▲ by prominence (the drop to the key col); ★ the highest of each continent. Heights are the planet grid's (about 23 km cells), lower than the sharpest peaks in game.");
             case "ocean_basins" -> note(m, "Ocean basins", "Basins separated by ridges and continents; ▼ the deepest point.");
             case "watersheds" -> classes(m, "Watersheds", new String[][]{{"Drains to the sea (one colour per outlet)", "#8fc0a0"},

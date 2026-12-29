@@ -257,6 +257,95 @@ The tracks are also the aseismic ridges that make flat slabs where they reach a 
 **Island arcs** on oceanic upper plates: a ridge above the slab with volcanoes on it, placed as arc volcanoes are on
 land (next section), volumes lognormal round 350 km3, so many stand above the sea as islands.
 
+### Atolls
+
+New worlds with plates have real atolls: a ring of coral with sandy islets on it, a lagoon in the middle and deep water all round.
+You can turn them off when you create the world (Atolls, on by default). Worlds made before keep their banks under water, and their
+ground does not change.
+
+**Where they stand.** Reefs follow a rule, not a simulation: chosen after two growth models had failed their tests, with six chosen numbers.
+It gave the right kind of reef for 7 of 8 real islands; the islands' age alone would do as well. The rule weighs how fast
+a volcano sinks against how fast a reef can grow in water that warm, and the sea stands high for only a tenth of the time. A volcano that sinks
+slowly in warm water keeps its reef and gets a ring; one that sinks too fast drowns and stays a bank under water. Five planets we counted had 208 atolls together, and one of the five had none. The rule also says when a reef begins late, but that part has not
+been tested. Reefs round islands that still stand above the water (fringing and barrier reefs) are not made yet.
+The [Explorer](HUD-Settings-and-Maps.md) marks them with a small ring under *Landmasses & peaks*; click one for its name and size.
+
+**What they look like.** The width of the rim and the depth of the lagoon come from a growth model along one section of the
+reef; the size of the ring, the warmth, the sinking, the waves and the tide come from the planet. One number of the growth model is fitted to
+the rim of Rangiroa. The outline of the ring and the lengths of its islets are drawn by the seed, with the spread measured on 8 real atolls.
+How many deep passes stay open follows the tide.
+
+**The slope to the deep sea** follows Bikini, measured on 24 profiles and published in 1954. Down to 366 m it falls by 37.5 degrees on average, steeper in the lee than to
+windward and steepest off the points of the ring. Where the ring bends inwards on the windward side, a terrace some 15 m deep lies in front of the reef, up to 365 m wide at
+Bikini and at most 8 % of the ring's radius here. In the lee parts of the edge have slid off and left cliffs. Sand runs down in gullies 170 to 600 m wide and 3 to 30 m deep, as
+measured on another atoll, Xuande. Two parts are ours. How much the steepness changes from place to place was worked out from the mean and the steepest of the 24 profiles, since the paper does not say; 23 profiles redrawn later from
+one of its figures spread by 8.8 degrees, ours by 7.6.
+How many gullies and slides there are and the ledges are chosen by hand.
+Deeper than 366 m the slope is the drowned volcano itself. The terrain model is told that a volcano stands there but does not draw one: under the one atoll looked at it left flat sea floor
+5,400 m deep. So the reef's rule builds the volcano as well. Its side gets flatter with depth, by 25, 20, 15 and 14 degrees, the averages of six atolls in the same paper. It stays at 14 degrees down to the sea floor,
+which it reaches 12 to 29 km from the reef, and bends into it without an edge. The real slopes flatten further, to 10 and 5 degrees. In some directions the side is steeper and in others flatter, by a fifth, as on the redrawn profiles of Bikini.
+Land, coasts and sea bed less than 366 m deep round an atoll keep their height.
+In a world the volcano looks far lower than it is, since the deep sea is squeezed at scales 1 to 8 ([Terrain and Scales](Terrain-and-Scales.md)): sea floor 5,420 m down lies about 70 blocks under the surface.
+Under most atolls you will find a gentle rise. Only a 1:1 world (1 block = 1 metre) shows its full height.
+The numbers are from Bikini, one atoll, and were tried on Rongelap (table below): on average ours are too steep for Rongelap, by a little more than they differ among themselves.
+
+**Coral on the flat** lies in zones, as on the traverses walked over the reefs of Bikini. Behind the strip where the waves break comes a dense belt, 6 to 64 m wide and 40 to 75 % coral.
+Behind each groove of the front it goes on inwards as a line. Then follow small round colonies of mostly blue coral, 10 %, and the wide main flat, almost bare, with a last thin strip
+of coral before an islet's beach. In the lee large heads stand all over the flat. The colonies gather in groups some 50 m across, with bare floor between them. The groups, the 15 % in the lee, the length of the lines
+and how much of the flat each zone takes are chosen by hand.
+At large blocks the belt is at least one and a half blocks wide, so that it does not break up, and the lines are left out below scale 4.
+
+**What grows on the islets** follows the mod's own rule for plants, by climate: mostly coconut palms, with figs and a few others between them. The beach is bare, and
+40 m from the shore they stand as thick as they can. The ground is salt at the shore and fresh in the middle, as under real islets, where rain
+floats on the sea water (measured at Laura on Majuro: fresh up to 30 m from the lagoon). That keeps mangroves to the edge.
+In the water of the reef nothing stands but a few mangroves in the quiet strip between an islet and the lagoon.
+
+**Set by hand:** the height of the islets, their distance from the edge, the strip where the waves break, the grooves on the front, the heads
+in the lagoon, the size of a deep pass and where it lies. All but the last lie within what was measured on real reefs, mostly on Bikini and its neighbours; the grooves are about
+twice as far apart as real ones, because a real groove is narrower than a block at most scales. Which coral stands where outside the flat (robust kinds and dead rock where the waves break, branching kinds behind it) is general knowledge. That an islet stands at least one whole block above the water at every scale
+is a choice for the game: at scale 8 its true 3 m would vanish.
+
+**Mind the heads when you sail a lagoon.** They end at any depth, as on Enewetak, and a few come up to within a block of the surface: at scale 8 two in the middle
+lagoon and 138 in the largest, at scale 4 six and 332, at scale 2 fourteen and 705 (counted in the 64 atolls of the test planet, which hold 12,124 heads). None comes closer
+than 1 m to the surface.
+
+**Compared with real atolls:**
+
+| | Ours | Real | |
+|---|---|---|---|
+| Width of the rim, six atolls | 550-900 m | 300-1,100 m | fits |
+| Rim of Bikini, all sides together | 575 m | about 800 m | fits, but the real one is narrow to the south and wide to the north, ours the same all round |
+| Deepest place in the lagoon: Bikini | 47 m | 59 m | 21 % too shallow |
+| Takapoto | 35 m | 43 m | 19 % too shallow |
+| Enewetak | 50 m | 64 m | 21 % too shallow |
+| Rongelap | 51 m | 63 m | 19 % too shallow |
+| Raroia | 46 m | 68 m | **misses**, 32 % too shallow |
+| Takaroa | 32 m | 48 m | **misses**, 33 % too shallow |
+| Rangiroa | 56 m | 38 or 63 m | two sources disagree |
+| Outer slope down to 366 m, on average | 37.3 degrees; 36.1-38.3 on 20 others | Bikini 37.5; Rongelap 35.7 | set by Bikini; **misses** Rongelap by 0.4 |
+| The same, windward side | 33.5-37.8 degrees | Bikini 34.8; Rongelap 33.4 | set by Bikini; misses Rongelap by 0.1 |
+| The same, lee side | 37.1-40.9 degrees | Bikini 40.2; Rongelap 37.1 | set by Bikini; Rongelap at the edge |
+| Steepest 91 m of each profile, on average | 45.4-47.3 degrees | Bikini 49.2; Rongelap 46.3 | too even for Bikini; fits Rongelap |
+| Slope at 0-457, 457-914, 914-1,372, 1,372-1,829 and 1,829-2,286 m | 31, 24, 19, 14 and 14 degrees | 32, 25, 20, 15 and 14 on six atolls | set by them |
+| The same, 2,286-2,743 and 2,743-3,200 m | 14 and 14 degrees | 10 and 5 | **misses**: ours has no wide foot |
+| Depth 500, 1,000 and 2,000 m out from where the steep slope begins, half of the cuts deeper | 394, 616 and 1,033 m | 414, 677 and 1,183 m on 23 profiles of Bikini | 5, 9 and 13 % too shallow; not an independent test, how much the side differs by direction was taken from these profiles |
+| Deep passes of Tetiaroa, Puka Puka, Tikehau and Hao | 0, 0, 1, 2 | 0, 0, 1, 1 | fits |
+| Ten measures of the outline and the islets, against 8 atolls that were not used for drawing | 9 of 10 inside their range | | |
+
+The lagoons were compared with measured ones: Raroia, Takaroa, Enewetak and Rongelap only after the model was finished, with a quarter up or down
+allowed. Two of those four were outside, and all four too shallow, so **the depth of a lagoon is not to be trusted**; that small lagoons are shallower than
+large ones comes out right. The first limits, from the summaries of a web search, were missed by 1.5 to 3.4 m in three of four lagoons. The six rims still have only such summaries behind them. No number was moved after any of this. The ten measures were also taken for 24 other seeds: 15 had at most one outside the range, and 4 had three or four.
+
+**Known limits.** Waves break on the reef's edge only where dry land lies within about 90 blocks; where the ring is bare of islets they run over it
+without breaking. The reef flat to windward and in the lee comes out alike. The rings are long and crooked because real ones are, but the volcano
+that the rule for sinking reckons with is a round cone. About three times as many volcanoes drown as get a ring, because each is pressed down by its
+own weight and its neighbours'. The Hawaiian chain does the same: of its volcanoes between 5 and 30 million years old about 65 % carry land or a reef at the top, of ours
+in warm water 48 %, and many of the others went under within a million years there as here. What ours get wrong is the end of the highest islands: their last rock is gone after 4 million
+years in the middle, in Hawaii after about 15.
+
+Sources: Emery, Tracey and Ladd 1954 (Bikini, Enewetak, Rongelap, Rongerik), Moore 1987 and Clague and Sherrod 2014 (the Hawaiian chain), all U.S. Geological Survey;
+Bruyère and others 2023 (Raroia, Takapoto, Takaroa), Earth System Science Data. The fresh water of Laura: U.S. Geological Survey, Scientific Investigations Report 2005-5098.
+
 ### Arc volcanoes
 
 Volcanoes of a volcanic arc are not evenly spaced: neighbours are 50-70 km apart on average with a wide spread, in
@@ -506,6 +595,9 @@ The sea floor of Earth 3997601788640906987 (plates on):
 | Arc volcanoes, nearest neighbour | 58 km, CV 1.0 (plates on); 48 km, CV 0.84 (off) | 50-70 km, clustered (de Bremaeker et al. 1984); before: 210 km, CV 0.2 |
 | Building the planet | 17.0 s (17.2 s before) | |
 | Abyssal hills at the native scale | 0.15-0.18 s per 1024 x 1024 tile of ocean | |
+
+The islands and atolls in this table are those of the plates' own map. In worlds made up to preview 39 the terrain model is told
+that they are sea, 30 m deep or more, so don't expect to find them there as land.
 
 ## Kept with the world
 

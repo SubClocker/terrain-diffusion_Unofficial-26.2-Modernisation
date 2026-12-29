@@ -5,7 +5,6 @@ import com.github.xandergos.terraindiffusionmc.pipeline.CoastStep;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
-import com.github.xandergos.terraindiffusionmc.world.WorldCoast;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -51,7 +50,7 @@ public final class CoastDecorator {
 
     /** Decorates the shore columns of the chunk whose first block is (x0, z0). */
     public static void decorate(WorldGenLevel level, ChunkGenerator generator, int x0, int z0) {
-        if (!WorldCoast.beaches()) return;
+        if (!CoastShore.on()) return;
         LocalTerrainProvider.HeightmapData d = CoastShore.tile(x0, z0);
         if (d == null || d.shore == null) return;
         int t = TerrainDiffusionConfig.tileSize();
@@ -71,6 +70,10 @@ public final class CoastDecorator {
                 if (zone < CoastStep.FORESHORE) continue;
                 int wx = x0 + x, wz = z0 + z;
                 int top = HeightConverter.convertToMinecraftHeight(d.heightmap[lz0 + z][lx0 + x]) - 1;
+                if (ReefGround.isReef(zone)) {
+                    ReefGround.plant(level, pos, word, wx, wz, top);
+                    continue;
+                }
                 BlockState ground = level.getBlockState(pos.set(wx, top, wz));
                 if (!level.getBlockState(pos.set(wx, top + 1, wz)).isAir()) continue;   // water, snow, a plant or a trunk
                 column(level, generator, pos, word, zone, wx, top, wz, ground);
@@ -130,6 +133,24 @@ public final class CoastDecorator {
                 if (clim == CoastStep.CL_ARID) cover *= 0.12f;
                 else if (clim == CoastStep.CL_COLD) cover *= 0.6f;
                 tussock(level, pos, x, z, top, zone, cover, clim, sand);
+                return;
+            }
+            case CoastStep.ISLET: {
+                // sand all through: what grows there by its climate are palms and screw pines, with low shrubs and mats of creepers between; the beach is bare
+                float ashore = CoastStep.distBlocks(word) * 30f / com.github.xandergos.terraindiffusionmc.world.WorldScaleManager.getCurrentScale();
+                if (ashore < 14f) {
+                    Block shell = decor("SEASHELL"), drift = decor("DRIFTWOOD");
+                    if (h < 0.02f && shell != null) put(level, pos, x, top + 1, z, shell.defaultBlockState());
+                    else if (h < 0.03f && drift != null) put(level, pos, x, top + 1, z, drift.defaultBlockState());
+                    return;
+                }
+                if (clim != CoastStep.CL_TROPICAL) {
+                    if (h < 0.05f) put(level, pos, x, top + 1, z, Blocks.SHORT_DRY_GRASS.defaultBlockState());
+                    return;
+                }
+                if (!com.github.xandergos.terraindiffusionmc.world.WorldFlora.enabled() && palm(level, generator, x, z, top, 7, 0.6f)) return;
+                if (clump(level, pos, x, z, top, 6, ashore < 40f ? 0.15f : 0.35f, Blocks.JUNGLE_LEAVES)) return;
+                if (CoastShore.patch(x, z) > 0.2f && h < 0.7f) put(level, pos, x, top + 1, z, Blocks.MOSS_CARPET.defaultBlockState());
                 return;
             }
             case CoastStep.GREY_DUNE:

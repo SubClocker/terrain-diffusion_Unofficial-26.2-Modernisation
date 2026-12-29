@@ -424,6 +424,39 @@ def keptMouthsSetCheck = tasks.register('keptMouthsSetCheck', JavaExec) {
 }
 check.dependsOn keptMouthsSetCheck
 
+def seaDepthCheck = tasks.register('seaDepthCheck', JavaExec) {
+    group = 'verification'
+    description = 'Checks the depth of the sea in blocks: worlds made before keep their floor, in new ones shallow sea is as deep as it really is.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.SeaDepthCheck'
+    def folder = layout.buildDirectory.dir('sea-depth-check').get().asFile
+    args folder.path
+    maxHeapSize = '256m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }
+}
+check.dependsOn seaDepthCheck
+
+def atollCheck = tasks.register('atollCheck', JavaExec) {
+    group = 'verification'
+    description = 'Checks an atoll: the same ground everywhere and every time, the size its volcano gives, no walls, a reef that has forgotten how it began.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.AtollCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn atollCheck
+
+def reefsCheck = tasks.register('reefsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Checks the atolls of a planet: which volcanoes get one, the same ground from every window, islets over the water, nothing changed without them.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ReefsCheck'
+    def folder = layout.buildDirectory.dir('reefs-check').get().asFile
+    args folder.path
+    maxHeapSize = '700m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }
+}
+check.dependsOn reefsCheck
+
 // What a finished cell tells the maps of its rivers (20 seconds; see the class).
 def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
     group = 'verification'

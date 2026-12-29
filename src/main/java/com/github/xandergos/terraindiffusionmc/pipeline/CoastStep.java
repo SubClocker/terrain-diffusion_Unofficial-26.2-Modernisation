@@ -50,6 +50,8 @@ public final class CoastStep {
     public static final int NONE = 0, NEARSHORE = 1, FORESHORE = 2, WRACK = 3, BACKSHORE = 4, DUNE_TOE = 5,
             DUNE_SEA = 6, DUNE_CREST = 7, DUNE_LEE = 8, GREY_DUNE = 9, SHRUB = 10,
             SHINGLE_FACE = 11, SHINGLE_RIDGE = 12, SHINGLE_BACK = 13;
+    /** An atoll's islet, all of it; and from {@link #REEF_FRONT} on the parts of a reef under water ({@link Reefs}): their two bits of climate say how open they are to the waves (3 most), and their distance is the depth in metres ({@link #reefDepth}), on the flat, which has hardly any, the share of living coral ({@link #reefCoral}). {@link #REEF_LEE}: the quiet strip between an islet and the lagoon. */
+    public static final int ISLET = 14, REEF_FRONT = 17, REEF_GROOVE = 18, REEF_CREST = 19, REEF_FLAT = 20, REEF_BACK = 21, REEF_HEAD = 22, REEF_FLOOR = 23, REEF_LEE = 24;
     /** Metre worlds: gravel and frost-shattered stone before frozen coasts, in the biome of the land behind ({@link #strand}). */
     public static final int FROST_STRAND = 16;
     /** Climate of the shore (2 bits from bit 5). */
@@ -74,6 +76,21 @@ public final class CoastStep {
 
     public static int distBlocks(int word) {
         return (word >>> DIST_SHIFT) & 127;
+    }
+
+    /** Depth (m) of a reef under water; -1 where the word does not hold one: on the flat, and outside a reef. */
+    public static int reefDepth(int word) {
+        int zone = zone(word);
+        return zone < REEF_FRONT || zone > REEF_LEE || onFlat(zone) ? -1 : distBlocks(word);
+    }
+
+    /** How much of a reef's flat is living coral, in percent; -1 everywhere else. */
+    public static int reefCoral(int word) {
+        return onFlat(zone(word)) ? distBlocks(word) : -1;
+    }
+
+    static boolean onFlat(int zone) {
+        return zone == REEF_FLAT || zone == REEF_LEE;
     }
 
     /** Whether a zone is dry shore (beach, dunes, shingle) rather than sea or inland. */

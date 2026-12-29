@@ -6,7 +6,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig
  * Converts pipeline elevation (metres) to Minecraft block Y.
  *
  * <p>Land is linear: one block per {@code 30 / scale} metres above sea level. The sea floor
- * is square-root compressed (11 km of ocean is about 100 blocks), whatever the scale.
+ * is square-root compressed (11 km of ocean is about 100 blocks), near the coast less so: see {@link SeaDepth}.
  *
  * <p>Minecraft allows at most 4064 blocks of height and a top of Y 2031. Scales 1 to 6 keep
  * the vanilla sea level of 63. At scales 7 and 8, 10 km of relief is more than the 1968 blocks
@@ -106,7 +106,7 @@ public class HeightConverter {
         if (metre || meters >= 0) {
             baseY = (int) (Math.max(DEEPEST_METRES, meters) / resolution);
         } else {
-            baseY = (int) (-Math.sqrt(Math.abs(meters) + 10) + Math.sqrt(10.0)) - 1;
+            baseY = (int) -SeaDepth.blocks(-meters, configuredScale) - 1;
         }
 
         int sea = seaLevelFor(configuredScale);
@@ -127,7 +127,7 @@ public class HeightConverter {
      */
     public static double blocksOverSea(double meters, int configuredScale) {
         if (WorldScaleManager.clampScale(configuredScale) == WorldScaleManager.METRE) return Math.max(DEEPEST_METRES, meters) / getResolutionForScale(configuredScale);
-        if (meters < 0) return Math.sqrt(10.0) - Math.sqrt(10 - meters) - 0.5;
+        if (meters < 0) return -SeaDepth.blocks(-meters, configuredScale) - 0.5;
         double resolution = getResolutionForScale(configuredScale), h = meters / resolution;
         int top = maxYFor(configuredScale) - seaLevelFor(configuredScale), knee = top - SOFT_CAP_BAND;
         if (h > knee && (int) (MAX_PIPELINE_METERS / resolution) > top) {

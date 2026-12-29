@@ -40,6 +40,8 @@ public final class FeatureVersions {
         changed |= WorldDeltas.set(s.getFeatureVersion(WorldDeltas.KEY, WorldDeltas.BY_MOUTH));
         changed |= WorldRock.set(s.getFeatureVersion(WorldRock.KEY, WorldRock.PROVINCES));
         changed |= WorldFalls.set(s.getFeatureVersion(WorldFalls.KEY, WorldFalls.NONE));
+        changed |= WorldSeaDepth.set(s.getFeatureVersion(WorldSeaDepth.KEY, WorldSeaDepth.ROOT));
+        changed |= WorldReefs.set(s.getFeatureVersion(WorldReefs.KEY, WorldReefs.NONE));
         WorldPatches.set(s.getFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED));
         WorldCaves.set(s.getFeatureVersion(WorldCaves.KEY, WorldCaves.GAME));
         WorldCastles.set(s.getFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED));
@@ -61,6 +63,8 @@ public final class FeatureVersions {
         WorldDeltas.set(WorldDeltas.forNewWorld());
         WorldRock.set(WorldRock.forNewWorld());
         WorldFalls.set(WorldFalls.CURRENT);
+        WorldSeaDepth.set(WorldSeaDepth.forNewWorld());
+        WorldReefs.set(WorldReefs.forNewWorld());
         WorldPatches.set(WorldPatches.CURRENT);
         WorldCaves.set(WorldCaves.forNewWorld());
         WorldCastles.set(WorldCastles.CURRENT);
@@ -80,6 +84,8 @@ public final class FeatureVersions {
         WorldDeltas.set(WorldDeltas.BY_MOUTH);
         WorldRock.set(WorldRock.PROVINCES);
         WorldFalls.set(WorldFalls.NONE);
+        WorldSeaDepth.set(WorldSeaDepth.ROOT);
+        WorldReefs.set(WorldReefs.NONE);
         WorldPatches.set(WorldPatches.SCATTERED);
         WorldCaves.set(WorldCaves.GAME);
         WorldCastles.set(WorldCastles.POINTED);
@@ -98,6 +104,8 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldDeltas.KEY, WorldDeltas.version());
         s.setFeatureVersion(WorldRock.KEY, WorldRock.version());
         s.setFeatureVersion(WorldFalls.KEY, WorldFalls.CURRENT);
+        s.setFeatureVersion(WorldSeaDepth.KEY, WorldSeaDepth.version());
+        s.setFeatureVersion(WorldReefs.KEY, WorldReefs.version());
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.CURRENT);
         s.setFeatureVersion(WorldCaves.KEY, WorldCaves.version());
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.CURRENT);
@@ -117,6 +125,8 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldDeltas.KEY, WorldDeltas.BY_MOUTH);
         s.setFeatureVersion(WorldRock.KEY, WorldRock.PROVINCES);
         s.setFeatureVersion(WorldFalls.KEY, WorldFalls.NONE);
+        s.setFeatureVersion(WorldSeaDepth.KEY, WorldSeaDepth.ROOT);
+        s.setFeatureVersion(WorldReefs.KEY, WorldReefs.NONE);
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED);
         s.setFeatureVersion(WorldCaves.KEY, WorldCaves.GAME);
         s.setFeatureVersion(WorldCastles.KEY, WorldCastles.POINTED);

@@ -72,6 +72,11 @@ public final class WorldSwitchCheck {
         setting("no_falls", () -> WorldFalls.set(WorldFalls.NONE));
         setting("older_brooks", () -> WorldBrooks.set(WorldBrooks.SWINGING));
         setting("older_mouths", () -> WorldDeltas.set(WorldDeltas.BY_MOUTH));
+        setting("older_sea_floor", () -> WorldSeaDepth.set(WorldSeaDepth.ROOT));
+        add("planet_no_atolls", SEED, ContinentSize.SUPERCONTINENT, true, 8, Map.of(), () -> {
+            WorldTectonics.set(WorldTectonics.PLATES);
+            WorldReefs.set(WorldReefs.NONE);
+        });
         setting("brooks_of_39", () -> WorldBrooks.set(WorldBrooks.BENDS));
         setting("mouths_of_39", () -> WorldDeltas.set(WorldDeltas.ALL));
         setting("rock_by_region", () -> WorldRock.set(WorldRock.PROVINCES));
@@ -100,6 +105,8 @@ public final class WorldSwitchCheck {
             WorldFalls.set(WorldFalls.NONE);
             WorldBrooks.set(WorldBrooks.SWINGING);
             WorldDeltas.set(WorldDeltas.BY_MOUTH);
+            WorldSeaDepth.set(WorldSeaDepth.ROOT);
+            WorldReefs.set(WorldReefs.NONE);
         });
     }
 

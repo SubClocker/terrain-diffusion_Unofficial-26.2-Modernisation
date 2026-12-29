@@ -2109,6 +2109,7 @@ final class ExplorerExport {
             pts.add(new Object[]{"landmass_peak", names.getOrDefault(l.fid, ExplorerFeatures.generated(l)), l.fid, l.peak,
                     Map.of("landmass", l.continent ? "continent" : "island", "area_km2", Math.round(l.areaKm2))});
         }
+        if (on.contains("landmasses") || geo.contains("landmasses")) pts.addAll(ExplorerAtolls.points(f, names));
         if (on.contains("summits") || geo.contains("peaks")) for (ExplorerFeatures.Summit s : f.summits)
             pts.add(new Object[]{"summit", names.getOrDefault(s.fid, ExplorerFeatures.generated(s)), s.fid, s.at, Map.of("prominence", Math.round(s.prominence))});
         if (on.contains("ocean_basins") || geo.contains("oceans")) for (ExplorerFeatures.Basin b : f.basins) {

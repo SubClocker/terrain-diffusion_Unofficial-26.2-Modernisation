@@ -980,7 +980,7 @@ public final class LocalTerrainProvider {
 
     /**
      * The versions of the features added after the ground version that change a tile, packed (0 = all classic). Each has
-     * bits of its own; 29 and 30 are free, 20 to 25 taken.
+     * bits of its own; 28 to 30 are free, 22 is kept for work still to come.
      * Plants by species, soils and disturbance are not here: they change no tile.
      */
     private static int laterOptions() {
@@ -1006,6 +1006,8 @@ public final class LocalTerrainProvider {
         f |= com.github.xandergos.terraindiffusionmc.world.WorldShapes.version() << 19;     // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldRock.version() << 24;        // 1 bit
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() >> 1) << 25;     // 1 bit (which plates, and their relief)
+        f |= com.github.xandergos.terraindiffusionmc.world.WorldSeaDepth.version() << 20;    // 1 bit (rivers are cut in blocks)
+        f |= com.github.xandergos.terraindiffusionmc.world.WorldReefs.version() << 23;       // 1 bit
         return f;
     }
 
@@ -1934,7 +1936,10 @@ public final class LocalTerrainProvider {
         // rivers are cut into a window one pixel wider, so the banks beside every channel are known
         float[] big = nb.elevPadded().clone();
         RiverCarver.Result rivers = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers());
+        Reefs.Tile reef = Reefs.blocks(pipeline, big, nb.climate(), i1, j1, H, W, 1, true);
+        if (reef != null) reef.biomes(nb.biomes());
         HeightmapData data = buildHeightmapData(cropInner(big, H, W), nb.biomes(), nb.regional(), rivers, H, W);
+        if (reef != null) data.shore = reef.over(null);
         // the vegetation's climate grid is kept for every tile (cheap; nothing else reads it, so no terrain changes)
         data.flora = FloraGrid.of(nb.climate(), nb.terrain(), nb.elev(), topoIndices(i1, j1, i2, j2), H, W);
         return data;
@@ -2105,6 +2110,8 @@ public final class LocalTerrainProvider {
         WaterContext water = WaterContext.compute(H, W, i1, j1, 1, rivers(), pipeline.hydro());
         short[] biomeFlat = BiomeClassifier.classify(elevFlat, climate, terrain, i1, j1, elevPadded, H, W, NATIVE_RESOLUTION, water);
         if (BarrierIslands.on()) BarrierIslands.biomes(pipeline, biomeFlat, elevFlat, climate, i1, j1, H, W, 1);
+        Reefs.Tile reef = Reefs.blocks(pipeline, elevPadded.clone(), climate, i1, j1, H, W, 1, false);
+        if (reef != null) reef.biomes(biomeFlat);
         planetPolarBiomes(biomeFlat, elevFlat, i1, j1, H, W, 1);
         return new NativeBiomes(elevFlat, biomeFlat, regionalElevation(elevFlat, terrain, H * W), H, W, elevPadded,
                 climate, terrain);
@@ -2321,6 +2328,8 @@ public final class LocalTerrainProvider {
         if (metre) SeaBed.apply(elevOutBig, rivers == null ? null : rivers.water(), dips, lagoon, mud == null ? null : mud[0], bH, bW, i1n - P, j1n - P, H, W, i1, j1, scale);
         CoastStep.Result coast = beaches ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
                 elevBig, bH, bW, i1n - P, j1n - P, climateRelief, climate, H, W, i1, j1, scale, lagoon, dips, rivers()) : null;
+        // atolls: where the 30 m ground is too coarse, block by block
+        Reefs.Tile reef = Reefs.blocks(pipeline, elevOutBig, climate, i1, j1, H, W, scale, true);
         float[] elevOut = cropInner(elevOutBig, H, W);
         if (coast != null && mud != null) RiverDeltas.muddy(coast.zones(), elevOut, noBeach, mud);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;
@@ -2339,6 +2348,7 @@ public final class LocalTerrainProvider {
         // a barrier island's biomes follow its cross-section
         if (BarrierIslands.on()) BarrierIslands.biomes(pipeline, biomeFlat, elevOut, climate, i1, j1, H, W, scale);
         if (coast != null) coast.overrideBiomes(biomeFlat);
+        if (reef != null) reef.biomes(biomeFlat);
         // after the beaches: a polar ice sheet reaches the sea as ice, not as a beach biome
         planetPolarBiomes(biomeFlat, elevSmooth, i1, j1, H, W, scale);
         if (rivers != null) {
@@ -2353,6 +2363,7 @@ public final class LocalTerrainProvider {
                 H, W, nH * scale, nW * scale);
         data.flora = FloraGrid.of(climate, terrain, elevSmooth, topo, H, W);
         if (coast != null) data.shore = coast.zones();
+        if (reef != null) data.shore = reef.over(data.shore);
         if (desert != null) data.desert = desert.classes();   // feat-desert
         if (talus != null) {
             data.talus = new short[H][W];
