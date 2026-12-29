@@ -141,6 +141,27 @@ final class Menu {
         Real.result();
     }
 
+    /** The shortest way of a player to a world of 1:1: from the creation screen to where only "Create New World" is left to press. */
+    static void choose(ClientGameTestContext ctx, String seed) {
+        ctx.runOnClient(mc -> CreateWorldScreen.openFresh(mc, () -> {
+        }));
+        ctx.waitForScreen(CreateWorldScreen.class);
+        ctx.runOnClient(mc -> {
+            WorldCreationUiState s = ((CreateWorldScreen) mc.gui.screen()).getUiState();
+            s.setSeed(seed);
+            s.setGameMode(WorldCreationUiState.SelectedGameMode.CREATIVE);
+            s.setWorldType(java.util.stream.Stream.concat(s.getNormalPresetList().stream(), s.getAltPresetList().stream())
+                    .filter(e -> e.preset() != null && e.preset().unwrapKey().map(k -> k.identifier().toString().equals("terrain-diffusion-mc:terrain_diffusion")).orElse(false)).findFirst().orElseThrow());
+        });
+        settings(ctx);
+        to(ctx, "Earth (planet)");
+        ctx.clickScreenButton(SWITCH);
+        ctx.waitTicks(2);
+        Real.must(on(ctx), "Earth is chosen and the switch 1:1 is on");
+        ctx.clickScreenButton("gui.done");
+        ctx.waitForScreen(CreateWorldScreen.class);
+    }
+
     /** Only the screens, no world: 1:1 at the usual width; then which question comes before a world of scale 8, and which before one of 1:1. */
     private static void pictures(ClientGameTestContext ctx) {
         Real.must(ctx.computeOnClient(mc -> mc.gui.screen().children().stream().anyMatch(c -> c instanceof net.minecraft.client.gui.components.EditBox b && b.getValue().equals("1:1"))), "the box of the scale says 1:1");

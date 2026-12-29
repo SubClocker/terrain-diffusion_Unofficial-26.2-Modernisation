@@ -261,13 +261,10 @@ public final class TintBlur {
                 if (c <= 0f) continue;
                 c = Math.min(1f, 1.5f * c);   // the strip itself (share ~0.6-1) takes its own colour fully
                 int o = (row * N + col) * OUT;
-                // the grass counts by its share beside the swamp's: a blur that holds swamp alone has no grass colour, not black
-                float ga = (1f - out[o + O_SWAMP]) * (1f - c), gb = (1f - near[o + O_SWAMP]) * c;
-                float grass = ga + gb > 1e-6f ? gb / (ga + gb) : c;
                 for (int ch = 0; ch < O_WATER; ch++) {
                     float a = out[o + ch], b = near[o + ch];
                     if (Float.isNaN(a) || Float.isNaN(b)) continue;
-                    out[o + ch] = a + (b - a) * (ch < O_SWAMP ? grass : c);
+                    out[o + ch] = a + (b - a) * c;
                 }
             }
         }

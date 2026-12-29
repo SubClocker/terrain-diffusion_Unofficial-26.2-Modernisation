@@ -319,19 +319,37 @@ public final class FarIris {
     /** What the log says already of what Iris handed over for the pack in use: 3 the ground's, 4 the sea's. */
     private static int told;
 
-    /** The buffer the ground goes into, right after the first drawing: whether it is one, and what stands in it. */
+    /** The buffer the ground goes into, right after the first drawing: whether it is one. */
     private static void tellTarget(String what, int count) {
         int state = GL30C.glCheckFramebufferStatus(GL30C.GL_DRAW_FRAMEBUFFER), first = GL11C.glGetInteger(GL20C.GL_DRAW_BUFFER0), second = GL11C.glGetInteger(GL20C.GL_DRAW_BUFFER0 + 1);
         boolean colour = first != GL11C.GL_NONE;
         int tex = colour ? GL30C.glGetFramebufferAttachmentParameteri(GL30C.GL_DRAW_FRAMEBUFFER, first, GL30C.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) : 0;
         int depth = GL30C.glGetFramebufferAttachmentParameteri(GL30C.GL_DRAW_FRAMEBUFFER, GL30C.GL_DEPTH_ATTACHMENT, GL30C.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
-        // (how much of the picture is land, and one point of what was written there)
+        boolean fine = state == GL30C.GL_FRAMEBUFFER_COMPLETE && tex != 0 && second == GL11C.GL_NONE && depth == depthTex;
+        FarView.LOG.info("Iris hands over {}: {}; state 0x{}, buffer 0x{} is texture {}, a second one {}, depth texture {} (ours {}), {} x {}",
+                what, fine ? "fine" : "WRONG", Integer.toHexString(state), Integer.toHexString(first), tex, second != GL11C.GL_NONE, depth, depthTex, width, height);
+        if (LOOK) lookAtTarget(colour, first, count);
+    }
+
+    /** Whether the first drawing is read back for the log. For tests only: it makes the graphics card wait. */
+    private static final boolean LOOK = Boolean.getBoolean("td.far.look");
+
+    /** What says how the picture is laid out in memory when it is read back. */
+    private static final int[] PACK = {GL11C.GL_PACK_ROW_LENGTH, GL11C.GL_PACK_SKIP_ROWS, GL11C.GL_PACK_SKIP_PIXELS, GL11C.GL_PACK_ALIGNMENT};
+
+    /** How much of the picture is land, and one point of what was written there. */
+    private static void lookAtTarget(boolean colour, int first, int count) {
+        // (the game leaves the width of its last screenshot in the row length: read with that, a smaller picture runs over the buffer's end)
+        int[] was = new int[PACK.length];
+        for (int i = 0; i < PACK.length; i++) {
+            was[i] = GL11C.glGetInteger(PACK[i]);
+            GL11C.glPixelStorei(PACK[i], PACK[i] == GL11C.GL_PACK_ALIGNMENT ? 4 : 0);
+        }
         FloatBuffer z = MemoryUtil.memAllocFloat(width * height), p = MemoryUtil.memCallocFloat(4);
         int read = GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING), land = 0, at = -1;
         GlStateManager._glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING));
         int pack = GL11C.glGetInteger(GL21C.GL_PIXEL_PACK_BUFFER_BINDING);
         if (pack != 0) GL15C.glBindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, 0);
-        GL11C.glPixelStorei(GL11C.GL_PACK_ALIGNMENT, 4);
         GL11C.glReadPixels(0, 0, width, height, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT, z);
         for (int i = 0; i < width * height; i++) {
             if (z.get(i) >= 1) continue;
@@ -344,9 +362,7 @@ public final class FarIris {
         }
         if (pack != 0) GL15C.glBindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, pack);
         GlStateManager._glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, read);
-        boolean fine = state == GL30C.GL_FRAMEBUFFER_COMPLETE && tex != 0 && second == GL11C.GL_NONE && depth == depthTex;
-        FarView.LOG.info("Iris hands over {}: {}; state 0x{}, buffer 0x{} is texture {}, a second one {}, depth texture {} (ours {}), {} x {}",
-                what, fine ? "fine" : "WRONG", Integer.toHexString(state), Integer.toHexString(first), tex, second != GL11C.GL_NONE, depth, depthTex, width, height);
+        for (int i = 0; i < PACK.length; i++) GL11C.glPixelStorei(PACK[i], was[i]);
         FarView.LOG.info("The first drawing: {} patches, {} % of the picture has land or sea now, a point of it is {} {} {} {}; OpenGL's error {}", count,
                 Math.round(1000f * land / (width * height)) / 10f, p.get(0), p.get(1), p.get(2), p.get(3), GL11C.glGetError());
         MemoryUtil.memFree(z);
@@ -377,7 +393,7 @@ public final class FarIris {
             at[4 * k + 3] = (2 * k + place[k]) * FarRing.CORNERS;
             for (int a = 0; a < FarRing.PATCHES; a++) {
                 for (int b = 0; b < FarRing.PATCHES; b++) {
-                    if (r.covered(k == 0 ? null : held[k - 1], a, b)) continue;
+                    if (!r.whole[a * FarRing.PATCHES + b] || r.covered(k == 0 ? null : held[k - 1], a, b)) continue;
                     double x = x0 + b * w, z = z0 + a * w;
                     double fx = Math.max(Math.abs(x), Math.abs(x + w)), fz = Math.max(Math.abs(z), Math.abs(z + w)), far2 = fx * fx + fz * fz;
                     if (far2 < near * near) continue;
@@ -422,7 +438,7 @@ public final class FarIris {
             FloatBuffer h = MemoryUtil.memAllocFloat(2 * n * n);
             IntBuffer c = MemoryUtil.memAllocInt(n * n);
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, heightTex);
-            for (int i = 0; i < n * n; i++) h.put(r.height[i]).put(r.water[i]);
+            for (int i = 0; i < n * n; i++) h.put(r.lit(i)).put(r.water[i]);
             GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, column, 0, n, n, GL30C.GL_RG, GL11C.GL_FLOAT, h.flip());
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, colourTex);
             GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, column, 0, n, n, GL12C.GL_BGRA, GL12C.GL_UNSIGNED_INT_8_8_8_8_REV, c.put(r.colour).flip());
