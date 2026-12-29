@@ -34903,7 +34903,7 @@
                                 "if_true": {
                                   "type": "minecraft:noise_threshold",
                                   "noise": "terrain-diffusion-mc:ground_mid",
-                                  "min_threshold": -0.35,
+                                  "min_threshold": 0.45,
                                   "max_threshold": 1000.0
                                 },
                                 "then_run": {
@@ -34914,27 +34914,9 @@
                                 }
                               },
                               {
-                                "type": "minecraft:condition",
-                                "if_true": {
-                                  "type": "minecraft:noise_threshold",
-                                  "noise": "terrain-diffusion-mc:ground_fine",
-                                  "min_threshold": 0.3,
-                                  "max_threshold": 1000.0
-                                },
-                                "then_run": {
-                                  "type": "minecraft:block",
-                                  "result_state": {
-                                    "Name": "minecraft:podzol",
-                                    "Properties": {
-                                      "snowy": "false"
-                                    }
-                                  }
-                                }
-                              },
-                              {
                                 "type": "minecraft:block",
                                 "result_state": {
-                                  "Name": "minecraft:grass_block",
+                                  "Name": "minecraft:podzol",
                                   "Properties": {
                                     "snowy": "false"
                                   }
@@ -35025,30 +35007,10 @@
                           "type": "terrain-diffusion-mc:soil",
                           "role": "under",
                           "then_run": {
-                            "type": "minecraft:sequence",
-                            "sequence": [
-                              {
-                                "type": "minecraft:condition",
-                                "if_true": {
-                                  "type": "minecraft:noise_threshold",
-                                  "noise": "terrain-diffusion-mc:ground_mid",
-                                  "min_threshold": -0.5,
-                                  "max_threshold": 1000.0
-                                },
-                                "then_run": {
-                                  "type": "minecraft:block",
-                                  "result_state": {
-                                    "Name": "minecraft:sand"
-                                  }
-                                }
-                              },
-                              {
-                                "type": "minecraft:block",
-                                "result_state": {
-                                  "Name": "minecraft:dirt"
-                                }
-                              }
-                            ]
+                            "type": "minecraft:block",
+                            "result_state": {
+                              "Name": "minecraft:sand"
+                            }
                           },
                           "biome": "terrain-diffusion-mc:kerangas_heath_forest"
                         }

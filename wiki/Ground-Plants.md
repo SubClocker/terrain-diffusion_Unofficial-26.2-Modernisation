@@ -15,6 +15,44 @@ Where two biomes meet, the two lists mingle over a few blocks.
 
 Nothing is planted twice: the older features that scattered grass and flowers by biome tags no longer do so in worlds whose vegetation follows the climate. Only features that place no plants of the list (pebbles, driftwood, tussock mounds) still run.
 
+## Bare sand
+
+Some biomes lie on sand, and part of it is open in nature. The list says for them how much of the level ground is bare sand (`sand=`) and which plants live on it (a `~` behind the percentage, or the plant's own mark `sandok`). On the sand only those grow; the others stand closer on the soil between, at most two and a half times, so that each plant still covers its share over the whole. Where a plant has a green and a dry form, the dry one stands on sand.
+
+| Biome | Bare sand | Grows on the sand | Ground without plants, before shrubs and trees | How it is in nature |
+|---|---|---|---|---|
+| Kwongan heath | 80 % | the heaths, restios | 71 % | the plants stand in white sand; between them it lies open |
+| Mallee | 61 % | spinifex, eucalypt litter | 62 % | spinifex rings on red sand, wide bare ground between them |
+| Fynbos | 40 % | ericas, restios | 64 % | a third to a half of the ground open between the shrubs |
+| Closed-cone pine forest | 36 % | pine needles, fog lichens | 43 % | needles nearly everywhere, open sand in the gaps |
+| Maritime chaparral | 36 % | litter, fog lichens | 79 % | open sand between the thickets |
+| Desert palm oasis | 35 % | dry grass, reeds by the water | 38 % | green only near the water |
+| Steppe pine bor | 29 % | needles, moss, lichens, heather | 28 % | moss and lichen on the dunes, bare patches on their crests |
+| Succulent Karoo | 29 % | dry grass | 68 % | half and more of the ground open |
+| Yatay palm grove | 21 % | nothing | 39 % | patches of sand in closed tall grass |
+| Longleaf pine flatwoods | 20 % | pine needles | 33 % | wiregrass nearly closed, small patches of sand |
+| Juniper sand heath | 20 % | lichens | 35 % | heather nearly closed, open sand on paths and blowouts |
+| Oak barrens | 16 % | dry grass, oak litter | 36 % | patches of sand between grass and blueberries |
+| Lomas | 16 % | fog lichens | 55 % | green in the fog season, sand at the edges |
+| Kerangas | 12 %, and half of the podzol in gaps | leaf litter, moss, lichens | 43 % | litter and moss on podzol, white sand where the canopy is open |
+| Coastal dune field | 100 % | marram, dry grass, lichens | 62 % | two thirds open |
+
+The last column is general knowledge of these landscapes, not a measurement. Until preview 40 the sand carried hardly any plants: the pine needles of the closed-cone forest, the heaths of the kwongan and the litter of the kerangas were listed but could not lie or stand there. Land that a world has already made stays as it is; only land made from now on follows the lists.
+
+### Where the ground bears less than the list says
+
+A census of all 165 biomes, each on 12,544 blocks of its own level ground, found every listed plant within five points of what the list, the light and the plant's range give, and none that should cover one percent or more at less than a third of it, but for 21 biomes. In these the ground itself is the reason:
+
+| Ground | Biomes | What stands there less than listed |
+|---|---|---|
+| Bare rock | basalt plains, lava tubes, inselbergs, balancing rocks, slot canyons, slickrock domes, limestone pavement, basalt scabland | grass, ferns: they stand on the soil between the rocks only |
+| Sinter and clay of hot springs | geothermal fields, travertine terraces | grass |
+| Gravel, scree and snow | cold desert, alpine tundra, alpine fellfield | grass, moss campion, dead bushes |
+| Baked clay | takyr clay pan, gibber plain | lichens, saltbushes, karoo bushes |
+| Gypsum and black sand (blocks on which nothing grows in the game) | gypsum dunes, black sand beach | grass, sea kale |
+| Red sand | badlands | wormwood |
+| Peat | peat bog, string bog, black spruce muskeg | nothing in truth: the moss block of the bog is the peat moss, and no carpet lies on top of it |
+
 ## Flowers
 
 Flowers are as rare or as common as they are in nature. A hay meadow or a mountain meadow has a flower on every tenth to sixth block, steppe and prairie on every twentieth to thirtieth, a heath, a bog, tundra or a forest floor on fewer than one in a hundred, a palsa mire or a spruce forest floor on almost none. Desert annuals and the daisies of Namaqualand depend on rain and stand in drifts.
@@ -34,7 +72,8 @@ Where the game has no block for a plant, the nearest one stands for it (blue orc
 - a biome lists a plant that bears none of the climates in which the biome occurs, or a plant is never used,
 - none of the three main plants of a biome grows well at more than three of ten of the biome's places,
 - a biome has more flowers than its kind of vegetation bears (4 % of the ground, 7 % for the flowering prairies, 10 to 14 % for meadows),
-- a plant of a finished piece of land stands outside its range or in a biome that does not list it.
+- a plant of a finished piece of land stands outside its range or in a biome that does not list it,
+- a biome's own ground cannot carry a plant it lists: the surface rule is worked out for level ground, and each plant must still cover its share within 2 points. Bare rock and gravel do not count.
 
 The places are 1,884 real climates of the biomes: samples of the real Earth and of generated worlds.
 

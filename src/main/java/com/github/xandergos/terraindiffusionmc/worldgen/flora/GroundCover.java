@@ -23,8 +23,12 @@ import static com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalo
 public final class GroundCover {
     private static final String FILE = "/data/terrain-diffusion-mc/flora/ground_v1.txt";
 
-    /** Per biome and species index: share of the columns the plant covers where light and ground suit it best. */
-    private final float[][] share = new float[TDBiome.values().length][];
+    /** Per biome and species index: share of the columns the plant covers where light and ground suit it best, as listed. */
+    private final float[][] listed = new float[TDBiome.values().length][];
+    /** The same for the biome's columns of soil, and for those of bare sand. */
+    private final float[][] share = new float[TDBiome.values().length][], sandy = new float[TDBiome.values().length][];
+    /** Per biome: share of its level ground that is bare sand, where the file says so (else 0). */
+    private final float[] sand = new float[TDBiome.values().length];
     /** Per biome: whether it lists plants of the tops or the hollows of uneven ground. */
     private final boolean[] uneven = new boolean[TDBiome.values().length];
 
@@ -44,9 +48,27 @@ public final class GroundCover {
         return g;
     }
 
-    /** Shares by species index; null where nothing grows. */
+    /** Shares by species index on the biome's soil; null where nothing grows. */
     public float[] of(TDBiome b) {
         return b == null ? null : share[b.ordinal()];
+    }
+
+    /**
+     * Shares by species index on the biome's bare sand. Where the file gives the share of sand only the plants that live on
+     * sand are left there, and the others stand closer on the soil, so that each covers what the list says over the whole.
+     */
+    public float[] onSand(TDBiome b) {
+        return b == null ? null : sandy[b.ordinal()];
+    }
+
+    /** Shares by species index as the file lists them, over soil and sand. */
+    public float[] listed(TDBiome b) {
+        return b == null ? null : listed[b.ordinal()];
+    }
+
+    /** Share of the biome's level ground that is bare sand as the file says, 0 where it says nothing. */
+    public float sand(TDBiome b) {
+        return b == null ? 0f : sand[b.ordinal()];
     }
 
     public boolean uneven(TDBiome b) {
@@ -84,13 +106,26 @@ public final class GroundCover {
                 try {
                     String[] parts = line.split("\\|");
                     String[] head = parts[0].trim().split("\\s+");
-                    float[] sum = shares(cat, mixes, parts[1].trim());
+                    float[] sum = new float[cat.all.size()];
+                    boolean[] lives = new boolean[sum.length];
+                    float bare = shares(cat, mixes, parts[1].trim(), sum, lives);
                     if (head[0].equals("mix")) {
+                        if (bare > 0f) throw new IllegalArgumentException("a mix has no sand");
                         mixes.put(head[1], sum);
                         continue;
                     }
                     if (!head[0].equals("ground")) throw new IllegalArgumentException("unknown line " + head[0]);
                     boolean any = false, rough = false;
+                    float[] soil = sum, dunes = sum;
+                    if (bare > 0f) {
+                        soil = sum.clone();
+                        dunes = sum.clone();
+                        for (Species s : cat.all) {
+                            if (s.sandOk || lives[s.index]) continue;
+                            dunes[s.index] = 0f;
+                            soil[s.index] = sum[s.index] * lift(bare);
+                        }
+                    }
                     for (Species s : cat.all) {
                         if (sum[s.index] <= 0f) continue;
                         any = true;
@@ -100,7 +135,10 @@ public final class GroundCover {
                         TDBiome b = biomes.get(id);
                         if (b == null) throw new IllegalArgumentException("unknown biome " + id);
                         if (share[b.ordinal()] != null) throw new IllegalArgumentException("a second line for " + id);
-                        share[b.ordinal()] = any ? sum : new float[0];
+                        share[b.ordinal()] = any ? soil : new float[0];
+                        sandy[b.ordinal()] = any ? dunes : null;
+                        listed[b.ordinal()] = any ? sum : null;
+                        sand[b.ordinal()] = bare;
                         uneven[b.ordinal()] = rough;
                     }
                 } catch (RuntimeException e) {
@@ -117,10 +155,21 @@ public final class GroundCover {
         }
     }
 
-    private static float[] shares(FloraCatalogue cat, Map<String, float[]> mixes, String text) {
-        float[] sum = new float[cat.all.size()];
-        if (text.equals("-")) return sum;
+    /** How much closer the plants of the soil stand where {@code bare} of the ground is sand: at most two and a half times, else a patch of soil would be one bed of flowers. */
+    static float lift(float bare) {
+        return Math.min(2.5f, 1f / (1f - bare));
+    }
+
+    /** Reads a list into {@code sum}, and into {@code lives} which of its plants live on bare sand too; returns the share of sand. */
+    private static float shares(FloraCatalogue cat, Map<String, float[]> mixes, String text, float[] sum, boolean[] lives) {
+        float bare = 0f;
+        if (text.equals("-")) return bare;
         for (String e : text.split("\\s+")) {
+            if (e.startsWith("sand=")) {
+                bare = Float.parseFloat(e.substring(5)) / 100f;
+                if (bare <= 0f || bare > 1f) throw new IllegalArgumentException("sand is a share of 1 to 100 percent: " + e);
+                continue;
+            }
             if (e.startsWith("@")) {
                 int star = e.indexOf('*');
                 float[] m = mixes.get(star < 0 ? e.substring(1) : e.substring(1, star));
@@ -132,8 +181,10 @@ public final class GroundCover {
             int c = e.indexOf(':');
             Species s = cat.byId(e.substring(0, c));
             if (s == null || s.layer != Layer.F && s.layer != Layer.G) throw new IllegalArgumentException("unknown ground plant " + e);
-            sum[s.index] += Float.parseFloat(e.substring(c + 1)) / 100f;
+            boolean both = e.endsWith("~");
+            lives[s.index] |= both;
+            sum[s.index] += Float.parseFloat(e.substring(c + 1, e.length() - (both ? 1 : 0))) / 100f;
         }
-        return sum;
+        return bare;
     }
 }
