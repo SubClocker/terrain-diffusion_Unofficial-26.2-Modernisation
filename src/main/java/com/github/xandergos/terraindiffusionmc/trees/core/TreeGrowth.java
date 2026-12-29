@@ -159,6 +159,11 @@ public final class TreeGrowth {
 
     // ------------------------------------------------------------------ growing
 
+    /** Forgets the ground that the last tree grew on, and with it the world: threads keep their TreeGrowth for as long as they live. */
+    public void letGo() {
+        site = OPEN;
+    }
+
     /**
      * Prepares a new tree. {@code room} is the closeness of neighbours in each sector (0 open, 1 closed forest), or
      * null for a tree in the open; (leanX, leanZ) an extra lean (blocks per block of height) from wind or a slope.
@@ -226,8 +231,10 @@ public final class TreeGrowth {
             lows[i] = h * lerp(open, closed, room[i]);
             low = Math.min(low, lows[i]);
         }
+        // (a green column narrower than its stem's block would be a bare pole: the leaves stand one block out)
+        float least = form.flag("sleeve") >= 1 ? Math.max(0.6f, Math.min(1.1f, 0.25f * h)) : 0.6f;
         for (int i = 0; i < SECTORS; i++) {
-            reach[i] = Math.max(0.6f, form.crown(h, lerp(form.radiusOpen, form.radiusForest, room[i])) * sizeR);
+            reach[i] = Math.max(least, form.crown(h, lerp(form.radiusOpen, form.radiusForest, room[i])) * sizeR);
         }
         float wind = form.flag("wind"), lean = (float) Math.sqrt(leanX * leanX + leanZ * leanZ);
         if (wind > 0 && lean > 1e-4f) {
@@ -983,6 +990,7 @@ public final class TreeGrowth {
     /** {@code leafy} false: a tree without leaves (dead). */
     public void finish(boolean leafy) {
         crownCount = 0;
+        for (int i = 0; i < n; i++) cut[i] = false;
         if (form.arch == TreeForm.Arch.PALM) {
             palm(leafy);
             return;
@@ -1050,6 +1058,7 @@ public final class TreeGrowth {
             close(1, false);
             if (mono()) shoots();
             if (!needles) outline();
+            if (!needles && !bush) vault();
             tufts();
         }
         write(leafy);
@@ -1062,20 +1071,115 @@ public final class TreeGrowth {
             boolean twig = role[i] == LIMB && Math.round(rad[i]) < form.minWood;
             if (dead[i] || role[i] == ROOT || parent[i] < 0 || !drop[i] && (twig || shoot1(i))) continue;
             if (!drop[i] && ny[i] >= 2 && bare(i)) {
-                leaf(nx[i], ny[i] + 1, nz[i]);
-                for (int d = 0; d < 4; d++) leaf(nx[i] + (d == 0 ? 1 : d == 1 ? -1 : 0), ny[i], nz[i] + (d == 2 ? 1 : d == 3 ? -1 : 0));
+                // first where the end points to, face to face with it, so that these leaves stay
+                int p = parent[i], dx = nx[i] - nx[p], dz = nz[i] - nz[p];
+                if (dx != 0) leaf(nx[i] + dx, ny[i], nz[i]);
+                if (dz != 0) leaf(nx[i], ny[i], nz[i] + dz);
+                if (ny[i] >= ny[p]) leaf(nx[i], ny[i] + 1, nz[i]);
+                if (bare(i)) for (int d = 0; d < 4; d++) leaf(nx[i] + (d == 0 ? 1 : d == 1 ? -1 : 0), ny[i], nz[i] + (d == 2 ? 1 : d == 3 ? -1 : 0));
                 if (role[i] == LIMB && had[i] < form.minWood && bare(i)) {
                     rad[i] = form.minWood - 1;
                     continue;
                 }
             }
+            // a thin end of the stem under a single leaf, which will not stay, or under none
+            if (!drop[i] && role[i] == TRUNK && ny[i] >= 2 && had[i] < form.minWood && Math.round(rad[i]) < form.minWood && held(i)) {
+                cut[i] = true;
+                continue;
+            }
             drop[parent[i]] = true;
         }
     }
 
-    private boolean bare(int i) {
-        for (int k = 0; k < 27; k++) if (leafAt(nx[i] + k % 3 - 1, ny[i] + k / 9 - 1, nz[i] + k / 3 % 3 - 1)) return false;
+    /** Whether no leaf but one that stands alone on top is at the end of node i. */
+    private boolean held(int i) {
+        for (int k = 0; k < 27; k++) {
+            int x = nx[i] + k % 3 - 1, y = ny[i] + k / 9 - 1, z = nz[i] + k / 3 % 3 - 1;
+            if (touches(i, parent[i], k) && leafAt(x, y, z) && !(k / 9 == 2 && alone(x, y, z))) return false;
+        }
         return true;
+    }
+
+    /**
+     * The heart of a crown is too dark for leaves: where the limbs leave the trunk of a tree the crown is open from below, and one
+     * sees them run on into the leaves. Without that, blocks of leaves cut the thick limbs off right at the trunk.
+     */
+    private void vault() {
+        if (trunkRadius < 5f || height < 6f) return;
+        float wide = 0;
+        for (float q : reach) wide += q / SECTORS;
+        boolean any = false;
+        // what lies round the ends of limbs stays, so that none of them stands there as a bare stump
+        for (int i = 0; i < n; i++) drop[i] = false;
+        for (int i = 0; i < n; i++) if (!dead[i] && parent[i] >= 0 && rad[i] >= form.minWood) drop[parent[i]] = true;
+        ends(1, 9);
+        for (int i = 0; i < n; i++) {
+            if (dead[i] || role[i] == ROOT || rad[i] < 2.5f || ny[i] < base - 2) continue;
+            float ax = nx[i] - stemX(ny[i]), az = nz[i] - stemZ(ny[i]);
+            if (ax * ax + az * az > 0.3f * wide * wide) continue;
+            // nothing covers the first two blocks of a bough, a twig with leaves neither
+            int p = parent[i];
+            if (role[i] == LIMB && p >= 0 && (role[p] == TRUNK || parent[p] >= 0 && role[parent[p]] == TRUNK)) {
+                for (int k = 0; k < 9; k++) {
+                    int x = nx[i] + k % 3 - 1, z = nz[i] + k / 3 - 1;
+                    for (int y = ny[i] - 1; y <= ny[i]; y++) {
+                        int o = inside(x, y, z) ? grid[cell(x, y, z)] - 1 : -1;
+                        if (!inside(x, y, z) || leaf[cell(x, y, z)] != 1 || o >= 0 && !dead[o] && rad[o] >= form.minWood) continue;
+                        leaf[cell(x, y, z)] = 0;
+                        any = true;
+                    }
+                }
+            }
+            for (int k = 0; k < 9; k++) {
+                int x = nx[i] + k % 3 - 1, z = nz[i] + k / 3 - 1, low = Math.max(Y0, (int) Math.floor(foot(x - centreX, z - centreZ)) - 4);
+                for (int y = low; y <= ny[i]; y++) {
+                    if (!inside(x, y, z)) continue;
+                    int c = cell(x, y, z), o = grid[c] - 1;
+                    // a twig among the leaves carries what hangs on it, and what stands on a limb is above it
+                    if (o >= 0 && !dead[o]) break;
+                    if (leaf[c] == 0) continue;
+                    if (leaf[c] != 1 || depthAt(x, y, z) < 2f) break;
+                    leaf[c] = 0;
+                    any = true;
+                }
+            }
+        }
+        ends(9, 1);
+        if (any) forget();
+    }
+
+    /** Marks the leaves round the ends of thick limbs, on the side they point to. */
+    private void ends(int from, int to) {
+        for (int i = 0; i < n; i++) {
+            int p = parent[i];
+            if (p < 0 || dead[i] || role[i] == ROOT || rad[i] < form.minWood || drop[i]) continue;
+            for (int k = 0; k < 27; k++) {
+                if ((k % 3 - 1) * (nx[i] - nx[p]) + (k / 9 - 1) * (ny[i] - ny[p]) + (k / 3 % 3 - 1) * (nz[i] - nz[p]) < 0) continue;
+                int x = nx[i] + k % 3 - 1, y = ny[i] + k / 9 - 1, z = nz[i] + k / 3 % 3 - 1;
+                if (inside(x, y, z) && leaf[cell(x, y, z)] == from) leaf[cell(x, y, z)] = (byte) to;
+            }
+        }
+    }
+
+    /** Thin ends of a stem that would stand out bare and are left out. */
+    private final boolean[] cut = new boolean[MAX];
+
+    /** Whether the end of a limb, as it is drawn, lies more than half a block away from the next leaf. */
+    private boolean bare(int i) {
+        int p = parent[i];
+        for (int k = 0; k < 27; k++) if (touches(i, p, k) && leafAt(nx[i] + k % 3 - 1, ny[i] + k / 9 - 1, nz[i] + k / 3 % 3 - 1)) return false;
+        return true;
+    }
+
+    /** Whether the end of node i, which grew from p, comes within half a block of the cell number k of the 27 round it. */
+    private boolean touches(int i, int p, int k) {
+        return sq(gap(nx[i] - nx[p], k % 3 - 1)) + sq(gap(ny[i] - ny[p], k / 9 - 1)) + sq(gap(nz[i] - nz[p], k / 3 % 3 - 1)) <= 0.25f;
+    }
+
+    /** How far the end of a step lies from a neighbouring cell along one axis: the end is on the far face of its own cell. */
+    private static float gap(int step, int cell) {
+        float end = 0.5f + 0.5f * step;
+        return Math.max(0, Math.max(cell - end, end - cell - 1));
     }
 
     private boolean pointed;
@@ -1710,6 +1814,7 @@ public final class TreeGrowth {
             }
         }
         if (form.arch == TreeForm.Arch.MULTI) apart();
+        else if (form.arch == TreeForm.Arch.SPREADING) boughs();
         for (int i = 0; i < n; i++) {
             // never thicker than what carries it
             if (parent[i] >= 0 && role[i] != ROOT) rad[i] = Math.min(rad[i], rad[parent[i]]);
@@ -1734,6 +1839,29 @@ public final class TreeGrowth {
         }
         if (all <= 0) return;
         for (int j = 0; j < n; j++) if (drop[j] && rad[j] >= form.minWood) rad[j] = Math.max(rad[j], Math.min(Wood.MAX_BRANCH, 0.92f * below * (float) Math.sqrt(pipe[j] / all)));
+    }
+
+    /**
+     * What leaves a thick trunk as a limb begins with two fifths of its width and thins out along its way, so that the trunk does
+     * not break off into twigs. A short limb begins thinner: it has to be down to a twig where it ends.
+     */
+    private void boughs() {
+        for (int i = 0; i < n; i++) {
+            int p = parent[i];
+            if (dead[i] || role[i] != LIMB || p < 0 || role[p] != TRUNK || rad[p] < Wood.MAX_BRANCH || rad[i] < form.minWood) continue;
+            int steps = 0;
+            for (int q = i; q >= 0; q = onward(q)) steps++;
+            float r = Math.min(Wood.MAX_BRANCH, 0.42f * rad[p]);
+            if (steps < 9) r = Math.min(r, form.minWood * (float) StrictMath.pow(1.4, steps - 1));
+            for (int q = i; q >= 0 && r > rad[q]; q = onward(q), r *= 0.87f) rad[q] = r;
+        }
+    }
+
+    /** Where the limb goes on from node q: to the one that feeds most; -1: nowhere. */
+    private int onward(int q) {
+        int next = -1;
+        for (int j = q + 1; j < n; j++) if (parent[j] == q && role[j] == LIMB && !dead[j] && (next < 0 || pipe[j] > pipe[next])) next = j;
+        return next;
     }
 
     /** Stems of one stool that touch: only one of them can be wider than a block there. */
@@ -2236,12 +2364,15 @@ public final class TreeGrowth {
             }
         }
         // wood that shows hangs on wood that shows
-        for (int i = n - 1; i >= 0; i--) hidden[i] = leafy && !dead[i] && (Math.round(rad[i]) < form.minWood && role[i] == LIMB || shoot1(i));
+        for (int i = n - 1; i >= 0; i--) hidden[i] = leafy && !dead[i] && (Math.round(rad[i]) < form.minWood && role[i] == LIMB || shoot1(i) || cut[i]);
         for (int i = n - 1; i >= 0; i--) if (!dead[i] && !hidden[i] && parent[i] >= 0) hidden[parent[i]] = false;
         for (int i = 0; i < n; i++) {
             if (dead[i]) continue;
             int x = nx[i], y = ny[i], z = nz[i], c = cell(x, y, z);
-            if (leaf[c] == 2) continue;   // inside the trunk
+            if (leaf[c] == 2) {   // inside the trunk
+                hidden[i] = true;
+                continue;
+            }
             int r = Math.max(1, Math.min(Wood.MAX_BRANCH, Math.round(rad[i])));
             if (hidden[i]) continue;
             r = Wood.BRANCH_RADII[Wood.branchClass(r)];
@@ -2264,6 +2395,7 @@ public final class TreeGrowth {
             forget();
             close(0, true);
             close(1, true);
+            cover();
         }
         for (int i = 0; i < leafCount; i++) {
             int c = leafCells[i];
@@ -2278,6 +2410,91 @@ public final class TreeGrowth {
         }
         for (int i = 0; i < woodCount; i++) leaf[cell(wx[i], wy[i], wz[i])] = 0;
         // wood marks are cleared above, leaf marks at the next start
+    }
+
+    /**
+     * The last of all: an end of a limb that shows and has lost its leaves on the way gets one where it points to. Where there is
+     * no room for one, at a wall or before another limb, the end is taken off again, and what bore it may be the next.
+     */
+    private void cover() {
+        for (int i = 0; i < n; i++) drop[i] = false;
+        for (int i = 0; i < n; i++) if (!dead[i] && !hidden[i] && parent[i] >= 0) drop[parent[i]] = true;
+        for (int i = n - 1; i >= 0; i--) {   // (what a limb bears comes after it)
+            int p = parent[i];
+            if (p < 0 || dead[i] || hidden[i] || drop[i] || role[i] == ROOT || ny[i] < 2) continue;
+            boolean bare = true;
+            for (int k = 0; k < 27 && bare; k++) {
+                int x = nx[i] + k % 3 - 1, y = ny[i] + k / 9 - 1, z = nz[i] + k / 3 % 3 - 1;
+                bare = !(touches(i, p, k) && inside(x, y, z) && leaf[cell(x, y, z)] > 2);
+            }
+            for (int d = 0; d < 3 && bare; d++) {
+                int x = nx[i] + (d == 0 ? nx[i] - nx[p] : 0), y = ny[i] + (d == 2 ? ny[i] - ny[p] : 0), z = nz[i] + (d == 1 ? nz[i] - nz[p] : 0);
+                if (x == nx[i] && y == ny[i] && z == nz[i] || !inside(x, y, z) || leafCount >= leafCells.length || !site.free(x, y, z) || y < site.ground(x, z)) continue;
+                int c = cell(x, y, z);
+                if (leaf[c] != 0) continue;
+                leaf[c] = 3;
+                leafCells[leafCount++] = c;
+                bare = false;
+            }
+            if (!bare || role[i] != LIMB && ny[i] > ny[p]) continue;   // (of a stem only a piece that lies)
+            hidden[i] = true;
+            leaf[cell(nx[i], ny[i], nz[i])] = 0;
+            for (int k = 0, m = 0, all = woodCount; k < all; k++) {
+                if (wx[k] == nx[i] && wy[k] == ny[i] && wz[k] == nz[i]) {
+                    woodCount--;
+                    continue;
+                }
+                wx[m] = wx[k];
+                wy[m] = wy[k];
+                wz[m] = wz[k];
+                w[m++] = w[k];
+            }
+            drop[p] = false;
+            for (int j = p + 1; j < n && !drop[p]; j++) drop[p] = parent[j] == p && !dead[j] && !hidden[j];
+        }
+        // no block of leaves by itself: it gets up to three beside it and makes a tuft
+        for (int i = 0, m = leafCount; i < m; i++) {
+            int c = leafCells[i], x = c % W - RX, z = c / W % W - RX, y = c / (W * W) + Y0;
+            if (leaf[c] < 3 || leaf[c] > 8 || y < 1) continue;
+            boolean lone = true;
+            for (int k = 0; k < 27 && lone; k++) {
+                int ax = x + k % 3 - 1, ay = y + k / 9 - 1, az = z + k / 3 % 3 - 1;
+                lone = k == 13 || !inside(ax, ay, az) || leaf[cell(ax, ay, az)] < 3;
+            }
+            if (!lone) continue;
+            if (leaf[c] == 8) {
+                leaf[c] = 0;   // the last one that lives so far from the wood
+                continue;
+            }
+            beside(c, 3);
+        }
+        // and none on top of the crown by itself, like a chimney: it goes, or gets others beside it where wood under it would show
+        if (form.arch == TreeForm.Arch.LEADER || mono()) return;
+        for (int i = 0, m = leafCount; i < m; i++) {
+            for (int c = leafCells[i]; c >= 0 && leaf[c] > 2 && lone(c); c -= W * W) {
+                boolean holds = true;   // what is under it keeps a leaf face to face without it
+                for (int d = 0; d < 4 && holds; d++) holds = leaf[c - W * W + SIX[d]] < 2;
+                for (int k = 0; k < 18 && !holds; k++) holds = leaf[c + k % 3 - 1 + (k / 3 % 3 - 1) * W - k / 9 * W * W] == 2;
+                if (holds) {
+                    beside(c, 2);
+                    break;
+                }
+                leaf[c] = 0;
+            }
+        }
+    }
+
+    /** Puts up to so many leaves round one, in its layer. */
+    private void beside(int c, int most) {
+        int x = c % W - RX, z = c / W % W - RX, y = c / (W * W) + Y0;
+        if (leaf[c] >= 8) return;
+        for (int d = 0, turn = (int) (4 * rnd(x + 50 * y, z, 413)); d < 4 && most > 0; d++) {
+            int s = d + turn & 3, ax = x + (s == 0 ? 1 : s == 1 ? -1 : 0), az = z + (s == 2 ? 1 : s == 3 ? -1 : 0);
+            if (!inside(ax, y, az) || leafCount >= leafCells.length || leaf[cell(ax, y, az)] != 0 || !site.free(ax, y, az) || y < site.ground(ax, az)) continue;
+            leaf[cell(ax, y, az)] = (byte) (leaf[c] + 1);
+            leafCells[leafCount++] = cell(ax, y, az);
+            most--;
+        }
     }
 
     /**

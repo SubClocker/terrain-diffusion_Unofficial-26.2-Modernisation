@@ -1,6 +1,15 @@
 package com.github.xandergos.terraindiffusionmc.mixin;
 
+import com.github.xandergos.terraindiffusionmc.world.LeftUndone;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
+import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Aquifer;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
@@ -68,6 +77,21 @@ public class NoiseBasedChunkGeneratorMixin {
         if (com.github.xandergos.terraindiffusionmc.world.SeaLevelShift.isOurs((NoiseBasedChunkGenerator) (Object) this)) {
             com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveCarver.ahead(chunk);
         }
+    }
+
+    /** The land for the biomes and the rock of a chunk is asked for before anything of them is placed ({@link LeftUndone}). */
+    @WrapMethod(method = "doCreateBiomes")
+    private void terrainDiffusionMc$biomes(Blender blender, RandomState random, StructureManager structures, ChunkAccess chunk,
+                                           Operation<Void> original) {
+        if (SeaLevelShift.isOurs((ChunkGenerator) (Object) this)) LeftUndone.land(chunk.getPos(), 0);
+        original.call(blender, random, structures, chunk);
+    }
+
+    @WrapMethod(method = "doFill")
+    private ChunkAccess terrainDiffusionMc$rock(Blender blender, StructureManager structures, RandomState random, ChunkAccess chunk,
+                                                int cellMinY, int cellCountY, Operation<ChunkAccess> original) {
+        if (SeaLevelShift.isOurs((ChunkGenerator) (Object) this)) LeftUndone.land(chunk.getPos(), 1);
+        return original.call(blender, structures, random, chunk, cellMinY, cellCountY);
     }
 
     /** Before the surface rules: take loose blocks off eroded cliff faces (see {@link com.github.xandergos.terraindiffusionmc.worldgen.LooseBlocks}). */

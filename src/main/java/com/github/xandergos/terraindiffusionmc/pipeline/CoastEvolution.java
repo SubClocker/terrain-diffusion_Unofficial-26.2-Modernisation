@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
+import com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor;
 import com.github.xandergos.terraindiffusionmc.world.WorldGlacial;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldTectonics;
@@ -179,6 +180,7 @@ final class CoastEvolution {
             float[] d = CACHE.get(k);
             if (d != null) return d;
         }
+        InfiniteTensor.beforePiece.run();
         long t = System.nanoTime();
         float[] d = compute(p, bi, bj);
         NANOS.add(System.nanoTime() - t);

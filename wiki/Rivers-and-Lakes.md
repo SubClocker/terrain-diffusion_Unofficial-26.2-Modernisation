@@ -211,7 +211,10 @@ Channel width and depth follow hydraulic geometry laws of real rivers, scaled up
   reaches in the United States the width at each gauge's median flow is `7.09 x Q^0.42` (R² 0.61, all kinds of bed
   together; Chang and others 2023, [arXiv:2312.11476](https://arxiv.org/abs/2312.11476), table 9). That is the ordinary flow, not the bankfull one this law gives, so it does not test the law; a
   comparison with measured bankfull widths of rivers in sand and gravel is still to be made.
-- **Depth at the centre line:** `D = Q^0.45` metres.
+- **Depth at the centre line:** `D = Q^0.45` metres. That is two to four times what real rivers of that flow have, on purpose:
+  at scale 8 a block is 3.75 m, and a river of 40 m³/s with its true depth would be half a block deep. Outer bends are scoured to
+  about one and a half times to twice that again (Beck 1988, see the bed below), as real ones are. Below sea level the world's heights are squeezed,
+  so a number such as −250 m in the height data under a large river near its mouth stands for 14 blocks of water, which are about 50 m of its bed.
 - **Valley:** the ground beside the channel is reshaped out to where the valley's sides meet it, at most 420 m (see
   [Flood plain and valley sides](#flood-plain-and-valley-sides)).
 
@@ -220,14 +223,19 @@ Channel width and depth follow hydraulic geometry laws of real rivers, scaled up
 | 2.5 (smallest drawn) | 13 | 1.5 | 1 | 3 | 0.4 |
 | 10 | 25 | 2.8 | 2 | 7 | 0.8 |
 | 40 | 51 | 5.3 | 3 | 14 | 1.4 |
-| 100 (deltas from 120) | 80 | 7.9 | 5 | 21 | 2.1 |
+| 100 | 80 | 7.9 | 5 | 21 | 2.1 |
 | 200 | 126 | 10.9 | 8 | 33 | 2.9 |
 | 500 | 228 | 16.4 | 15 | 61 | 4.4 |
 | 1000 | 357 | 22.4 | 24 | 95 | 6.0 |
 | 5000 | 1017 | 46.2 | 68 | 271 | 12.3 |
 
 Whatever the numbers round to, **every channel is at least two blocks wide and holds at least one block of water**, so
-no column of ground is left standing across a river where its level steps down a block.
+no column of ground is left standing across a river where its level steps down a block. Depths under the sea are squeezed when
+heights become blocks, so that the oceans fit into the world (the first block is 7 m, the next 9 m); the bed of a river is not:
+at sea level too it is as many blocks deep as its depth in metres makes at the world's scale. A strip one block wide
+beside each bank is one block deep there, so that who swims can wade out, and the bar where the channel runs out over the sea bed stays a block under
+the water. (Worlds made before keep the single block at sea level that their rivers have, except in a new delta: no step in a bed where new land
+meets old.)
 
 ## The shape of the channel
 
@@ -311,6 +319,13 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
   ground stays as high as under its guide (1.5 m either way at scale 8), and at most half the way to its neighbour or
   to another stretch of itself. Where two still come too near, both swing less until they do not. Older worlds keep the
   courses they have (`feature_versions` key `brooks`).
+- **Through shallow ponds, in worlds made after preview 39.** A brook that comes to a small pond ends at its shore, and the
+  one that flows out begins on the other side. The pond between them stands in blocks only where it is about a block deep;
+  many are shallower, and there the brook used to end at dry ground and begin again some hundred blocks further on. Now a channel
+  leads through: from where the water comes in to where it goes out, over the deepest ground, in the bends of a stream on
+  level land. Where several brooks come in, the smaller ones join the largest. Where the pond is deep enough to stand by
+  itself there is no channel. Older worlds keep their dry stretches, so that no edge runs through a pond half explored
+  (`feature_versions` key `brooks`, 2 in new worlds).
 - **How the bends were checked** (scale 8, 3.75 m a block). *Real ground* here is 30 m ground from the terrain model,
   recorded in three test worlds, in cells of 7.7 km. *Made-up ground* is plain noise, without the model; it was used
   where more places were wanted than are recorded.
@@ -364,21 +379,34 @@ Where a tributary joins a river:
 
 Where a river reaches the open sea:
 
-- **Deltas.** A river carrying at least **120 m³/s** that ends in the sea (not as a tributary) builds a delta in 7 out
-  of 10 cases. It is grown by a small reduced-complexity model after pyDeltaRCM (Liang, Voller and Paola 2015; Moodie et
-  al. 2021): parcels of water and sand walk from the river's last kilometre or two (0.9 to 2.5 km before the coast, about
-  8 channel widths) out over the shallow sea, drop sand where the flow is slow and scour where it is fast, until the
-  river has split around its own bars. Waves of an open sea smooth it. The channels that come of it carry the river to the
-  sea, each as wide as its share of the water makes it, and **all mouths together carry what the river brings**: a channel
-  that finds no way to the sea leaves its share to the others. Every mouth runs on into the sea between low banks of its
-  own sediment (a **lobe**), up to 1.5 km long and shorter for smaller shares, while the sea is shallower than 25 m.
-- **Simple deltas.** Where the model finds no channel to the sea, and from 40 m³/s on with
-  `worldgen.river_deltas_rcm=false`, the river splits 1.2 to 5 km before the coast (about 18 channel widths): one or two
-  distributaries (one in 4 out of 10 deltas, else two), each with a quarter of the water, fan out at 26° to 42° and bend
-  down the slope of the plain to their own mouths. The main channel keeps the rest, which is all of it where the coast
-  leaves no room for a distributary.
+- **Deltas.** From about **40 m³/s** on, a river that ends in the open sea builds land at its mouth. How much, and of what
+  shape, is not drawn by lot: it follows from three things at that mouth, the river's sand, the waves and the tide. See
+  [How a delta grows](#how-a-delta-grows).
+- **The older deltas** come back with `worldgen.river_deltas=false`: from 120 m³/s a small model after pyDeltaRCM (Liang,
+  Voller and Paola 2015; Moodie et al. 2021), and from 40 m³/s on with `worldgen.river_deltas_rcm=false` one or two arms with a
+  quarter of the water each. In both, chance decides whether a river has a delta (7 out of 10).
+- **Worlds made before the new deltas** get them mouth by mouth. The first time the land at a river mouth is asked for, by the
+  game or by the explorer, the mod looks whether a chunk within reach of its delta is already saved, or a settlement, port,
+  monastery, castle, light or road. If so, that mouth keeps the form it had, for good: no edge runs through a delta that has
+  been half explored, and no arm through a town. Otherwise it gets the new delta. The answers stand in the world's folder, in
+  `terrain-diffusion/river_mouths.txt`; do not edit or delete that file. A new world has the new deltas everywhere and does
+  not have the file.
+- **Kept with the world.** To find the river that ends in a cell takes some seconds, to grow its delta some more. Both are
+  worked out once and kept in `terrain-diffusion/deltas/` in the world's folder: a file of about 30 to 110 KB for each large
+  mouth, and one small file for all the cells that might have had one and have none. A check number stands for what they were
+  made from: the build of the mod, the world's settings and the drainage network about the mouth. If that no longer fits, or a
+  file is damaged or gone, the delta is grown anew. A game that ends while a file is written leaves the older one. The folder
+  may be deleted.
 - **Estuaries.** Every other river mouth widens into an estuary: the channel funnels out to three times its width
-  over its last kilometre or more (at least eight channel widths).
+  over its last kilometre or more (at least eight channel widths). A river is laid cell by cell, 7.7 km to a side, and the cell above
+  the mouth's knows nothing of the mouth. In worlds made after preview 39b it therefore comes over the cell's edge as wide as it
+  was, and widens only behind it, no faster than an estuary does at its steepest (from one to three times its width over a kilometre,
+  or over eight channel widths where that is more). A river that has little way left behind the edge ends in a narrower mouth. In older worlds
+  the two sides of such an edge do not fit: one river in 73 cells of real ground was 968 m wide on one side and 394 m on the other,
+  with a wall about 80 blocks long and up to 18 blocks high (`feature_versions` key `brooks`, 3 in new worlds). The aim for the
+  mended place was no step over two blocks along the edge that the ground beside the river does not have too (met), and no lone column
+  standing two blocks off both its neighbours in the strip where there were eleven (missed: there is one; of all strips of that size
+  and slope in the 64 tiles round it 3.4 % have at least one).
 - **Tidal reaches wind.** Where a river has to run on over flat land at sea level to reach the open sea, it does so along
   a sine-generated curve (Langbein and Leopold 1966) about twelve widths long, each bend with a length and swing of its
   own, not in a straight line.
@@ -388,12 +416,23 @@ Where a river reaches the open sea:
   600 m wide (less where it is higher) and 4 m high, or as high as the stream cuts down on a steep coast. Behind
   a higher or wider strip the stream ends in its pool. Water below sea level that reaches the sea, or is at least 960 m long
   (a lagoon), is a river's end like the sea itself, by the same test that beaches and mudflats use.
+- **Outlets of lagoons.** Where low sand shuts a lagoon off from the sea on all sides, a river of 40 m³/s or more that ends in
+  it keeps one outlet open. The water that comes in has to leave. The outlet runs where the strip is lowest over the whole
+  width of the channel, so it keeps off the foot of a hill beside it where there is room. It is as wide as a river with the
+  water of all the large rivers that end in the lagoon there. In the middle it is at least 6 m deep,
+  two blocks at scale 8, and it goes down gently from the beds of the lagoon and the sea on both sides. It is a river like any
+  other: it has a current down to the sea, pushes boats and swimmers, sounds, and is on the explorer's map. In the lagoon
+  itself the water stands like the sea's. The strip may be 4 m high and count for up to 1,500 m, each metre of way counted
+  once more for every metre of height; behind a higher or wider one the lagoon stays closed. (These limits are this mod's
+  own.) In an older world an outlet comes only at mouths that may get a delta (see above).
 - **Inland deltas.** A river of at least 15 m³/s that ends in a lake or on a salt pan sometimes (about one in three)
   spreads into braided threads fanning out over its last kilometre or so.
 - Where a river still standing over the sea passes a small inlet that its channel cuts into, a bank as high as its water
   keeps it in. It flows out at its mouth only.
 - At the mouth the water comes down smoothly to sea level over the last few channel widths, so the river meets the
-  shore without a bank holding it up.
+  shore without a bank holding it up. The ground beside it may be cut less deep by the shore (8 m) than inland (about 23 m);
+  in worlds made after preview 39b the one passes into the other over 100 m or half the river's width. Before, that change was a
+  step, and a line one block wide ran straight across the valley's sides there.
 - **Steep coasts.** A river held up behind a rise of the coast cuts down through it, at 0.8 % at most from the sea up,
   but never deeper than a river of its size cuts: about 2.5 m for 0.05 m³/s, 6 m for 1 m³/s, 13 m for 10 m³/s and 35 m
   for 100 m³/s. (This table is a choice of this mod: 1.5 to 6 m that its water lies below the ground anyway, and four times the depth of its
@@ -403,6 +442,98 @@ Where a river reaches the open sea:
 - **Mouth bar.** Over its last three widths the channel shoals to 40 % of its depth, the depth at which the bar a
   river drops at its mouth stops growing (Edmonds and Slingerland 2007). Beyond the shore it fades into the sea bed over
   up to four widths and spreads to 1.8 times its width on the way, instead of ending in a trench.
+
+### How a delta grows
+
+*For preview 39.*
+
+**The three forces.** River, waves and tide are the corners of Galloway's triangle, as Seybold, Andrade and Herrmann (2007)
+describe it: a delta ruled by its river has many arms with a lobe at each, one ruled by waves a smooth shore of beaches bulging out
+round one or two mouths, one ruled by the tide a funnel full of long islands. None is chosen. All three act at once, each as strong
+as it is at that mouth, so most deltas are mixed, as on Earth.
+
+- **The river's sand.** Its load follows from the basin above the mouth: `Qs = 0.02 · Q^0.31 · A^0.5 · R · max(T, 2)` kg/s, with
+  the water Q (km³ a year), the area A (km²), the height R of the highest ground in it (km) and the mean temperature T (°C). This
+  is the form of the equation as in the program HydroTrend; the constants are from general knowledge. 15 % of the load is taken as
+  sand that stays at the mouth.
+- **The waves.** Their energy by direction comes from the wind and the open water before that coast, and what they carry along the
+  shore from the same formula, `K H^(12/5) cos^(6/5)φ sin φ`, both as in the mod's coastline evolution
+  ([[Terrain and Scales|Terrain-and-Scales]]).
+- **The tide.** What counts is the water it moves through the river's lowest reach against the river's own. It gets further up a
+  flat river than a steep one, so the river's own slope decides together with the range of the tide.
+
+**Growth.** The river's sand of 6,000 years, about the time the sea has stood at its level, is set down over water of 10 m mean
+depth, on a grid of 128 x 128 cells of 45 to 190 m. Step by step
+
+1. every mouth sets down its share ahead of it, a part of it as splays in the shallow bays beside the arm;
+2. the waves carry new sand along the shore, not in the shadow of the land; the old coast does not wear;
+3. the mouth moves on with its shore and bends away from the land behind it;
+4. an arm that has run about eleven widths and whose sand is more than the waves there can carry off forks round the bar before its
+   mouth. Every fork halves the sand, so the forks end by themselves where the waves have the better of it. With a strong tide the
+   arms fork at a narrow angle and run on side by side;
+5. the river breaks out to a nearer bay where the way to its mouth has become more than twice as long, and arms that get less than
+   12 m³/s, or run side by side without room for land between them, silt up.
+
+**Banks.** At the end every arm that still runs gets its banks, from the head of the delta down to a width and a half before its
+mouths: land of about 0.7 of the arm's width on either side, at least 1.3 cells of the grid, wider here and narrower there. A river keeps its banks
+as long as it runs, because every flood sets mud down beside it. In the steps above an arm could leave a tongue of sand narrower than its own bed,
+and the waves could wear its sides off once its mouth had moved on; at the largest mouth looked at with the real terrain models an arm
+crossed two kilometres of open sea that way and ran into the land again. The banks are mud, without a beach, and as old as the
+arm is there. A bay they shut off stays as a lagoon, a gap of fewer than 12 cells silts up, and where they would shut the mouth of
+another arm its way out to sea stays open; an arm whose whole way out lies on land that others have built silts up. The widths are the
+mod's own setting.
+
+**No cliffs on it.** In planet worlds low land beside the sea rises to a cliff where the planet marks its coast as cliffed. The bars of a
+delta are such low land, but laid down by the river: the delta hands on how much of the ground is the river's, and there the
+rise is taken back, coming in over the delta's landward edge. The dunes that stand behind a beach are taken back in the same way
+wherever the delta's shore is mud; where the waves have piled up sand, the delta has its own low beach ridges. Where the river comes down through a long
+lagoon, the part of it beside the delta is filled up as well; the filling ends in an uneven shore. Long islands in a wide arm stand up to one block above the rest.
+
+Above its arms the river runs as wide and as deep as its water makes it. It does not funnel out over its last kilometre as it does at
+an estuary, for the sea it once widened towards is land now.
+
+**The last way to the first fork, in worlds made after preview 39.** Rivers cross the edge between two cells of the router straight, so
+that both sides meet, and the short piece from there to the first fork had kept a corner at either end. Its course is now a
+running mean of itself over about its own width. The brooks that ended on the old shore and run on over the new land wind like other
+brooks (see *Bend by bend* above). And the low bank that rivers build beside them no longer ends in a step where a river at the
+sea's level runs along such an edge. Worlds made with preview 39 keep what they have (`feature_versions` key `deltas`: 1 there, 2 in
+worlds of preview 39b, 3 in new worlds). In still older worlds a mouth that has its delta from preview 39 keeps it as it is, and one that is first asked for later
+gets the new form; `river_mouths.txt` holds the number of the form for each mouth.
+
+**Brooks beside that stretch.** Before its delta grew, the river there was up to three times as wide, and the brooks ended on that wider
+river's bank. In worlds made after preview 39b they run on, in bends, to the water of the river as it is. In older worlds, and at mouths decided
+before, they stop short of it: at the largest mouth looked at three brooks did, by 17, 78 and 88 blocks. A brook in a cell beside the mouth's,
+whose way on over the new land would leave its cell, runs to the large river near by for the same reason; there was one, 89 blocks off.
+
+All mouths together carry what the river brings. Where waves could carry off more than six times the river's sand it builds nothing.
+Of two mouths close together the larger river has the delta.
+
+**Ground.** The new land is low. Natural levees one to two metres high run along the arms; the basins between them lie about at the
+water's level, lowest in the middle. Long shallow hollows follow the old shorelines, where bays were shut off, with a lake here and
+there. Where waves rule, every old shoreline is still there as a beach ridge, about 230 m from the next, with a wet hollow behind it. Arms that silted up lie on the older ground as long, bent
+lakes. The rest of their course is marsh, beside the lake as wide as the arm was, further away narrower and in pieces, with willow,
+alder or swamp trees closing in from the sides; near the younger arms their mud has covered it. The valley floor behind the old coast belongs to the plain up to where the ground rises. Before the
+shore lies a shallow platform, then the delta's front. With a strong tide the arms widen towards the sea
+as funnels: at its mouth an arm is as many times wider as the tide's water is more than the river's own, and that falls to a third
+over every fifth of the delta's length further up. Long islands lie along the stream in them.
+
+**Water.** Every arm runs by its share of the river's water over its own width and depth, some 0.2 to 0.4 m/s, slower where a strong
+tide has widened it, and slows to the coast as every river does (see [The river current](#the-river-current)). Bald
+cypress, nipa and mangroves, which can stand in water, grow in an arm only within two blocks of its bank.
+
+**Plants** follow the height above the arm, the age, the salt and the climate: see [[Biome Selection|Biome-Selection]], *Deltas*.
+
+**Check.** On 60 large rivers of the Earth, with rough figures for their water, sand, waves and tide from general knowledge, the rule
+names the main force right for 44, and the main or the second one for 49. In the two test worlds with the real terrain models (205
+mouths from 40 m³/s, coarse relief) 25 % of the mouths are ruled by their river, 73 % by waves and 1 % by the tide; from 500 m³/s 68, 29
+and 3 %. The numbers of the growth (angles, eleven widths, 15 % sand, 10 m of depth, the 0.3 to 1.2 m of basins and levees) are this
+mod's own, set by eye against maps of real deltas.
+
+**Sources.** Seybold, H., Andrade, J.S. and Herrmann, H.J. (2007), *Modeling river delta formation*,
+[arXiv 0711.3283](https://arxiv.org/abs/0711.3283); tides and the loops of arms: [arXiv 2108.04151](https://arxiv.org/abs/2108.04151);
+the program HydroTrend, [hydrosedload.c](https://github.com/kettner/hydrotrend/blob/master/hydrosedload.c) (MIT licence, the form of
+the equation only); the three kinds and their mixtures: [EarthSurface, deltaic
+systems](https://github.com/TristanSalles/EarthSurface/blob/master/docs/deltaicsystems.rst).
 
 ## Lakes and salt pans
 
@@ -495,6 +626,9 @@ mobs, in main rivers, tributaries and small streams alike.
   the banks; riffles run quicker than the mean, pools slower. With height above the bed it follows a one-sixth power
   law.
 - **Near the sea** a large river slows: the sea's level reaches inland and the section grows (the backwater).
+- **At sea level** a river runs on to the coast. Its water does not fall there any more, so its speed follows from the water it
+  carries and its width and depth alone. Over the last eight widths before the coast the sea takes over and the current falls to a
+  quarter. Only the open sea, lakes and cut-off loops stand still.
 - **After rain** the discharge rises, up to 12 times in a brook and 3 times in a large river, and the speed with its
   power 0.34 (Leopold and Maddock 1953). The rain of the last ten minutes where you are counts.
 - **Lakes are still.**
@@ -507,6 +641,16 @@ mobs, in main rivers, tributaries and small streams alike.
 | River | 150 m³/s, 0.08 % | 1.4 m/s | 2.6 m/s | 2.7 / 5.1 blocks/s | sprinting / no |
 | Large lowland river | 1500 m³/s, 0.012 % | 1.5 m/s | 2.5 m/s | 3.1 / 4.9 blocks/s | sprinting / no |
 | Gorge with rapids | 120 m³/s, 2 % | 2.6 m/s | 5.3 m/s | 5.3 / 10.5 blocks/s | no / no |
+
+That is mid-stream in rivers of a textbook's form. In a world, over all of the water from bank to bank (368,000 river columns
+in fourteen places of one world, 3.75 m a block, at the mean flow), half of the columns run slower than the first number and
+one in twenty faster than the second:
+
+| Width | Nearly level (under 0.03 %) | 0.2 to 1 % | 1 to 4 % | Steeper than 4 % | Fastest column |
+|---|---|---|---|---|---|
+| Brooks, under 12 m | 0.18 / 0.44 m/s | 0.30 / 0.56 m/s | 0.30 / 0.56 m/s | 0.48 / 0.76 m/s | 2.9 m/s |
+| Tributaries, 30 to 80 m | 0.62 / 1.64 m/s | 1.14 / 1.76 m/s | 1.44 / 2.18 m/s | 1.98 / 2.74 m/s | 3.4 m/s |
+| Rivers, 80 to 250 m | 1.08 / 2.02 m/s | 1.22 / 2.22 m/s | 1.48 / 2.30 m/s | 1.70 / 2.36 m/s | 3.1 m/s |
 
 **What it does to you.**
 
@@ -560,6 +704,16 @@ this out again in the background, around each player and wherever frost would fr
   walls](#wakes-behind-rocks-piers-and-walls).
 - **Falling water.** Where the surface drops by one or more blocks, a sheet of water curves over the edge and falls, white
   as the river above it at first and whiter as it falls.
+  With Photon the upright sides of the falling water are a curtain too: clear at the lip, with a few white threads, closed
+  but for gaps further down, all froth where it goes into the pool. What the river carries over the lip in one moment stays
+  together on its way down, so the pattern falls as a body falls (after h blocks at the root of v0² + 2 g h, 7.7 blocks a
+  second below a three-block step) and is drawn out as it gets faster, for one block or for ten. It runs on round the
+  corners of the blocks. Water poured from a bucket stays as the pack draws it.
+  The blocks' corners are not seen: the sheet is drawn smooth, through the blocks of the curtain, rounded where the lip has a
+  corner, and its threads run on round it. Where it turns away from the sun its light fades. From below, its upper edge is one level line; the river's small waves do not move
+  it. In the gaps the ground behind the fall shows, dark under a film of water. At the lip itself, where the river's own deep
+  water stands behind, the sheet is whole and has the river's colour. From the river above the lip the curtain is not seen:
+  the water darkens over the last block, breaks white along the edge and runs over it out of sight.
 - With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
   shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
   *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.
@@ -599,18 +753,23 @@ How it is worked out:
 - **The mod's own rapids** count too: the bare rock that parts the water there and the boulders piled in it.
 - **A wall across the whole river** piles the water up and leaves it slow and without foam below.
 
-Wakes are shown up to about 56 blocks from you, for the nearest 400 things. They fade in, nearest first, and when the river
+Wakes are shown up to 28 blocks from you, or up to 38 or 56 if you choose so, for the nearest 400 things. They fade in, nearest first, and when the river
 rises or you build in it they run into their new shape. Eddies too small to be seen from where you stand are left out.
 
-*Wakes in Rivers* in **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves** (config key `river_wakes`,
-on by default) turns them off. The current is weaker behind things either way: that belongs to the world, not to the picture.
+*Wakes in Rivers* in **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves** (config key `river_wakes`)
+says how far they are drawn: Near 28 blocks (the default), Medium 38, Far 56, fading out over the last fifth; Off draws none.
+In a river full of rocks a shorter reach is cheaper. The current is weaker behind things either way: that belongs to the
+world, not to the picture.
 Without a shader pack there are none yet. Boats, players and animals make none, and lakes and the sea have none: there the
 water does not run.
 
 **What it costs.** They are worked out on a thread of their own, some tenths of a second to a few seconds of work for a river
 full of rocks each time you come to a new stretch. On the graphics card they should take some tenths of a millisecond a frame at
 full HD where wakes fill the view, and nothing where nothing stands near; that is an estimate from a software renderer, not
-measured on a card.
+measured on a card. In the game itself, tested without a graphics card in a river with 400 rocks, a frame took this much more
+processor time than without wakes (the range of the median in brackets): Near about 4 % (3.5 to 5.4), Medium 5.3 % (3.9 to
+6.0), Far 6.1 % (5.6 to 7.4). The aim was no more than 5 %: Far is over it, for Medium that is not decided, and for Near it is
+not proven either. How it is on a real card is not known.
 
 ## Trees and riverside forest
 
@@ -635,6 +794,10 @@ Each world keeps the river generation of the terrain version it was created with
 | 3 | Natural rivers: smooth bends and meanders, cut a little into the valley floor, width `6 x Q^0.5` and depth `Q^0.45`, shaped beds (pools, point bars, braided reaches), natural banks and levees, deltas and estuaries, fewer closed basins so nearly all rivers reach the sea, gorges through low ridges (up to 40 m) |
 | 4 (new worlds) | Everything on this page: streams from 2.5 m³/s, wider channels, basins up to 4000 km, water gaps, rivers running on to the open sea over low ground, worn-down confluences and scour pools, whole-shape braid bars, dressed beds with rocks, driftwood and plants, no trees in channels |
 
+Deltas are the one thing of these that an older world can still get, and only where nothing is made or built yet: see
+[River mouths](#river-mouths-deltas-and-estuaries). That holds for worlds of terrain version 4 and later; those of
+versions 1 to 3 keep the mouths they have (`feature_versions` key `deltas`).
+
 ## Known limitations
 
 - **Rivers in terrain version 4 are still being refined.** Fixes in progress (river courses through lakes,
@@ -649,6 +812,35 @@ Each world keeps the river generation of the terrain version it was created with
 - The current is only applied where the terrain tile is already loaded, and only by a server running the mod.
 - The bed dressing, rocks, driftwood and plants are not versioned like the river courses: an update that changes them
   applies to new chunks of every terrain version 4 world.
+- To look into after preview 39: the raw ground, before any river or delta, depends by a hair on the window it is worked
+  out in. On made-up test ground 57 of 313,600 pixels differed, by less than 0.0001 m, and on nearly flat land 8,622, by
+  less than 0.004 m. Where such a height lies right at the edge between two blocks, two neighbouring tiles could disagree
+  by a block. At scale 8, on ground with normal slopes, none of 589,824 blocks did; scale 4, flat land and the ground of
+  the real models have not been counted yet.
+- Lagoons: the outlet is looked for only within the drainage cell (7.7 km) of the river's mouth, and the lagoon's shores only up to
+  3.8 km beyond it; a lagoon that runs on further counts as open. Two large rivers that reach the same lagoon in different
+  cells may cut an outlet each. Lagoons with two outlets exist, so this stays. In older worlds the outlet is one block deep.
+  Rivers under 40 m³/s cut none. A river that ends in a lagoon builds no delta in it.
+- In worlds made with preview 39 or 39b, and at mouths already decided in older worlds, a river mouth without a delta can be cut off straight
+  at the border of its drainage cell, wider on the sea's side of it (see "Estuaries" above). Among 174 cells of recorded real ground
+  from three worlds, 28 rivers and brooks at least 7.5 m wide at their mouths come over such a border on their last stretch; one had a wall there, three small
+  ones differed in width without a step in the ground. In worlds older than preview 39 large mouths that no one has been near yet get the
+  mended form, smaller ones keep theirs.
+- To mend after preview 39, in new worlds only: cliffs on old low land beside large mouths. In planet worlds the step that raises cliffed
+  coasts (`PlanetCliffs`) also raises the flood plain of a river there, though a flood plain is flat. It keeps clear of the channel by
+  the height of the rise, 250 m at most, whatever the river's size. Measured on real ground: of the dry low land within 250 m of river water
+  19 % at one large mouth and 27 % at another ends more than 10 m above the 30 m ground. On a delta's own ground this is mended (see "No cliffs on it" above). For the rest
+  the mark could come from the river's course, which already carries the width of its flood plain (`RiverRouter.Reach.plain`): no rise
+  within the half width of the channel plus that width, and none on ground less than a bankfull depth above the river's water (`Reach.level`,
+  `Reach.depth`) that joins it, the rise coming in over the valley side beyond.
+- To mend after preview 39: here and there a single column of a brook lies one block lower than the water before and after it. The
+  rule that keeps water from standing more than 2 m over a low bank judges each column alone and lowers just that one.
+- To do after preview 39: a delta at the head of a bay. A river whose mouth lies in an inlet, with less than 12 % water within
+  its delta's reach, gets no delta today, however much sand it brings (the 12 % is this mod's own figure). A real river
+  fills such an inlet from its head. It would fill the water nearest to its mouth first and go outwards along the inlet, up
+  to the height of a delta plain, until the volume of its sand (the same sand and years as for an open delta) is used up. It
+  would stop there, or where the inlet opens to the sea and the waves come in, and an ordinary delta would go on from that
+  point with the sand that is left. One or two arms would run through the new ground, with marsh on both sides.
 
 ## Credits
 

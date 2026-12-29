@@ -23,7 +23,7 @@ import net.minecraft.world.level.block.Blocks;
  * On the made-up coast of {@link CoastLightsCheck}, with hills for castles. A second argument names the kinds of work to try, as 4,7.
  */
 public final class WorldChangeCheck {
-    private static final int SCALE = 8, R = 16 * 256 * SCALE;
+    static final int SCALE = 8, R = 16 * 256 * SCALE;
     private static int bad;
 
     private static void check(String what, boolean ok) {
@@ -33,19 +33,25 @@ public final class WorldChangeCheck {
 
     // ---- the worker that is held
 
-    private static volatile Thread late;
-    private static volatile int steps, stop;
-    private static volatile CountDownLatch held, go;
+    static volatile Thread late;
+    static volatile int steps, stop;
+    static volatile CountDownLatch held, go;
+
+    /** What reading ground is besides, for {@link ClosingWorkCheck}. */
+    static volatile Runnable read = () -> {
+    };
 
     /** Whatever reads made-up ground comes by here. */
     private static void step() {
-        if (Thread.currentThread() != late || ++steps != stop) return;
-        held.countDown();
-        try {
-            go.await();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+        if (Thread.currentThread() == late && ++steps == stop) {
+            held.countDown();
+            try {
+                go.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
+        read.run();
     }
 
     static void land() {
@@ -81,7 +87,7 @@ public final class WorldChangeCheck {
 
     private static SettlementBook book;
 
-    private static void open(Path w, long seed) throws Exception {
+    static void open(Path w, long seed) throws Exception {
         SettlementIndex.setForTools(SCALE, seed, 1);
         SettlementIndex.open(w.resolve("settlements"), null);
         TownMap.open(w.resolve("settlement_maps"));
@@ -91,7 +97,7 @@ public final class WorldChangeCheck {
         f.set(null, book);
     }
 
-    private static void close(Path w) throws Exception {
+    static void close(Path w) throws Exception {
         book.take();   // (the server's last ticks)
         List<SettlementBook.Place> all = new ArrayList<>(places(book).values());
         all.sort(Comparator.comparingLong(SettlementBook.Place::id));
@@ -157,7 +163,7 @@ public final class WorldChangeCheck {
     }
 
     /** How many entries of roads are the same in two folders, have another value, are too many, are missing; those that differ are printed, and from which byte on other files do. */
-    private static int[] compare(Map<String, String> a, Map<String, String> b) {
+    static int[] compare(Map<String, String> a, Map<String, String> b) {
         int[] n = new int[4];
         for (String f : new java.util.TreeSet<>(b.keySet())) {
             String u = a.getOrDefault(f, ""), v = b.get(f);
@@ -192,7 +198,7 @@ public final class WorldChangeCheck {
         return hex == null ? "-" : hex.length() / 2 + " bytes " + hex.substring(0, Math.min(40, hex.length()));
     }
 
-    private static Map<String, String> files(Path w) throws IOException {
+    static Map<String, String> files(Path w) throws IOException {
         Map<String, String> m = new TreeMap<>();
         try (Stream<Path> l = Files.walk(w)) {
             for (Path p : l.filter(Files::isRegularFile).toList()) {
@@ -204,7 +210,7 @@ public final class WorldChangeCheck {
         return m;
     }
 
-    private static String difference(Map<String, String> a, Map<String, String> b) {
+    static String difference(Map<String, String> a, Map<String, String> b) {
         StringBuilder s = new StringBuilder();
         for (String f : a.keySet()) if (!b.containsKey(f)) s.append(" -").append(f);
         for (String f : b.keySet()) if (!a.containsKey(f)) s.append(" +").append(f);
@@ -219,7 +225,7 @@ public final class WorldChangeCheck {
     }
 
     /** A port with a light that has a plan, where it stands. */
-    private static SettlementIndex.Settlement port(int k) {
+    static SettlementIndex.Settlement port(int k) {
         return CoastLights.in(0, 0, R, R).stream().filter(l -> l.kind() == CoastLights.Kind.HARBOUR).map(l -> SettlementIndex.onGround(l.port())).filter(p -> p != null)
                 .skip(k).findFirst().orElseThrow().s();
     }
@@ -243,7 +249,7 @@ public final class WorldChangeCheck {
         throw new IllegalStateException("no coast with everything from " + from + " on");
     }
 
-    private interface Work {
+    interface Work {
         void run() throws Exception;
     }
 
@@ -271,9 +277,9 @@ public final class WorldChangeCheck {
     }
 
     /** What is built in the first world, {x, z, half a side of the ground looked at}. */
-    private static List<int[]> about = List.of();
+    static List<int[]> about = List.of();
 
-    private static List<int[]> about() {
+    static List<int[]> about() {
         CoastLights.Site l = CoastLights.onGround(head());
         Monasteries.Site m = monastery();
         Castles.Site c = castle();
@@ -290,11 +296,11 @@ public final class WorldChangeCheck {
     }
 
     private static final String PLANTED = "roads of A written into B on purpose";
-    private static final String[] KINDS = {"a region of the list", "the lights of a coast", "where a settlement stands", "where a light stands", "a light that is built", "the monasteries of a region", "where a monastery stands",
+    static final String[] KINDS = {"a region of the list", "the lights of a coast", "where a settlement stands", "where a light stands", "a light that is built", "the monasteries of a region", "where a monastery stands",
             "a monastery that is built", "the castles of a region", "where a castle stands", "a castle that is built", "the plan of a port", PLANTED, "the roads of a tile"};
 
     /** One kind of it, for the worker; what it needs is made first. */
-    private static Work one(int kind) {
+    static Work one(int kind) {
         return switch (kind) {
             case 0 -> () -> SettlementIndex.in(0, 0, R, R);
             case 1 -> () -> CoastLights.in(0, 0, R, R);
@@ -355,7 +361,7 @@ public final class WorldChangeCheck {
         };
     }
 
-    private static Thread worker(Work w, int at) {
+    static Thread worker(Work w, int at) {
         steps = 0;
         stop = at;
         held = new CountDownLatch(1);

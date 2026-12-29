@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.mixin;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.SpawnSelector;
+import com.github.xandergos.terraindiffusionmc.world.Opening;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
@@ -43,8 +44,12 @@ public class MinecraftServerMixin {
             return;
         }
 
-        BlockPos spawnPos = SpawnSelector.findSpawnBlockPos();
         MinecraftServer server = world.getServer();
+        BlockPos spawnPos = Opening.search(server, SpawnSelector::findSpawnBlockPos);
+        if (spawnPos == null) {   // told to stop meanwhile
+            ci.cancel();
+            return;
+        }
         if (server != null) {
             // 26.2 spawn model: set respawn data (GlobalPos + angle) on the server.
             // RespawnData.of(dimensionKey, pos, yaw, pitch) replaces the old
@@ -54,5 +59,17 @@ public class MinecraftServerMixin {
             server.setRespawnData(respawnData);
         }
         ci.cancel();
+    }
+
+    /** The search was given up: the world counts as new still, so the next time it is opened the place is looked for again. */
+    @Inject(method = "createLevels", at = @At("RETURN"))
+    private void terrainDiffusionMc$stillNew(CallbackInfo ci) {
+        MinecraftServer server = (MinecraftServer) (Object) this;
+        if (Opening.gaveUp(server)) server.getWorldData().overworldData().setInitialized(false);
+    }
+
+    @Inject(method = "halt", at = @At("HEAD"))
+    private void terrainDiffusionMc$stopSearch(boolean wait, CallbackInfo ci) {
+        Opening.stop((MinecraftServer) (Object) this);
     }
 }

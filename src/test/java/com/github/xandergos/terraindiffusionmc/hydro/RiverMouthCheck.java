@@ -75,6 +75,23 @@ public final class RiverMouthCheck {
         return out;
     }
 
+    /** Deltas that rivers have grown ({@link RiverDelta}) in a cell and those round it, all as one: as {@link #rivers}, or null where none lies in the cell itself. */
+    static float[] grown(RiverRouter.CellRivers cell, RiverRouter.CellRivers[] around) {
+        if (cell.reaches.stream().noneMatch(r -> r.kind == RiverDelta.ARM)) return null;
+        java.util.Set<RiverRouter.Reach> arms = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (RiverRouter.CellRivers c : around) for (RiverRouter.Reach r : c.reaches) if (r.kind == RiverDelta.ARM) arms.add(r);
+        float brings = 0f, sum = 0f, left = 0f;
+        int mouths = 0;
+        for (RiverRouter.Reach a : arms) {
+            if (arms.stream().noneMatch(o -> o != a && beginsOn(a, o))) brings += a.discharge[0];
+            if (!a.mouth) continue;
+            sum += mouth(a);
+            left += a.discharge[a.n - 1];
+            mouths++;
+        }
+        return new float[]{brings, sum, mouths, left};
+    }
+
     /** Native row of the made-up coast in its cell, and the column a river comes down to it along. */
     private static final int COAST = 150, COURSE = 128;
 
@@ -111,7 +128,7 @@ public final class RiverMouthCheck {
         float[] g = new float[w * w];
         for (int y = 0; y < w; y++) for (int x = 0; x < w; x++) g[y * w + x] = ground(y - 40 + 0.5f, x - 40 + 0.5f);
         List<RiverRouter.Reach> reaches = new ArrayList<>(List.of(r));
-        ValleyShape.apply(reaches, new RiverRouter.FineGround(g, ci * c - 40, cj * c - 40, w), ci, cj);
+        ValleyShape.apply(reaches, new RiverRouter.FineGround(g, ci * c - 40, cj * c - 40, w), ci, cj, x -> true);
         // a router that knows this river alone
         RiverRouter router = new RiverRouter(null, null, null, 1L);
         Method made = RiverRouter.class.getDeclaredMethod("madeFor");
@@ -347,7 +364,9 @@ public final class RiverMouthCheck {
             look.add(new int[]{c.receiverI(), c.receiverJ()});
         }
         for (int[] c : look) {
-            for (float[] r : rivers(LocalTerrainProvider.getRiverCells(c[0], c[1], c[0] + 1, c[1] + 1)[0])) {
+            RiverRouter.CellRivers cell = LocalTerrainProvider.getRiverCells(c[0], c[1], c[0] + 1, c[1] + 1)[0];
+            float[] delta = grown(cell, LocalTerrainProvider.getRiverCells(c[0] - 3, c[1] - 3, c[0] + 4, c[1] + 4));
+            for (float[] r : delta != null ? List.of(delta) : rivers(cell)) {
                 boolean good = Math.abs(r[1] - r[0]) <= 0.02f * r[0] && r[3] >= LOBE_LEAVES * r[0];
                 seen++;
                 if (r[2] > 1) split++;

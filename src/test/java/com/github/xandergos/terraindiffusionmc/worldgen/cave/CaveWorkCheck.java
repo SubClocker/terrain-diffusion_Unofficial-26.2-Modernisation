@@ -25,6 +25,7 @@ public final class CaveWorkCheck {
         itself();
         letGo();
         closed();
+        stops();
         cells();
         System.out.println(failed == 0 ? "cave work: all checks passed" : "cave work: " + failed + " checks FAILED");
         System.exit(failed == 0 ? 0 : 1);
@@ -52,8 +53,10 @@ public final class CaveWorkCheck {
             byte[] s = new byte[4096];
             int x0 = region % plan.n * plan.blocks, z0 = region / plan.n * plan.blocks;
             for (int z = z0; z < z0 + plan.blocks; z += 128)
-                for (int x = x0; x < x0 + plan.blocks; x += 128)
-                    for (int row : blocks.rows(x, z)) if (blocks.section(x, row * 16, z, s)) h = h * 31 + Arrays.hashCode(s) + row;
+                for (int x = x0; x < x0 + plan.blocks; x += 128) {
+                    CaveBlocks.Column column = blocks.column(x, z);
+                    for (int row : column.rows()) if (column.section(row * 16, s)) h = h * 31 + Arrays.hashCode(s) + row;
+                }
             return h;
         };
     }
@@ -218,7 +221,7 @@ public final class CaveWorkCheck {
         say(s.equals("old"), "planted: nothing let go when another world opens, found: he gets the " + s + " one");
     }
 
-    /** The world is closed while a chunk waits: the chunk goes nowhere, and must neither throw (that would end the next world) nor have its caves made anew. */
+    /** The world is closed while a chunk waits: whoever waits is told so, and the caves are not made anew. */
     private static void closed() throws Exception {
         for (boolean told : new boolean[]{true, false}) {
             AtomicInteger made = new AtomicInteger();
@@ -244,6 +247,39 @@ public final class CaveWorkCheck {
             if (told) say(got[0].equals("null") && made.get() == 1, "world closed while a chunk waits: it gets " + got[0] + ", caves made " + made + " time");
             else say(made.get() == 2, "planted: not told that nobody needs it, found: caves made " + made + " times, the chunk of the closed world gets " + got[0]);
         }
+    }
+
+    /** The server stops while a chunk waits for caves that take long: closing the world does not wait for them, and caves that fail for lack of land are no fault then. */
+    private static void stops() throws Exception {
+        for (int without : new int[]{0, 6}) {
+            boolean[] runs = {true};
+            CaveWork<Integer, Integer> w = work(k -> {
+                Thread.sleep(LIMIT);
+                return k;
+            });
+            w.without = without;
+            String[] got = {"waits"};
+            Thread t = new Thread(() -> got[0] = String.valueOf(w.get(3, () -> runs[0])));
+            t.setDaemon(true);
+            t.start();
+            Thread.sleep(100);
+            runs[0] = false;
+            long from = System.nanoTime();
+            t.join(LIMIT / 2);
+            long ms = (System.nanoTime() - from) / 1_000_000;
+            if (without == 0) say(got[0].equals("null") && ms < 600, "server stops while a chunk waits for caves of " + LIMIT + " ms: it is told so after " + ms + " ms");
+            else say(got[0].equals("waits"), "planted: who waits does not notice, found: after " + ms + " ms he still " + got[0]);
+        }
+        boolean[] runs = {true};
+        CaveWork<Integer, Integer> w = work(k -> {
+            runs[0] = false;
+            throw new IllegalStateException("no land any more");
+        });
+        say(w.get(3, () -> runs[0]) == null, "no land any more because the server stops: no fault, whoever waits is told that it stops");
+        // what the carver says then leaves the step undone; anything else is still a fault
+        var left = com.github.xandergos.terraindiffusionmc.world.LeftUndoneCaves.step(new com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.Unwanted());
+        var fault = com.github.xandergos.terraindiffusionmc.world.LeftUndoneCaves.step(new IllegalStateException("a fault"));
+        say(left.equals("left undone") && fault.equals("IllegalStateException"), "a chunk whose caves are not wanted any more: " + left + "; one with a fault: " + fault);
     }
 
     /** Every scale: regions fill a cell and hold whole chunks. */

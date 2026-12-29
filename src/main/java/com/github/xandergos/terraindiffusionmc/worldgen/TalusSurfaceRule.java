@@ -17,6 +17,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.SurfaceRules;
 
+import java.lang.ref.WeakReference;
 import java.util.Optional;
 
 /**
@@ -80,7 +81,11 @@ public final class TalusSurfaceRule extends SurfaceRules {
 
     /** What the top rule of a column decided, for the under rule of the same chunk pass. */
     private static final class Slot {
-        Object pass;
+        /**
+         * The pass over a chunk that the note is from. Weak: the thread keeps its note for as long as it lives, and the pass
+         * leads to all the land round the chunk, also of a world that was closed since.
+         */
+        WeakReference<Object> pass = new WeakReference<>(null);
         int x = Integer.MIN_VALUE, z = Integer.MIN_VALUE, topY;
         boolean placed;
     }
@@ -119,14 +124,14 @@ public final class TalusSurfaceRule extends SurfaceRules {
             Slot s = slot;
             if (layer == Layer.TOP) {
                 BlockState b = zone >= Talus.FINE && zone <= Talus.BOULDER ? top(x, y, z, zone) : null;
-                s.pass = pass;
+                if (!s.pass.refersTo(pass)) s.pass = new WeakReference<>(pass);
                 s.x = x;
                 s.z = z;
                 s.topY = y;
                 s.placed = b != null && zone != Talus.BOULDER;
                 return b;
             }
-            if (s.pass != pass || s.x != x || s.z != z || !s.placed) return null;
+            if (!s.pass.refersTo(pass) || s.x != x || s.z != z || !s.placed) return null;
             int k = s.topY - y;
             if (k < 1 || k > Talus.looseBlocks(cls)) return null;
             return under(x, y, z, zone, k);

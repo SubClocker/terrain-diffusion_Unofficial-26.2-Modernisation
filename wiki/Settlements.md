@@ -34,7 +34,13 @@ ground once the land around it is made.
   15 degrees 25, up to 20 degrees a hamlet of 10; steeper ground nothing. A settlement needs about 800 blocks of such
   ground a building at 5 buildings and 600 at 20 (streets, yards and gardens included), all of it within a walk from
   the middle. Where there is less, fewer houses stand: a terrace on a mountainside gives five, a valley floor sixty.
-  Where there is none in reach (open sea, a mountain face), there is no settlement and the road passes on.
+  Where there is none in reach (open sea, a mountain face), there is no settlement and the road passes on. Its roads
+  still meet there, at an inn, a farm, a chapel or a house, or, where none of these has room, at a trough and a bench. A
+  board bears the name of the place.
+- **Not among dunes.** Nothing is founded where more than 2 m of sand has blown up, or in the middle of a sand sea: from 15 to 30
+  percent of dunes in the land round a place (about 120 blocks each way at scale 8) its worth falls to nothing. The edge of
+  the sand and a plain with single dunes are kept. These numbers are the mod's own assumptions. A village given up in the
+  sand leaves its crossroads, with a resting place. One that is on record in an older world stays where it is.
 - Buildings never stand in water, on cliffs or cut more than 3 blocks into a slope (6 for root cellars, which are dug
   into it).
 - **Neighbours** keep apart: each settlement may only move on its own side of the half-way line to the next one.
@@ -244,6 +250,9 @@ up, with bends where the hill is steeper; to a watch tower it is a path.
   so no two are the same. The walls are three blocks thick with a sloping foot. The wall walk goes up and down in steps with
   the hill, and the battlements with it. Where one can come on level ground a ditch lies before the wall, filled with
   water in river country.
+- **Where a crest gets too narrow** for a yard of 8 blocks between the walls, a wall across it ends the castle. No yard has
+  a corner sharper than 50 degrees, so none runs out into a point. (In worlds made with preview 39 and later. Older worlds
+  keep the walls they have, a few of them pointed: `feature_versions` key `castles`.)
 - **The way up** climbs 1 in 6 or less, in bends if need be, so that wagons get up. Where the hill allows no such way the castle
   stays a watch tower with a stepped path, and where not even that finds a way there is none.
 - **By country.** Rubble with bands of brick, round, square and eight-sided towers, some with a crown on corbels, in the hills
@@ -398,10 +407,15 @@ Widths, distances, the numbers of houses and how often something comes are choic
   door of an inn, a hall or a rich house.
 - Where three blocks of a street stay free, a bed is let into the ground along the wall, one to three blocks long, with
   bushes of the climate. Narrow and poor streets have none.
-- Streets that are well off have trees in their outer third: two blocks stay free between the trunk and the houses, or the
+- How many trees a street has goes by the wealth of the place, by what its people care for and by the street: an avenue
+  with trees on both sides in the middle of a rich town, thinning out towards its edge, a row on one side, a single tree
+  here and there, or none in the paving; then more of them grow on the grass and before the houses. They stand 7 to 12
+  blocks apart, further where a door, a lamp or a crossing is.
+- Street trees stand in the outer third of the paving: two blocks stay free between the trunk and the houses, or the
   tree stands at the very edge where no house is, and beside its bed three blocks stay free for a cart. A street too narrow
-  for that has none. None stands before a door or the middle of a shop. The first bough of a street tree hangs five blocks
-  above the paving.
+  for that has none. Where wagons pass, every trunk keeps 2.4 blocks from the middle of the way and four blocks from the
+  next one across it; elsewhere three stay free between two. None stands before a door or the middle of a shop. The first
+  bough of a street tree hangs five blocks above the paving.
 - Where a street runs on for more than about fifteen blocks with nothing green in sight, something flat grows at the foot of a
   wall or a fence or in the rim of an open yard: a strip of grass with a flower in it, a low bush where three blocks stay
   free beside it, a climber on wall without windows. None grows before a door, and one can walk over all but the bushes.
@@ -409,7 +423,7 @@ Widths, distances, the numbers of houses and how often something comes are choic
   the wet hills, with needles in the cold) with stones across its corners, turf in a kerb of another stone, and in the richest
   streets a grate over the roots. The grate lies only where there is paving on all sides; at the green edge of a way the grass
   runs in round the trunk. A tree stands only where at least three sides of its trunk are open earth.
-- Where a main street has no trees of its own for about 17 blocks, one grows beside it: on the grass, in an open front yard,
+- Where a main street has no trees of its own for about 15 blocks, one grows beside it: on the grass, in an open front yard,
   on a leftover corner, best of all on the outer side of a bend. Other streets of the town have one about every 28 blocks.
   Narrow closed rows of houses leave no place for that.
 - Trees on squares stand in the ground: one, a pair, a row, a group or one to each corner, by the shape of the square.
@@ -564,6 +578,9 @@ two villages that were counted. Job blocks match the building (see the table), s
 workplaces. Animals (cows, sheep, horses, donkeys, chickens) come in barns, byres, stables, coops and shut pastures, 41 at the
 most in the places counted, and do not despawn.
 
+A stray cat's coat is chosen by the country and the buildings where the cat stands. The game alone asks for them at 0, 0,
+before the cat is in its place, and far from there the server had to wait for that land.
+
 ## Roads and travellers
 
 **Which settlements are linked.** Two settlements are joined when no third one is closer to both of them than they are to
@@ -625,7 +642,8 @@ The kinds, distances and numbers are choices of the mod, not measured from real 
 - an inn about every 1,250 blocks, with a stable, a trough and a level paved court between its door and the road; more often than not something every 210 blocks: a farm with a
   barn, a trodden yard and fields, a house, a cottage, a wayside chapel, a smithy or a croft; crofts, huts and cottages along footpaths;
 - in stretches of 84 blocks dry walls, whole or broken, hedges, fences or rows of trees by the region, more of them on the
-  first way out of a place;
+  first way out of a place. None along a bridge and its ramps, and a gap wherever somebody who has slipped off the road
+  would be shut in or have more than 24 blocks to go back to it or out into the open;
 - milestones every 250 blocks from the first of the two places, shrines, benches under a tree, troughs, springs, a broken
   cart, boulders, cattle on the verge;
 - a signpost with names and distances where roads part. One metre is one block there. On the last stretch before a place the

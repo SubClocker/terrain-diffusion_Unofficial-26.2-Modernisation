@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
@@ -38,7 +39,7 @@ import org.slf4j.LoggerFactory;
  * <p>Plans are made on the threads that generate chunks, never on the server's own ({@link #peek} is for everybody else).
  */
 public final class SettlementPlanner {
-    private static final ConcurrentHashMap<Long, CompletableFuture<SettlementPlan>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, Shared<SettlementPlan>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final int MAX_CACHE = 24;
     /** The entry of its history a settlement has reached; null, or 0 for one of them: the first with as many buildings as it was founded for. */
     static volatile ToIntFunction<SettlementIndex.Settlement> size;
@@ -59,14 +60,14 @@ public final class SettlementPlanner {
     /** The plan of a settlement (made once; concurrent callers wait for the same plan). */
     public static SettlementPlan plan(SettlementIndex.Settlement s) {
         ToIntFunction<SettlementIndex.Settlement> now = size;
-        CompletableFuture<SettlementPlan> f = CACHE.get(s.id());
+        Shared<SettlementPlan> f = CACHE.get(s.id());
         if (f == null) {
             // the book and the folder of the world it is planned for, taken before the work begins
             Home h = Home.now();
             SettlementBook book = SettlementBook.get();
             java.nio.file.Path maps = TownMap.folder();
             if (s.world() != h.world()) return new SettlementPlan(s, true, "its world is closed");
-            CompletableFuture<SettlementPlan> mine = new CompletableFuture<>();
+            Shared<SettlementPlan> mine = new Shared<>();
             f = h.put(CACHE, s.id(), mine);
             if (f == mine) {
                 if (CACHE.size() > MAX_CACHE) {
@@ -77,20 +78,22 @@ public final class SettlementPlanner {
                 }
                 int before = RoadNetwork.misses();
                 SettlementPlan plan = null;
+                boolean whole = false;   // (asked once: what others are given as whole is written down too)
                 try {
                     CastleRoads.decide(s);
                     plan = new Run(s).run(now == null ? 0 : now.applyAsInt(s));
-                    plan.less = RoadNetwork.misses() != before || !h.still();
-                    mine.complete(plan);
+                    whole = RoadNetwork.misses() == before && h.still();   // (the list could be read, and no part of it is of a world that was opened meanwhile)
+                    plan.less = !whole;
+                    if (plan.less) CACHE.remove(s.id(), mine);
+                    mine.done(plan, plan.less);
                 } catch (Throwable t) {
-                    LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
+                    if (!LocalTerrainProvider.letGo()) LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
                     SettlementPlan none = new SettlementPlan(s, true, "planning failed: " + t);
-                    none.less = RoadNetwork.misses() != before;
-                    mine.complete(none);
+                    none.less = RoadNetwork.misses() != before || !h.still();
+                    if (none.less) CACHE.remove(s.id(), mine);
+                    mine.done(none, none.less);
                 }
-                if (RoadNetwork.misses() != before) CACHE.remove(s.id(), mine);   // the list could not be read
-                else if (!h.still()) CACHE.remove(s.id(), mine);   // part of it may be of the world that was opened meanwhile
-                else if (plan != null) {
+                if (whole) {
                     if (book != null) book.note(plan);
                     TownMap.note(plan, maps);
                     RoadBook.note(h, plan);
@@ -98,6 +101,7 @@ public final class SettlementPlanner {
             }
         }
         SettlementPlan p = f.join();
+        if (p.less && f.again()) return plan(s);
         if (p.less) SettlementIndex.miss();   // whoever made it: what is worked out from it is not to be kept either
         return p;
     }

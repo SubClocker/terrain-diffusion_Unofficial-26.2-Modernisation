@@ -31,6 +31,18 @@ public final class WorldCaves {
         version = Math.max(GAME, Math.min(WATER, v));
     }
 
+    static int version() {
+        return version;
+    }
+
+    /**
+     * A world made again from an old one ({@link RecreatedWorld}): with the caves chosen for that one. A world from before they were
+     * a choice says nothing of them, and the new one keeps what any new world gets.
+     */
+    static void setFromWorld(WorldScaleSettingsState s) {
+        if (s.getFeatureVersions().containsKey(KEY)) set(s.getFeatureVersion(KEY, GAME));
+    }
+
     /** What a world gets that is being created. */
     static int forNewWorld() {
         return TerrainDiffusionConfig.waterCaves() ? WATER : GAME;

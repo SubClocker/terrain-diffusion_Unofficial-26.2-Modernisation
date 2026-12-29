@@ -199,6 +199,9 @@ public class InfiniteTensor {
     /** Called before a window (or a batch of them) is computed; what it throws ends the request, and the windows made so far are kept. */
     public static volatile Runnable beforeWindow = () -> { };
 
+    /** Called before a piece of ground, or of its rivers, is worked out that is kept afterwards; it too may end the request with what it throws. */
+    public static volatile Runnable beforePiece = () -> { };
+
     private void computeSingle(int[] windowIndex) {
         List<FloatTensor> args = new ArrayList<>(deps.length);
         for (int i = 0; i < deps.length; i++) {

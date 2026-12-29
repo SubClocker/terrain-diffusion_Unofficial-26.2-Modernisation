@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.worldgen.cave;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldCaves;
 import com.github.xandergos.terraindiffusionmc.worldgen.TalusSurfaceRule;
@@ -43,7 +44,12 @@ public final class CaveCarver {
         if (WorldCaves.on()) CaveBook.ahead(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ());
     }
 
-    /** Digs the caves of a chunk whose ground is finished. Waits for them if they are not worked out yet: only for the threads that make chunks. */
+    /**
+     * Digs the caves of a chunk whose ground is finished. Waits for them if they are not worked out yet: only for the threads that make chunks.
+     *
+     * @throws LocalTerrainProvider.Unwanted when the server stops before they are: nothing is dug then, and the chunk is saved as one whose
+     *                                       caves are still to come ({@code world.LeftUndone})
+     */
     public static void carve(ChunkAccess chunk) {
         int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ(), sea = HeightConverter.seaLevel(), lowest = chunk.getMinY() + FLOOR;
         CaveBlocks caves;
@@ -54,7 +60,7 @@ public final class CaveCarver {
             LogUtils.getLogger().error("The caves about {}, {} could not be worked out: none in this chunk", x0, z0, e);
             return;
         }
-        if (caves == null) return;   // (the world is closed, and this chunk goes nowhere)
+        if (caves == null) throw new LocalTerrainProvider.Unwanted();
         CaveBlocks.Column column = caves.column(x0 - CaveBook.corner(x0), z0 - CaveBook.corner(z0));
         byte[] out = new byte[4096];
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();

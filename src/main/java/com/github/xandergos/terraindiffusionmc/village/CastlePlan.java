@@ -136,6 +136,9 @@ final class CastlePlan {
     /** Whether a column belongs to the castle: walls, yards, ditch, its way. */
     boolean takes(int x, int z) { return t.in(x, z) && mine[t.i(x, z)]; }
 
+    /** Whether a yard runs out into a point between two walls at any size; only in worlds made before that was mended. */
+    boolean pointed() { return castle.pointed(); }
+
     /** Whether a column lies within the walls. */
     boolean walled(int x, int z) { return castle.walled(stage, x, z); }
 
@@ -444,5 +447,19 @@ final class CastlePlan {
         public boolean plant(KeptTree tree) { return to.plant(tree); }
 
         public void sign(int x, int y, int z, BlockState state, String[] lines) { to.sign(x, y, z, state, lines); }
+    }
+
+    /** Its map ({@link TownMap}): walls and towers, what stands in the yards, the ditch and the deck over it, the way down and the barns by it. One that has grown has a higher version. */
+    TownMap map() {
+        byte[] g = new byte[t.w * t.h];
+        for (int i = 0; i < g.length; i++) {
+            if (!mine[i]) continue;
+            int x = t.x0 + i % t.w, z = t.z0 + i / t.w;
+            g[i] = (byte) (castle.stone(stage, x, z) ? TownMap.Ground.WALL : castle.yard(stage, x, z) || castle.walled(stage, x, z) ? TownMap.Ground.YARD
+                    : trod[i] ? TownMap.Ground.STREET : castle.deck(stage, x, z) ? TownMap.Ground.BRIDGE : castle.ditch(stage, x, z) ? TownMap.Ground.DITCH : TownMap.Ground.NONE).ordinal();
+        }
+        List<TownMap.Building> l = castle.buildings(stage);
+        l.addAll(TownMap.buildings(sites));
+        return new TownMap(Sights.id(s.of()), 1 + stage, s.x(), s.z(), TownMap.cut(t.x0, t.z0, t.w, g, 1), TownMap.cut(0, 0, 0, new byte[0], TownMap.CELL), l);
     }
 }

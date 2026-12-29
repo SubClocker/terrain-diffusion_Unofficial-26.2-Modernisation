@@ -44,7 +44,7 @@ final class CaveWork<K, V> {
         }
     }
 
-    /** How often somebody who waits looks whether his work is still in hand. */
+    /** How often somebody who waits looks whether his work is still in hand and still needed. */
     private final long lookMillis;
     private final String name;
     private final int most;
@@ -55,7 +55,7 @@ final class CaveWork<K, V> {
     private Thread thread;
     private long clock;
 
-    /** For checks: a rule left out. 0 none, 1 the asker works it out himself, 2 the work is not handed in, 3 what failed is kept, 4 the thread may wait for itself, 5 no one looks after lost work. */
+    /** For checks: a rule left out. 0 none, 1 the asker works it out himself, 2 the work is not handed in, 3 what failed is kept, 4 the thread may wait for itself, 5 no one looks after lost work, 6 who waits does not notice that nobody needs it. */
     int without;
 
     /** @param most how many results are kept */
@@ -86,7 +86,7 @@ final class CaveWork<K, V> {
         return get(key, () -> true);
     }
 
-    /** As {@link #get(Object)}, but null if the work is let go and {@code wanted} says that nobody needs it any more. */
+    /** As {@link #get(Object)}, but null soon after {@code wanted} says that nobody needs it any more, if it is not there by then. */
     V get(K key, BooleanSupplier wanted) {
         if (without != 4 && Thread.currentThread() == thread) throw new IllegalStateException(name + ": " + key + " asked for by the thread that would have to make it");
         if (without == 1) try {
@@ -101,6 +101,7 @@ final class CaveWork<K, V> {
                     try {
                         return j.result.get(lookMillis, TimeUnit.MILLISECONDS);
                     } catch (TimeoutException e) {
+                        if (without != 6 && !wanted.getAsBoolean()) return null;
                         lookAfter(j);
                     }
                 }
@@ -108,6 +109,7 @@ final class CaveWork<K, V> {
                 if (!wanted.getAsBoolean()) return null;
                 // (let go: once more, for the world that is open now)
             } catch (ExecutionException e) {
+                if (!wanted.getAsBoolean()) return null;
                 throw new IllegalStateException(name + ": " + key + " failed", e.getCause());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

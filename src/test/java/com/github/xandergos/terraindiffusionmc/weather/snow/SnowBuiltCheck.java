@@ -138,6 +138,11 @@ public class SnowBuiltCheck {
             return n < 8 ? n : n + SnowRules.layers(chunk.getBlockState(p.set(x, y + 1, z)));
         }
 
+        /** How high somebody stands on a column. */
+        double stand(int x, int z) {
+            return hill(x, z) + 1 + Math.max(0, layers(x, z) - 1) / 8.0;
+        }
+
         /** Planks from x and z 5 to 10, three blocks above its highest ground, set into the snow as people do. */
         void hut() {
             int top = 0;
@@ -360,6 +365,151 @@ public class SnowBuiltCheck {
         ok(n[0] + n[1] == 0, "a hut from before the winter is as white as one that always stood: " + (n[0] + n[1]) + " columns differ");
     }
 
+    /** Berry bushes and mushrooms that grew on the land: the snow beside them is as deep as without them, and can be walked. */
+    private static void bushes() {
+        Block[] grown = {Blocks.SWEET_BERRY_BUSH, Blocks.BROWN_MUSHROOM, Blocks.RED_MUSHROOM, Blocks.SUGAR_CANE};
+        Place a = new Place(), b = new Place();
+        java.util.BitSet at = new java.util.BitSet();
+        for (int k = 0; k < 256; k++) {
+            int x = k & 15, z = k >> 4;
+            if ((x * 7 + z * 11) % 19 != 0) continue;
+            a.put(x, hill(x, z) + 1, z, grown[at.cardinality() % grown.length].defaultBlockState());
+            at.set(k);
+        }
+        a.on(0, 0.75);
+        b.on(0, 0.75);
+        int less = 0, low = 0, all = 0, shut = 0, was = 0;
+        for (int k = 0; k < 256; k++) {
+            int x = k & 15, z = k >> 4;
+            boolean up = false;   // a step up from a plant, where no snow lies, is kept low enough to be walked
+            for (int q = 0; q < 4; q++) {
+                int i = x + (q == 0 ? 1 : q == 1 ? -1 : 0), j = z + (q == 2 ? 1 : q == 3 ? -1 : 0);
+                up |= i >= 0 && i < 16 && j >= 0 && j < 16 && at.get(i | j << 4) && hill(i, j) < hill(x, z);
+            }
+            if (at.get(k)) continue;
+            int gone = b.layers(x, z) - a.layers(x, z);
+            if (up) low = Math.max(low, gone); else less = Math.max(less, gone);
+            all += gone;
+            for (int q = 0; q < 2; q++) {
+                int i = x + 1 - q, j = z + q;
+                if (i > 15 || j > 15 || Math.abs(hill(x, z) - hill(i, j)) > 1) continue;
+                shut += Math.abs(a.stand(x, z) - a.stand(i, j)) > 1.25 ? 1 : 0;
+                was += Math.abs(b.stand(x, z) - b.stand(i, j)) > 1.25 ? 1 : 0;
+            }
+        }
+        // (nothing slips onto a plant's column or off it, so that a layer more or less is right)
+        ok(less <= 1 && all < 0.25 * (256 - at.cardinality()), at.cardinality() + " bushes, mushrooms and canes in deep snow take " + less + " layers at most from a column beside them ("
+                + low + " a step up from one), " + all + " in all");
+        ok(shut == 0, "and " + shut + " steps between them that can no longer be walked (" + was + " without them)");
+    }
+
+    /** Land with a hollow close under it here and there (a cellar, the roof of a cave), where one layer lies: the snow beside it can be walked. */
+    private static void hollows() {
+        Place a = new Place();
+        java.util.BitSet at = new java.util.BitSet();
+        for (int k = 0; k < 256; k++) {
+            int x = k & 15, z = k >> 4;
+            if (z % 5 != 2 && (x * 7 + z * 11) % 19 != 0) continue;
+            a.put(x, hill(x, z) - 1, z, Blocks.AIR.defaultBlockState());
+            at.set(k);
+        }
+        a.on(0, 0.75);
+        int most = 0, shut = 0;
+        for (int k = 0; k < 256; k++) {
+            int x = k & 15, z = k >> 4;
+            if (at.get(k)) most = Math.max(most, a.layers(x, z));
+            for (int q = 0; q < 2; q++) {
+                int i = x + 1 - q, j = z + q;
+                if (i > 15 || j > 15 || Math.abs(hill(x, z) - hill(i, j)) > 1) continue;
+                shut += Math.abs(a.stand(x, z) - a.stand(i, j)) > 1.25 ? 1 : 0;
+            }
+        }
+        ok(most == 1 && shut == 0, "over " + at.cardinality() + " hollows lies " + most + " layer, and " + shut + " steps beside them can no longer be walked");
+    }
+
+    /** Leaves that grew into the snow on the ground: the ground under them loses its white side with the next snow, or when it thaws. */
+    private static void boughs() {
+        int[] white = new int[2], powder = new int[2];
+        for (int k = 0; k < 2; k++) {
+            Place a = new Place();
+            a.on(0, 0.5);
+            for (int x = 3; x < 13; x++) {   // (powder snow that somebody poured out: it lies on the ground like snow and does not thaw)
+                a.put(x, hill(x, 2) + 1, 2, Blocks.POWDER_SNOW.defaultBlockState());
+                a.put(x, hill(x, 2) + 2, 2, Blocks.AIR.defaultBlockState());
+            }
+            for (int x = 3; x < 13; x++) {
+                a.put(x, hill(x, 6) + 1, 6, Blocks.SPRUCE_LEAVES.defaultBlockState());
+                for (int y = 1; y < 3; y++) a.put(x, hill(x, 11) + y, 11, Blocks.AIR.defaultBlockState());   // (a leaf that has gone again)
+            }
+            if (k == 1) a.on(0.5, 0.75);
+            else a.on(0.5, 0);
+            for (int c = 0; c < 256; c++) {
+                int x = c & 15, z = c >> 4, y = hill(x, z);
+                BlockState on = a.at(new BlockPos(x, y + 1, z));
+                boolean side = a.at(new BlockPos(x, y, z)).getValue(net.minecraft.world.level.block.SnowyBlock.SNOWY);
+                if (on.is(Blocks.POWDER_SNOW)) powder[k] += side ? 1 : 0;
+                else if (side != on.is(Blocks.SNOW)) white[k]++;
+            }
+        }
+        ok(white[0] + white[1] == 0, "leaves grew into deep snow over 10 columns, and into 10 more and went again: " + white[0] + " of them have a white side after the thaw, " + white[1] + " after two more layers of snow");
+        ok(powder[0] == 10 && powder[1] == 10, "under 10 blocks of powder snow the ground keeps its white side: " + powder[0] + " after the thaw, " + powder[1] + " after more snow");
+    }
+
+    /** Plants under snow that was taken away where none settles any more (a lamp): they stand there again when a winter thaws, step by step or at once. */
+    private static void waiting() {
+        int[] gone = new int[2], white = new int[2];
+        int hidden = 0;
+        for (int k = 0; k < 2; k++) {
+            Place a = new Place();
+            BlockState moss = Blocks.MOSS_CARPET.defaultBlockState();
+            for (int x = 0; x < 16; x++) a.put(x, hill(x, 7) + 1, 7, moss);
+            a.on(0, 0.5);
+            hidden += a.snow.under.size();
+            for (int x = 0; x < 16; x++) {
+                for (int y = 1; y < 3; y++) a.put(x, hill(x, 7) + y, 7, Blocks.AIR.defaultBlockState());
+                a.snow.leave(x, 7, hill(x, 7) + 1, 0);
+            }
+            if (k == 0) a.on(0.5, 0);
+            else a.to(0);
+            for (int x = 0; x < 16; x++) {
+                if (a.at(new BlockPos(x, hill(x, 7) + 1, 7)) != moss) gone[k]++;
+                if (a.at(new BlockPos(x, hill(x, 7), 7)).getValue(net.minecraft.world.level.block.SnowyBlock.SNOWY)) white[k]++;
+            }
+        }
+        ok(hidden == 32 && gone[0] + gone[1] + white[0] + white[1] == 0, "of 16 plants under snow taken away " + gone[0] + " are missing after a slow thaw, " + gone[1] + " after one at once; "
+                + white[0] + " and " + white[1] + " blocks have a white side");
+    }
+
+    /** A tree that grew over the snow on its leaves, and one that put leaves under the upper of two blocks of snow: nothing of it is left after the thaw. */
+    private static void inside() {
+        Place a = new Place();
+        BlockState leaves = Blocks.SPRUCE_LEAVES.defaultBlockState();
+        a.on(0, 1.2);
+        for (int x = 0; x < 16; x++) {
+            int y = hill(x, 4);
+            a.put(x, y + 3, 4, leaves);
+            a.put(x, y + 4, 4, SnowRules.snow(1));
+            if (x % 2 == 0) a.put(x, y + 6, 4, leaves);
+            a.put(x, hill(x, 9) + 1, 9, leaves);
+            a.put(x, hill(x, 9) + 2, 9, SnowRules.snow(1 + x % 8));
+        }
+        // (not the snow's: powder snow and whole blocks of snow that somebody put into a tree)
+        BlockPos powder = new BlockPos(5, hill(5, 13) + 4, 13), whole = new BlockPos(9, hill(9, 13) + 4, 13);
+        for (BlockPos b : List.of(powder, whole)) {
+            for (int k = 1; k < 3; k++) a.put(b.getX(), b.getY() - 4 + k, b.getZ(), Blocks.AIR.defaultBlockState());   // (a block of snow is a roof: what lies under it stays)
+            a.put(b.getX(), b.getY() - 1, b.getZ(), leaves);
+            a.put(b.getX(), b.getY(), b.getZ(), (b == powder ? Blocks.POWDER_SNOW : Blocks.SNOW_BLOCK).defaultBlockState());
+            a.put(b.getX(), b.getY() + 3, b.getZ(), leaves);
+        }
+        a.on(1.2, 0);
+        int left = 0;
+        for (int c = 0; c < 256; c++) for (int y = 40; y < 90; y++) {
+            if (a.at(new BlockPos(c & 15, y, c >> 4)).is(Blocks.SNOW)) left++;
+        }
+        ok(left == 0, "snow under and over leaves that have grown since is gone after the thaw: " + left + " blocks left of 32");
+        ok(a.at(powder).is(Blocks.POWDER_SNOW) && a.at(whole).is(Blocks.SNOW_BLOCK), "powder snow and a block of snow in a tree stay");
+    }
+
     private static void saved() {
         Place a = new Place();
         a.on(0, 0.5);
@@ -396,13 +546,20 @@ public class SnowBuiltCheck {
         return new PalettedContainerFactory(s, Blocks.AIR.defaultBlockState(), null, Strategy.createForBiomes(one), none, null);
     }
 
-    /** The mod's tag of what snow may lie on, for the ground of this test; every other tag is empty. */
-    private static void tags() throws ReflectiveOperationException {
+    /** The mod's tag of what belongs to the land, with the blocks its file names and the ground of this test, and that of leaves; every other tag is empty. */
+    private static void tags() throws Exception {
+        String file;
+        try (java.io.InputStream in = SnowRules.class.getResourceAsStream("/data/" + TerrainDiffusionMc.MOD_ID + "/tags/block/snow_ground.json")) {
+            file = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
         TagKey<Block> ground = TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "snow_ground"));
+        TagKey<Block> covers = TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "snow_covers"));   // (moss alone)
         Method bind = Holder.Reference.class.getDeclaredMethod("bindTags", java.util.Collection.class);
         bind.setAccessible(true);
         for (Block b : BuiltInRegistries.BLOCK) {
-            bind.invoke(b.builtInRegistryHolder(), b == Blocks.GRASS_BLOCK || b == Blocks.STONE ? List.of(ground) : List.of());
+            boolean own = b == Blocks.GRASS_BLOCK || b == Blocks.STONE || file.contains("\"" + BuiltInRegistries.BLOCK.getKey(b) + "\"");
+            boolean leaves = b instanceof net.minecraft.world.level.block.LeavesBlock;
+            bind.invoke(b.builtInRegistryHolder(), leaves ? List.of(net.minecraft.tags.BlockTags.LEAVES) : b == Blocks.POWDER_SNOW || b == Blocks.SNOW_BLOCK || b == Blocks.SNOW ? List.of(net.minecraft.tags.BlockTags.SNOW) : b == Blocks.MOSS_CARPET ? List.of(covers) : own ? List.of(ground) : List.of());
         }
     }
 
@@ -432,6 +589,11 @@ public class SnowBuiltCheck {
         path(false);
         path(true);
         sinceBuilt();
+        bushes();
+        hollows();
+        boughs();
+        inside();
+        waiting();
         saved();
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILED");
         if (fails > 0) System.exit(1);

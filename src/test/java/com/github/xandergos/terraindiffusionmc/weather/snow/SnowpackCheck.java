@@ -294,7 +294,7 @@ public class SnowpackCheck {
         });
         walked("a forest on hills", (x, z) -> {
             int y = hills.at(x, z) >> 2, tree = (x * 73 + z * 151 & 127);
-            return tree == 7 ? y + 14 << 2 | SnowShape.NONE : y << 2 | (tree == 50 ? SnowShape.TAKEN : SnowShape.LAND);
+            return tree == 7 ? y + 14 << 2 | SnowShape.NONE : tree == 90 ? y + 1 << 2 | SnowShape.NONE : y << 2 | (tree == 50 ? SnowShape.TAKEN : SnowShape.LAND);
         });
         // a boulder three blocks high on flat ground, the wind blowing to +X
         SnowShape.Grounds stone = (x, z) -> (x >= 6 && x <= 7 && z >= 6 && z <= 7 ? 73 : 70) << 2 | SnowShape.LAND;
@@ -345,7 +345,7 @@ public class SnowpackCheck {
                 for (int k = 0; k < 4; k++) {
                     int w = g.at(x + (k == 0 ? 1 : k == 1 ? -1 : 0), z + (k == 2 ? 1 : k == 3 ? -1 : 0));
                     wall |= (w & 3) == SnowShape.BUILT && w >> 2 > v >> 2;
-                    trunk |= (w & 3) == SnowShape.NONE || (w & 3) == SnowShape.TAKEN && w >> 2 == v >> 2;
+                    trunk |= (w & 3) == SnowShape.NONE;
                 }
                 // in sixteenths; the game's snow bears one a layer lower than it looks, and a path is a sixteenth lower than a block
                 stands[x][z] = 16 * (v >> 2) + ((v & 3) == SnowShape.BUILT ? -1 : 2 * Math.max(0, (wall ? Math.min(1, l) : trunk ? Math.min(2, l) : l) - 1));

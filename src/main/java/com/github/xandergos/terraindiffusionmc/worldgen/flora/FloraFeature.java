@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
+import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldDisturbance;
@@ -679,8 +680,11 @@ public final class FloraFeature {
             this(x, z, sp, form, layer, radius, opacity, snag, dead, exempt, age, cls, null, 0f, 0f, 0f);
         }
 
+        /** One in the shade of a bigger tree: lower, with the years of growth of its height, so that it does not shoot up as soon as it lives. */
         Tree suppressed(float share) {
-            return new Tree(x, z, sp, form, layer, radius * share, opacity, snag, dead, exempt, age, cls, living, height * share, full, years * share);
+            float low = height * share;
+            return new Tree(x, z, sp, form, layer, radius * share, opacity, snag, dead, exempt, age, cls, living, low, full,
+                    living == null ? years * share : TreeLife.yearsAt(living, low, full));
         }
     }
 
@@ -756,6 +760,7 @@ public final class FloraFeature {
         plan.foot = pos;
         plan.height = TreeLife.heightAt(lf, years, full);
         plan.ground = (x, z) -> level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z);
+        if (level instanceof net.minecraft.server.level.WorldGenRegion r) plan.round(r.getCenter().getMinBlockX(), r.getCenter().getMinBlockZ());
         Neighbours none = new Neighbours();
         none.begin(plan.height, Math.max(1f, plan.height * lf.radiusOpen));
         if (!LivingTreePlacer.place(level, plan, none)) return false;
@@ -1374,10 +1379,7 @@ public final class FloraFeature {
             plan.height = t.height;
             plan.reset();
             plan.ground = this::groundY;
-            plan.minX = cx - 16;
-            plan.minZ = cz - 16;
-            plan.maxX = cx + 31;
-            plan.maxZ = cz + 31;
+            plan.round(cx, cz);
             int k = f.k(x, z);
             plan.bared = Math.max(f.rockP[k], smooth(2f, 5f, relief(x, z, 2)) * 0.7f);
             plan.stand = closed(x, z);
@@ -1498,7 +1500,7 @@ public final class FloraFeature {
             length = Math.min(length, Math.min(mx, mz) - 1f);
             if (town) for (float d = 0; d <= length; d += 1.5f) if (SettlementVeto.vetoed(x + Math.round(cos * d), z + Math.round(sin * d), false)) return false;
             return LivingTreePlacer.fallen(level, new BlockPos(x, y, z), wood, angle, length, radius, rot, roots, mossy, h,
-                    (gx, gz) -> f.inside(gx, gz) ? groundY(gx, gz) : NO_GROUND);
+                    LivingTreePlacer.round((gx, gz) -> f.inside(gx, gz) ? groundY(gx, gz) : NO_GROUND, cx, cz));
         }
 
         /** Woods whose trees sprout again from the stump. */
@@ -1851,6 +1853,18 @@ public final class FloraFeature {
             return d;
         }
 
+        /** Whether dry ground that is no part of a river's channel lies within two blocks, by the terrain's tiles. */
+        private boolean byBank(int x, int z) {
+            int shore = HeightConverter.convertToMinecraftHeight((short) 0) - 1;
+            for (int dz = -2; dz <= 2; dz++)
+                for (int dx = -2; dx <= 2; dx++) {
+                    if (!f.inside(x + dx, z + dz)) continue;
+                    int k = f.k(x + dx, z + dz);
+                    if (f.waterTop[k] == Integer.MIN_VALUE && f.ground[k] >= shore && !RiverWater.inChannel(x + dx, z + dz)) return true;
+                }
+            return false;
+        }
+
         private static String groundClass(BlockState s) {
             if (s.is(BlockTags.SAND)) return "sand";
             if (s.is(Blocks.GRAVEL) || s.is(Blocks.SUSPICIOUS_GRAVEL)) return "gravel";
@@ -1872,7 +1886,8 @@ public final class FloraFeature {
             if (y == NO_GROUND) { if (DBG) { int hh = level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z); BlockState bs = level.getBlockState(new BlockPos(x, hh - 1, z)); why.merge("noground-" + bs.getBlock(), 1, Integer::sum); } return false; }
             int depth = waterDepth(x, y, z);
             if (depth > t.sp.maxWater) { if (DBG) why.merge("water", 1, Integer::sum); return false; }
-            if (RiverWater.inChannel(x, z) && t.sp.maxWater == 0) { if (DBG) why.merge("river", 1, Integer::sum); return false; }
+            // (in a river's channel only what can stand in water, and in the water only by the bank)
+            if (RiverWater.inChannel(x, z) && (t.sp.maxWater == 0 || depth > 0 && !byBank(x, z))) { if (DBG) why.merge("river", 1, Integer::sum); return false; }
             BlockState below = level.getBlockState(mp.set(x, y - 1, z));
             String ground = groundClass(below);
             float keep = t.sp.keep(ground);

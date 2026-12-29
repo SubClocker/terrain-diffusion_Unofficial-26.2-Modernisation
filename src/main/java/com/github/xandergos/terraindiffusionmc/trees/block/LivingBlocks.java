@@ -26,22 +26,28 @@ public final class LivingBlocks {
     }
 
     public static void register() {
+        make();
+        FlammableBlockRegistry fire = FlammableBlockRegistry.getDefaultInstance();
+        for (LivingWood w : LivingWood.all()) {
+            if (w.palm != null) fire.add(w.palm, 5, 5);
+            if (w.branch != null) fire.add(w.branch, 5, 5);
+            if (w.trunk != null) fire.add(w.trunk, 3, 3);
+        }
+        fire.add(crown, 30, 60);
+    }
+
+    /** The blocks alone: checks without a game have no fire. */
+    public static void make() {
         for (LivingWood w : LivingWood.all()) {
             if (!w.thick) {
                 w.palm = add(w.id + "_stem", w, p -> w.wet ? new PalmTrunkBlock.Wet(w, p.noOcclusion()) : new PalmTrunkBlock(w, p.noOcclusion()));
-                FlammableBlockRegistry.getDefaultInstance().add(w.palm, 5, 5);
                 continue;
             }
-            if (!w.trunkOnly) {
-                w.branch = add(w.id + "_branch", w, p -> w.wet ? new BranchBlock.Wet(w, p.noOcclusion()) : new BranchBlock(w, p.noOcclusion()));
-                FlammableBlockRegistry.getDefaultInstance().add(w.branch, 5, 5);
-            }
+            if (!w.trunkOnly) w.branch = add(w.id + "_branch", w, p -> w.wet ? new BranchBlock.Wet(w, p.noOcclusion()) : new BranchBlock(w, p.noOcclusion()));
             w.trunk = add(w.id + "_trunk", w, p -> w.wet ? new TrunkBlock.Wet(w, p.dynamicShape()) : new TrunkBlock(w, p.dynamicShape()));
-            FlammableBlockRegistry.getDefaultInstance().add(w.trunk, 3, 3);
         }
         crown = add("crown", LivingWood.get("palm"), p -> new CrownBlock(LivingWood.get("palm"),
                 p.noOcclusion().sound(net.minecraft.world.level.block.SoundType.GRASS).mapColor(net.minecraft.world.level.material.MapColor.PLANT)));
-        FlammableBlockRegistry.getDefaultInstance().add(crown, 30, 60);
         Identifier id = Identifier.fromNamespaceAndPath(MOD_ID, "seedling");
         seedling = Registry.register(BuiltInRegistries.BLOCK, id, new SeedlingBlock(BlockBehaviour.Properties.of()
                 .setId(ResourceKey.create(Registries.BLOCK, id)).mapColor(net.minecraft.world.level.material.MapColor.PLANT).noCollision()

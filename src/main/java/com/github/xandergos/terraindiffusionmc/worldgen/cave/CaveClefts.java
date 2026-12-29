@@ -44,11 +44,11 @@ final class CaveClefts {
     /** For checks: a rule left out. 0 none, 1 follows the joint, 2 keeps from the edge of the region, 3 asks what the rock is. */
     static int without;
     /** For checks and tools: places looked at that were near an edge, too gentle, in soft rock, without a joint into the hill, without a wall, beside another cleft, too short, made. */
-    final int[] why = new int[8];
-    static java.util.function.Consumer<int[]> told;
+    private final int[] why;
 
-    private CaveClefts(CavePlan plan, int region, CaveNet net) {
+    private CaveClefts(CavePlan plan, int region, CaveNet net, int[] why) {
         this.plan = plan;
+        this.why = why;
         step = plan.mpb > 2 ? 2 : 4;
         x0 = region % plan.n * plan.blocks;
         z0 = region / plan.n * plan.blocks;
@@ -59,7 +59,12 @@ final class CaveClefts {
 
     /** A region's passages and its clefts. */
     static CaveNet with(CavePlan plan, int region, CaveNet net) {
-        CaveClefts c = new CaveClefts(plan, region, net);
+        return with(plan, region, net, new int[8]);
+    }
+
+    /** @param why gets added how many places were looked at, and what became of them */
+    static CaveNet with(CavePlan plan, int region, CaveNet net, int[] why) {
+        CaveClefts c = new CaveClefts(plan, region, net, why);
         int m = Math.max(1, plan.blocks / EVERY), before = net.pieces.size();
         long seed = plan.seed(region) ^ 0x5C1EF7A3B2D49E61L;
         for (int j = 0; j < m; j++)
@@ -68,7 +73,6 @@ final class CaveClefts {
                 if (CavePlan.unit(h) > plan.amount) continue;
                 c.look(c.x0 + (i + CavePlan.unit(h + 1)) * plan.blocks / m, c.z0 + (j + CavePlan.unit(h + 2)) * plan.blocks / m, h);
             }
-        if (told != null) told.accept(c.why);
         return c.pieces.size() == before ? net : new CaveNet(net.water, net.levels, c.pieces, c.next.stream().mapToInt(k -> k).toArray(), c.marks);
     }
 

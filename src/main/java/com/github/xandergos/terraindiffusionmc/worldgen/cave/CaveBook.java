@@ -21,7 +21,7 @@ public final class CaveBook {
     private record Cell(CavePlan plan, int world) {
     }
 
-    private static final CaveWork<Place, CaveBlocks> WORK = new CaveWork<>("terrain-diffusion-caves", 48, 5000, CaveBook::make);
+    private static final CaveWork<Place, CaveBlocks> WORK = new CaveWork<>("terrain-diffusion-caves", 48, 200, CaveBook::forWorld);
     /** The land of the last cells, which takes longest. For the thread that makes them alone. */
     private static final Map<Long, Cell> CELLS = WorldCaches.kept(new LinkedHashMap<>());
 
@@ -37,7 +37,7 @@ public final class CaveBook {
     }
 
     private static Place place(int x, int z) {
-        int size = size(), n = CavePlan.along(size), side = size / n, cx = Math.floorMod(x, size), cz = Math.floorMod(z, size);
+        int size = size(), n = CavePlan.along(size), side = size / n, cx = x - corner(x), cz = z - corner(z);
         return new Place(Math.floorDiv(z, size), Math.floorDiv(x, size), cz / side * n + cx / side);
     }
 
@@ -45,11 +45,11 @@ public final class CaveBook {
      * The caves of the region with block column (x, z) of the world, counted from the corner of its cell. Waits until they are
      * made, never makes them on the thread that asks. Not for the thread of the terrain models, which this waits for.
      *
-     * @return null if the world was closed while waiting
+     * @return null if the server stopped, or the world was closed, while waiting
      */
     public static CaveBlocks at(int x, int z) {
         int world = WorldCaches.number();
-        return WORK.get(place(x, z), () -> WorldCaches.open(world));
+        return WORK.get(place(x, z), () -> WorldCaches.open(world) && !LocalTerrainProvider.worldDropped());
     }
 
     /** The caves of the region with block column (x, z) if they are made, else null. Never waits. */
@@ -65,6 +65,21 @@ public final class CaveBook {
     /** Along x or z: the block at the corner of the cell that a block of the world lies in. */
     public static int corner(int block) {
         return Math.floorDiv(block, size()) * size();
+    }
+
+    /** The land it takes is not made any more once the server stops. */
+    private static CaveBlocks forWorld(Place p) {
+        CaveBlocks[] out = new CaveBlocks[1];
+        LocalTerrainProvider.forWorld(() -> {
+            try {
+                out[0] = make(p);
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        return out[0];
     }
 
     private static CaveBlocks make(Place p) throws Exception {

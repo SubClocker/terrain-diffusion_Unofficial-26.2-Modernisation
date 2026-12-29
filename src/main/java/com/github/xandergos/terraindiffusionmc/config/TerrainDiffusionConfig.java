@@ -202,7 +202,15 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
-     * Whether large rivers reaching the sea grow a delta by a reduced-complexity parcel model after
+     * Whether rivers of 40 m^3/s and more build land at their mouths: a delta grown by the river's sand against the
+     * waves and the tide of that coast ({@code pipeline.RiverDeltas}).
+     */
+    public static boolean riverDeltas() {
+        return readBoolean("worldgen.river_deltas", true);
+    }
+
+    /**
+     * (Only where {@link #riverDeltas} is off.) Whether large rivers reaching the sea grow a delta by a reduced-complexity parcel model after
      * pyDeltaRCM (Liang et al. 2015; Moodie et al. 2021): distributaries, mouth bars and lobes, bird-foot
      * in sheltered seas and lobate where waves reach. False keeps the simpler two- or three-arm delta.
      */

@@ -46,6 +46,8 @@ final class ValleyShape {
     private static final float FADE_W = 4f, FLARE = 0.8f;
     /** What a river cuts (m) into the sea bed half way through that. */
     private static final float SEA_CUT = 4f;
+    /** Least stretch (m) inland of the shore over which a river comes to cut the land beside it as deep as it may. */
+    private static final float CUT_EASE = 100f;
     /** {@link RiverRouter.Reach#kind} of a stream. */
     private static final int STREAM = 3;
 
@@ -149,13 +151,13 @@ final class ValleyShape {
         return Math.abs(fg.at(i + a, j + b) - fg.at(i - a, j - b)) / (4f * RES);
     }
 
-    /** Sets {@code plain}, {@code side} and the banks' reach of every river and stream of a cell (each reach replaced, not changed). */
-    static void apply(List<RiverRouter.Reach> reaches, RiverRouter.FineGround fg, int ci, int cj) {
+    /** Sets {@code plain}, {@code side} and the banks' reach of every river and stream of a cell (each reach replaced, not changed); {@code laterMouth}: which of those that end in the sea do so in the later form. */
+    static void apply(List<RiverRouter.Reach> reaches, RiverRouter.FineGround fg, int ci, int cj, java.util.function.Predicate<RiverRouter.Reach> laterMouth) {
         java.util.ArrayList<RiverRouter.Reach> rivers = new java.util.ArrayList<>();
         for (int idx = 0; idx < reaches.size(); idx++) {
             RiverRouter.Reach r = reaches.get(idx);
             if (r.n < 2 || r.kind == STREAM) continue;
-            r = shaped(r, fg, ci, cj, r.mouth && !goesOn(r, reaches));
+            r = shaped(r, fg, ci, cj, r.mouth && !goesOn(r, reaches), r.mouth && laterMouth.test(r));
             reaches.set(idx, r);
             if (r.kind != RiverRouter.OXBOW && r.halfWidth[r.n / 2] >= 6f) rivers.add(r);
         }
@@ -164,11 +166,11 @@ final class ValleyShape {
             RiverRouter.Reach r = reaches.get(idx);
             if (r.n < 2 || r.kind != STREAM) continue;
             if (!rivers.isEmpty() && r.n > 2) r = downSide(r, rivers, reaches, fg);
-            reaches.set(idx, shaped(r, fg, ci, cj, r.mouth && !goesOn(r, reaches)));
+            reaches.set(idx, shaped(r, fg, ci, cj, r.mouth && !goesOn(r, reaches), r.mouth && laterMouth.test(r)));
         }
     }
 
-    private static RiverRouter.Reach shaped(RiverRouter.Reach r, RiverRouter.FineGround fg, int ci, int cj, boolean sea) {
+    private static RiverRouter.Reach shaped(RiverRouter.Reach r, RiverRouter.FineGround fg, int ci, int cj, boolean sea, boolean later) {
         int n = r.n;
         float[] plain = new float[n], side = new float[n], bank = new float[n], lim = new float[n], fill = new float[n];
         for (int k = 0; k < n; k++) {
@@ -242,6 +244,14 @@ final class ValleyShape {
             half = flare(r, fg);
             float shore = r.along[shore(r, fg)];
             for (int k = n - 1; k >= 0 && r.along[k] >= shore; k--) cut[k] = Math.min(cut[k], 2f * SEA_CUT * (1f - offshore(r, k, shore)));
+            // (inland it comes to what it may be by and by: at one blow, it left a step across the valley's sides, a few blocks high)
+            if (later) for (int k = 0; k < n; k++) if (r.along[k] < shore && r.detail[k] > 0f) cut[k] = inland(cut[k], shore - r.along[k], r.halfWidth[k]);
+            if (r.kind == RiverRouter.OUTLET) {
+                // (it begins in a lagoon's bed as it ends in the sea's)
+                float inner = r.along[inner(r, fg)];
+                for (int k = 0; k < n && r.along[k] <= inner; k++) cut[k] = Math.min(cut[k], 2f * SEA_CUT * (1f - inshore(r, k, inner)));
+                if (later) for (int k = 0; k < n; k++) if (r.along[k] > inner) cut[k] = inland(cut[k], r.along[k] - inner, r.halfWidth[k]);
+            }
         }
         RiverRouter.Reach o = new RiverRouter.Reach(r.i, r.j, r.level, half, depth, most, lim, r.mouth, r.along,
                 r.curvature, r.braid, r.detail);
@@ -270,6 +280,15 @@ final class ValleyShape {
         if (r.kind == RiverRouter.OXBOW || !(span > 0f)) return r.depth;
         float[] d = r.depth.clone();
         float shore = r.along[shore(r, fg)];
+        if (r.kind == RiverRouter.OUTLET) {
+            // (from the flat beds of the lagoon and the sea it goes down to its depth within half its width)
+            float inner = r.along[inner(r, fg)];
+            for (int k = 0; k <= e; k++) {
+                float in = Math.max(0f, Math.min(1f, Math.min(shore - r.along[k], r.along[k] - inner) / r.halfWidth[k]));
+                d[k] *= (1f - 0.3f * (1f - in)) * (1f - offshore(r, k, shore)) * (1f - inshore(r, k, inner));
+            }
+            return d;
+        }
         for (int k = e; k >= 0 && shore - r.along[k] < span; k--) {
             float u = RiverRouter.smoothstepPublic(Math.max(0f, Math.min(1f, (shore - r.along[k]) / span)));
             d[k] *= (1f - (1f - MOUTH_BAR) * (1f - u) * r.detail[k]) * (1f - offshore(r, k, shore));
@@ -301,6 +320,24 @@ final class ValleyShape {
     private static float offshore(RiverRouter.Reach r, int k, float shore) {
         float out = r.along[k] - shore, span = Math.min(r.along[r.n - 1] - shore, FADE_W * 2f * r.halfWidth[r.n - 1]);
         return span > 1f && out > 0f ? RiverRouter.smoothstepPublic(Math.min(1f, out / span)) : 0f;
+    }
+
+    /** What a river that may cut the land beside it {@code cut} metres cuts {@code in} metres inland of the shore, where it is {@link #SEA_CUT} twice. */
+    private static float inland(float cut, float in, float half) {
+        return cut <= 2f * SEA_CUT ? cut : 2f * SEA_CUT + (cut - 2f * SEA_CUT) * RiverRouter.smoothstepPublic(Math.min(1f, in / Math.max(CUT_EASE, half)));
+    }
+
+    /** The last vertex of an outlet's first stretch, over the bed of its lagoon. */
+    private static int inner(RiverRouter.Reach r, RiverRouter.FineGround fg) {
+        int k = 0;
+        while (k < r.n - 2 && fg.at(r.i[k + 1], r.j[k + 1]) < r.level[k + 1] + 0.05f) k++;
+        return k;
+    }
+
+    /** As {@link #offshore}, for the end of an outlet that lies in the lagoon. */
+    private static float inshore(RiverRouter.Reach r, int k, float inner) {
+        float in = inner - r.along[k], span = Math.min(inner, FADE_W * 2f * r.halfWidth[0]);
+        return span > 1f && in > 0f ? RiverRouter.smoothstepPublic(Math.min(1f, in / span)) : 0f;
     }
 
     /** The channel's half widths, spreading out over the sea bed as it fades into it. */

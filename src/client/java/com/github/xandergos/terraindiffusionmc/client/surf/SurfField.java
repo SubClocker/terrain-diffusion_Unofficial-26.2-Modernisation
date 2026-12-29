@@ -14,7 +14,8 @@ import java.util.List;
  *       3.75 m, and the first is met tens of blocks out. The depth the waves feel is the real one (blocks times metres
  *       per block, smoothed), but no more than the equilibrium profile of a sandy shore, {@code h = A d^(2/3)} (Bruun
  *       1954; Dean 1977) at the distance d from the shore line. Where the ground really falls off steeply (rocks, a
- *       cliff's foot) that cap lifts. A varies along the shore by a third (bars and rips), which is what makes a
+ *       cliff's foot) that cap lifts. On a shore flatter than about 1 in 40 the waves feel the depth the blocks have to the
+ *       player: they break a hundred blocks out and roll in as white bores, several at once. A varies along the shore by a third (bars and rips), which is what makes a
  *       wave break here before it breaks beside.</li>
  *   <li><b>Refraction.</b> The travel time T of the crests solves the eikonal equation {@code |grad T| = 1 / c(h)}, c from
  *       linear dispersion at the swell's period, by the fast sweeping method (Zhao 2005) on two-block cells, from a plane
@@ -41,6 +42,8 @@ public final class SurfField {
     /** Seaward and landward length of a path (blocks) and its step. */
     public static final int SEAWARD = 150, LAND = 26;
     private static final float DEAN_A = 0.26f;
+    /** On a shore whose blocks lie on a profile of twice this A or less the waves feel its own depth more and more, from this on wholly. */
+    private static final double FLAT = 0.065;
 
     /** The sea a window's waves come from. */
     public record Sea(double hs, double tp, double dir, double spread, double g, double depthScale) {
@@ -341,7 +344,15 @@ public final class SurfField {
         float[] raw = new float[N * N];
         for (int k = 0; k < raw.length; k++) raw[k] = Float.isNaN(ground[k]) ? 12f : Math.max(0f, Math.min(24f, -ground[k]));
         float[] sm = blur(blur(raw, 4), 4);
-        float[] h = new float[N * N];
+        // how flat the shore is hereabouts: the A of the profile that its blocks lie on, from 25 blocks out on
+        float[] h = new float[N * N], own = new float[N * N], some = new float[N * N];
+        for (int k = 0; k < own.length; k++) {
+            if (dist[k] < 25 || dist[k] > 150 || Float.isNaN(ground[k])) continue;
+            own[k] = (float) (sm[k] / Math.pow(dist[k], 2.0 / 3.0));
+            some[k] = 1;
+        }
+        own = blur(own, 30);
+        some = blur(some, 30);
         for (int j = 0; j < N; j++) {
             for (int i = 0; i < N; i++) {
                 int k = j * N + i;
@@ -350,10 +361,16 @@ public final class SurfField {
                     h[k] = 0;
                     continue;
                 }
-                double a = DEAN_A * (1 + 0.35 * noise((ox + i) / 38.0, (oz + j) / 38.0, 7));
+                double bars = 1 + 0.35 * noise((ox + i) / 38.0, (oz + j) / 38.0, 7), out = Math.pow(d, 2.0 / 3.0);
                 double deep = Math.max(1.0, sm[k] / 1.25);
-                double cap = a * Math.pow(d, 2.0 / 3.0) * deep * deep;
+                double cap = DEAN_A * bars * out * deep * deep;
                 h[k] = (float) Math.min(sm[k] * sea.depthScale, cap);
+                double a = some[k] > 1e-3f ? own[k] / some[k] : 1, flat = 1 - (a - FLAT) / FLAT;
+                if (flat > 0) {
+                    flat = Math.min(1, flat);
+                    flat *= flat * (3 - 2 * flat);
+                    h[k] += (float) ((Math.min(h[k], Math.max(FLAT, a) * bars * out) - h[k]) * flat);
+                }
             }
         }
         return h;
@@ -1017,9 +1034,66 @@ public final class SurfField {
         }
         for (Ray r : chain) {
             if (r.edge <= 0) continue;
+            rim(chain, spacing);
             chains.add(chain);
             return;
         }
+    }
+
+    /** Blocks over which the drawn surf runs out at the sides of its sheet, at least. */
+    private static final double RIM = 5;
+
+    /**
+     * Lets a chain's surf run out all along the border of its sheet: at its first and last path, and where the paths begin.
+     * (Each path fades from its own beginning on; but where they run side by side and each begins a step further out than the
+     * next, the border runs along them, and those further in come close to it in the middle of their way.)
+     */
+    private void rim(List<Ray> chain, double spacing) {
+        int m = chain.size();
+        java.util.Arrays.fill(near, -1);
+        for (int j = 0; j < m; j++) {
+            Ray r = chain.get(j);
+            // (further from the viewer the sheet has but every second to fourth path)
+            for (int step = 1; step <= 4; step++) {
+                if (j % step != 0) continue;
+                Ray b = chain.get(Math.min(m - 1, j + step));
+                int n = 1 + (int) (1.5 * Math.hypot(b.x[0] - r.x[0], b.z[0] - r.z[0]));
+                for (int q = 0; q < n; q++) mark(r.x[0] + (b.x[0] - r.x[0]) * q / n, r.z[0] + (b.z[0] - r.z[0]) * q / n);
+            }
+            if (j == 0 || j == m - 1) for (int k = 0; k <= r.shore; k++) mark(r.x[k], r.z[k]);
+        }
+        for (int j = 0; j < m; j++) {
+            Ray r = chain.get(j);
+            double in = SurfMesh.smooth01(Math.min(j, m - 1 - j) * spacing / 10);
+            for (int k = 0; k <= r.shore; k++) {
+                int c = near[cell(r.x[k], r.z[k])];
+                if (c < 0) continue;
+                double at = SurfMesh.smooth01(Math.hypot(r.x[k] - markX[c], r.z[k] - markZ[c]) / RIM);
+                if (at < in) r.fade[k] = Math.min(r.fade[k], (float) (at / in));
+            }
+        }
+    }
+
+    /** Of each block the block of the border that is nearest to it, -1 where none is near; and where in it the border runs. */
+    private final int[] near = new int[N * N];
+    private final double[] markX = new double[N * N], markZ = new double[N * N];
+
+    private void mark(double x, double z) {
+        int i = Math.max(0, Math.min(N - 1, (int) Math.floor(x) - ox)), j = Math.max(0, Math.min(N - 1, (int) Math.floor(z) - oz)), c = j * N + i;
+        markX[c] = x;
+        markZ[c] = z;
+        if (near[c] == c) return;
+        int reach = (int) RIM + 2;
+        for (int v = Math.max(0, j - reach); v <= Math.min(N - 1, j + reach); v++) {
+            for (int u = Math.max(0, i - reach); u <= Math.min(N - 1, i + reach); u++) {
+                int o = near[v * N + u], du = o % N - u, dv = o / N - v;
+                if (o < 0 || (u - i) * (u - i) + (v - j) * (v - j) < du * du + dv * dv) near[v * N + u] = c;
+            }
+        }
+    }
+
+    private int cell(double x, double z) {
+        return Math.max(0, Math.min(N - 1, (int) Math.floor(z) - oz)) * N + Math.max(0, Math.min(N - 1, (int) Math.floor(x) - ox));
     }
 
     /** What the paths' parting and coming together make of the waves, summed and counted on the {@link #M} grid. */
@@ -1171,11 +1245,27 @@ public final class SurfField {
         return new double[]{lo, hi};
     }
 
-    /** The Iribarren number of a wave of height {@code hb} breaking at sample k of a path. */
+    /**
+     * The Iribarren number of a wave of height {@code hb} breaking at sample k of a path. The slope is between that of the
+     * profile the waves feel, which is a steep beach's everywhere (tubes need one), and the ground's own out to beyond the
+     * breakers, as beaches have bars steeper than themselves: so waves plunge on steep shores and in long swell, and spill on
+     * flat ones and in a short wind sea.
+     */
     public double iribarren(Ray r, int k, double hb) {
         int a = Math.max(0, k - 6), b = Math.min(r.shore, k + 6);
         double slope = Math.max(0.005, (r.depth[a] - r.depth[b]) / Math.max(1, b - a));
+        // (the ground from the shore to beyond the breakers; its first block stands half a step under the water)
+        a = Math.max(2, Math.min(r.shore - 45, k - 10));
+        double own = (-level(r, a) - 0.39) / Math.max(1, r.shore - a);
+        if (!Double.isNaN(own)) slope = Math.sqrt(slope * Math.max(0.004, Math.min(0.5, own)));
         double l0 = 2 * Math.PI * sea.g / (omega * omega);
         return slope / Math.sqrt(Math.max(hb, 0.05) / l0);
+    }
+
+    /** The ground round sample k of a path (blocks), without its single steps. */
+    private static double level(Ray r, int k) {
+        double sum = 0;
+        for (int i = -2; i <= 2; i++) sum += r.ground[Math.max(0, Math.min(r.n - 1, k + i))];
+        return sum / 5;
     }
 }
