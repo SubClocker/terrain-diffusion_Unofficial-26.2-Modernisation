@@ -147,6 +147,7 @@ aspens and eucalypts are quicker, yews and bristlecone pines very slow.
   5 °C), and on the **light** at the top of the tree. Under higher crowns a tree that bears shade (beech, fir, spruce)
   puts on up to a fifth of its height growth in the open, one that needs light hardly a twentieth.
   What you plant in the shade gets on two to three times as quickly as that.
+  (These shares, 5 to 20 %, are chosen by us from general knowledge of forests; no measured source stands behind them.)
 - So a low tree under a big one waits, and shoots up when light comes. It is as old as it is high. (Up to preview 39 such
   trees had the years of tall ones and made up for them all at once, most of all when a world was opened again.)
 - A tree **grows round what is in its way**. It never takes the place of a block somebody has set, nor of leaves
