@@ -220,6 +220,7 @@ final class Photon {
             if (dh) Dh.rests("the world is open");
             Worlds.quiet(sp);
             for (String c : new String[]{"time set noon", "weather clear", "gamemode spectator @a"}) sp.getServer().runCommand(c);
+            Proof.say(LoadingLine.said());
             if (System.getProperty("td.mountain") != null) {
                 mountain(ctx, sp, Peak.place("td.mountain"), Peak.place("td.valley"));
                 ends(ctx);
@@ -347,6 +348,11 @@ final class Photon {
                 {high[0], high[2] + 1, high[1], Real.turn(-dx, -dz), 18},
                 {high[0], high[2] + 25, high[1], Real.turn(ridge[0], ridge[1]), 8},
                 {high[0] - ux * 700 - uz * 500, high[2] + 260, high[1] - uz * 700 + ux * 500, Real.turn(ux * 700 + uz * 500, uz * 700 - ux * 500), 17}};
+        // (the valley's floor as it is, and the direction in which most of the distance can be seen from there)
+        if (Boolean.getBoolean("td.floor")) {
+            names[0] = "valley_floor";
+            spots[0] = new double[]{valley[0], foot + 1, valley[1], spots[0][3], 0};
+        }
         List<String> want = List.of(System.getProperty("td.pictures", String.join(",", names)).split(","));
         boolean first = true;
         for (int i = 0; i < spots.length; i++) {
@@ -355,6 +361,13 @@ final class Photon {
             sp.getServer().runCommand("time set " + Real.light(ctx, spots[i][0], spots[i][2], spots[i][3]));
             Real.await(ctx, sp, (int) (Math.PI * VIEW * VIEW * 0.95));
             distant(ctx);
+            if (names[i].equals("valley_floor")) {
+                spots[i][3] = open(ctx, spots[i]);
+                spots[i][4] = -8;
+                fly(ctx, sp, spots[i]);
+                sp.getServer().runCommand("time set " + Real.light(ctx, spots[i][0], spots[i][2], spots[i][3]));
+                ctx.waitTicks(40);
+            }
             if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("distanthorizons")) Proof.say("Distant Horizons rests, our distant view works: " + Dh.heap(ctx));
             drawn(ctx, names[i]);
             Known k = known(ctx);
@@ -367,8 +380,160 @@ final class Photon {
             Real.small(ctx, false);
             picture(ctx, "photon_" + names[i], spots[i], LEAST);
             Real.small(ctx, true);
+            walls(ctx, names[i], END);
+            if (names[i].equals(System.getProperty("td.fresh"))) fresh(ctx, spots[i]);
             Proof.say(String.format(Locale.ROOT, "HEIGHTS %s: the eye at %.0f m, the summit at %d m, the valley at %d m; %.1f km from the eye to the summit, near blocks as far as %d m", names[i], spots[i][1] + 1.6, high[2], foot,
                     Math.hypot(high[0] - spots[i][0], high[1] - spots[i][2]) / 1000, VIEW * 16));
+        }
+    }
+
+    /** Steps from corner to corner of the distant land steeper than 63 degrees and the highest of them; water that stands over what is beside it: how often, and the most (blocks); patches of the inner four rings that are drawn. */
+    private record Walls(int steep, double step, int over, double water, int drawn) {
+        @Override
+        public String toString() {
+            return String.format(Locale.ROOT, "%d patches of the inner four rings drawn, %d steps steeper than 63 degrees, the highest %.0f m; water more than 3 m over the land or water beside it at %d corners, at most %.1f m", drawn, steep, step, over, water);
+        }
+    }
+
+    /** What the tiles say in the end, by eye. */
+    private static final boolean END = true;
+    private static Walls end;
+
+    /** Looks at the rings as they are drawn now. At the end of the making it is what the ground is like; on the way there nothing may be higher. */
+    private static Walls walls(ClientGameTestContext ctx, String name, boolean finished) {
+        Object[] rings = ctx.computeOnClient(mc -> {
+            Object l = get(null, view(), "land");
+            return l == null ? new Object[0] : ((Object[]) get(l, l.getClass(), "rings")).clone();
+        });
+        int steep = 0, over = 0, drawn = 0, n = 513;
+        double step = 0, water = 0;
+        for (int r = 0; r < Math.min(4, rings.length); r++) {
+            Class<?> c = rings[r].getClass();
+            float[] h = (float[]) get(rings[r], c, "height"), w = (float[]) get(rings[r], c, "water");
+            boolean[] whole = (boolean[]) get(rings[r], c, "whole");
+            double cell = (double) get(rings[r], c, "cell");
+            for (int p = 0; p < 256; p++) {
+                if (!whole[p]) continue;
+                drawn++;
+                for (int i = p / 16 * 32; i < p / 16 * 32 + 32; i++) {
+                    for (int j = p % 16 * 32; j < p % 16 * 32 + 32; j++) {
+                        int k = i * n + j;
+                        for (int q : new int[]{k + 1, k + n}) {
+                            double d = Math.abs(h[q] - h[k]);
+                            if (d > 2 * cell) steep++;
+                            step = Math.max(step, d);
+                            // (the sheet's height where it is seen, against the higher of land and water at the next corner)
+                            double a = w[k] > h[k] ? w[k] - Math.max(h[q], w[q]) : 0, b = w[q] > h[q] ? w[q] - Math.max(h[k], w[k]) : 0, m = Math.max(a, b);
+                            if (m > 3) over++;
+                            water = Math.max(water, m);
+                        }
+                    }
+                }
+            }
+        }
+        Walls now = new Walls(steep, step, over, water, drawn);
+        if (finished) {
+            end = now;
+            Real.must(drawn > 100, "GROUND, " + name + ", all made that can be: " + now);
+        }
+        return now;
+    }
+
+    /** The turn at which most of the distant land can be seen from an eye: by rays over the rings, up to 25 degrees over the horizon. */
+    private static double open(ClientGameTestContext ctx, double[] p) {
+        Object[] rings = ctx.computeOnClient(mc -> {
+            Object l = get(null, view(), "land");
+            return ((Object[]) get(l, l.getClass(), "rings")).clone();
+        });
+        double best = -1, turn = 0, far = 0;
+        for (int d = 0; d < 360; d += 10) {
+            double sum = 0, most = 0;
+            for (double e = 0; e < 25; e += 0.5) {
+                double x = -Math.sin(Math.toRadians(d)), z = Math.cos(Math.toRadians(d)), up = Math.tan(Math.toRadians(e));
+                for (double q = 30; q < 40_000; q *= 1.02) {
+                    float h = Float.NaN;
+                    for (Object r : rings) {
+                        double cell = (double) get(r, r.getClass(), "cell");
+                        int i = (int) Math.floor((p[2] + z * q) / cell) - (int) get(r, r.getClass(), "i0"), j = (int) Math.floor((p[0] + x * q) / cell) - (int) get(r, r.getClass(), "j0");
+                        if (i < 0 || j < 0 || i > 512 || j > 512) continue;
+                        h = ((float[]) get(r, r.getClass(), "height"))[i * 513 + j];
+                        break;
+                    }
+                    if (Float.isNaN(h) || p[1] + 1.6 + up * q > h) continue;
+                    sum += Math.min(q, 12_000);
+                    most = Math.max(most, q);
+                    break;
+                }
+            }
+            if (sum > best) {
+                best = sum;
+                turn = d;
+                far = most;
+            }
+        }
+        Proof.say(String.format(Locale.ROOT, "OPEN: most is seen at turn %.0f, land as far as %.1f km", turn, far / 1000));
+        return turn;
+    }
+
+    /** The distant land from nothing, as somebody sees it who comes to a place: held at four stages for a picture, looked at all the way. */
+    private static void fresh(ClientGameTestContext ctx, double[] spot) {
+        Walls whole = end;
+        FarGate.FINEST.set(0);
+        FarGate.finest = 0;
+        FarGate.smooth = FarGate.rest = false;
+        ctx.runOnClient(mc -> {
+            Object l = get(null, view(), "land");
+            call0(l, "stop");
+            set(view(), "land", null);
+        });
+        Walls worst = new Walls(0, 0, 0, 0, 0);
+        int looked = 0;
+        String[] stages = {"only_rough_cells", "smooth_ground", "4_fine_tiles", "all_that_can_be"};
+        for (int s = 0; s < stages.length; s++) {
+            if (s == 1) FarGate.smooth = true;
+            if (s == 2) FarGate.finest = 4;
+            if (s == 3) FarGate.open();
+            long t = System.nanoTime(), still = t;
+            int before = -1;
+            Real.small(ctx, true);
+            while (System.nanoTime() - still < (s == 0 ? 25 : s == 3 ? 30 : 20) * 1_000_000_000L && System.nanoTime() - t < 600_000_000_000L) {
+                ctx.waitTicks(4);
+                Walls w = walls(ctx, "", false);
+                looked++;
+                worst = new Walls(Math.max(worst.steep, w.steep), Math.max(worst.step, w.step), Math.max(worst.over, w.over), Math.max(worst.water, w.water), Math.max(worst.drawn, w.drawn));
+                int made = ctx.computeOnClient(mc -> {
+                    Object l = get(null, view(), "land");
+                    return l == null ? -1 : (int) get(l, l.getClass(), "made") + ((Map<?, ?>) get(l, l.getClass(), "none")).size();
+                });
+                if (made != before) still = System.nanoTime();
+                before = made;
+            }
+            Proof.say("ON THE WAY, " + stages[s] + ": " + land(ctx) + "; " + walls(ctx, "", false));
+            Real.small(ctx, false);
+            picture(ctx, "fresh_" + s + "_" + stages[s], spot, LEAST);
+        }
+        FarGate.open();
+        Real.small(ctx, true);
+        Real.must(looked > 50 && worst.drawn > 100 && worst.step <= whole.step * 1.02 + 1 && worst.water <= whole.water + 1, "no wall on the way there, looked at " + looked + " times: the worst of each " + worst + "; at the end " + whole);
+    }
+
+    private static void call0(Object of, String method) {
+        try {
+            Method m = of.getClass().getDeclaredMethod(method);
+            m.setAccessible(true);
+            m.invoke(of);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void set(Class<?> c, String field, Object to) {
+        try {
+            Field f = c.getDeclaredField(field);
+            f.setAccessible(true);
+            f.set(null, to);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
         }
     }
 

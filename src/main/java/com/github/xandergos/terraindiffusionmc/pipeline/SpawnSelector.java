@@ -102,6 +102,22 @@ public final class SpawnSelector {
         }
     }
 
+    /** In worlds of 1 block = 1 metre: level ground with few trees near the column; null elsewhere and when there is none. */
+    private static SpawnGround.Place level(int blockX, int blockZ) {
+        if (WorldScaleManager.getCurrentScale() != WorldScaleManager.METRE) return null;
+        long t = System.nanoTime();
+        try {
+            SpawnGround.Place p = SpawnGround.near(LocalTerrainProvider.getInstance(), blockX, blockZ, LocalTerrainProvider.wish());
+            LOG.info("SpawnSelector: {} near ({}, {}), looked for in {} s", p == null ? "no level ground" : p, blockX, blockZ, (System.nanoTime() - t) / 1_000_000_000L);
+            return p;
+        } catch (LocalTerrainProvider.Unwanted e) {
+            throw e;
+        } catch (Exception e) {
+            LOG.error("SpawnSelector: failed to look for level ground near ({}, {})", blockX, blockZ, e);
+            return null;
+        }
+    }
+
     /**
      * Returns a spawn position at block (0, 0) using the heightmap Y, clamped to at least one block above sea level.
      */
@@ -151,6 +167,11 @@ public final class SpawnSelector {
                         // Coarse -> native -> block (j=X axis, i=Z axis)
                         int blockX = cj * COARSE_TO_NATIVE * scale;
                         int blockZ = ci * COARSE_TO_NATIVE * scale;
+                        SpawnGround.Place place = level(blockX, blockZ);
+                        if (place != null) {
+                            blockX = place.x();
+                            blockZ = place.z();
+                        }
                         int blockY = heightmapY(blockX, blockZ);
                         return new BlockPos(blockX, blockY, blockZ);
                     }

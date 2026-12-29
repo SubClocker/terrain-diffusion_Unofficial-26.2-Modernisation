@@ -702,6 +702,16 @@ def climateBehindCheck = tasks.register('climateBehindCheck', JavaExec) {
 }
 check.dependsOn climateBehindCheck
 
+// Where a new 1:1 world begins: on level ground with few trees, not in water (a second).
+def spawnGroundCheck = tasks.register('spawnGroundCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a new 1:1 world would begin where nobody can walk away: on a slope, in dense forest, in water.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.SpawnGroundCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn spawnGroundCheck
+
 // A 1:1 world: the wind carries the air up a mountain as cold as its height makes it.
 def mountainAirCheck = tasks.register('mountainAirCheck', JavaExec) {
     group = 'verification'
