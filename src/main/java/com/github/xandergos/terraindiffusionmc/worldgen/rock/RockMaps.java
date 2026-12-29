@@ -50,7 +50,7 @@ final class RockMaps {
         double left = pile == 2 ? 60 + 420 * n - 0.6 * up - 500 * pressed : pile == 1 ? 680 + 1000 * n - 0.75 * up : 400 + 1150 * n - 0.25 * up;
         RockSource f = h.source;
         double quiet = f.quiet(x, z), lava = f.lava(x, z), sea = f.sea(x, z);
-        if (quiet > 0) left -= quiet * (pile == 2 ? 150 : pile == 1 ? 850 : 1500);
+        if (quiet > 0) left -= quiet * (pile == 2 ? 150 : pile == 1 ? 600 : 1500);
         // (young lava lies thick and hides what is below; it is what made the ground high, so its height has not worn it away)
         if (lava > 0 && pile == 2) left += lava * (900 + 0.45 * up);
         // on the sea floor there is only what has rained down since it was made
