@@ -188,7 +188,9 @@ radius: Frantz and others 2021, *Geomorphology* 377 (49 caves), here from the du
 - **No cleft comes nearer than 28 blocks to the edge of a region**, and none is made where the hillside is gentle.
 - **Not every way can be walked.** On made-up land 98 of 100 ways from one passage to the next can be walked both ways, a block up or down at a
   time or swimming. The others are blocked somewhere, for example by a step of two blocks or a hole where another passage cuts in. Shafts and canyons are not
-  counted.
+  counted. When the passages were made narrower the aim was to shut none of these ways, and that was missed: of 17,173 ways 36 that could be walked are gone, and 41 are
+  new. Of the 36 lost ones 23 need one block put down and 13 need digging.
+- **Digging takes time in some chunks more than in others**: 0.15 to 0.24 ms of processor time a chunk on average in one region of model ground, 7.7 ms in the slowest one.
 - The water in a network stands at one level. It does not flow.
 - How fast water passes each kind of rock, how many passages there are and how wide they are was chosen by eye, not measured.
 - The method is that of stochastic karst simulation (Borghi, Renard and Jenni 2012), known here from its published abstract and
