@@ -11,15 +11,25 @@ import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 final class SpawnClimate {
     /** The start month's mean (degrees) somebody should begin with, and the least it may be. */
     static final float MILD = 5, WARM = 25, LEAST = 0;
-    /** Rain in a year (mm): neither desert nor rainforest. */
-    private static final float DRY = 400, WET = 2_000;
-    /** Not in the mountains (m); and the ice begins far from here (degrees). */
-    private static final float HIGH = 700;
+    /** So far from the middle (degrees) it is all the same. */
+    private static final float SAME = 4;
+    /** {@link Seasons#humidityIndex}: neither desert and steppe nor rainforest. */
+    private static final float DRY = 0.6f, WET = 1.8f;
+    /**
+     * Not in the mountains (m); up to {@link #HILLS} it is all the same; not so low that it may be sea or swamp in the end; and the
+     * ice begins far from here (degrees).
+     */
+    private static final float HIGH = 700, HILLS = 300, LOW = 60;
     private static final int FARTHEST = 60;
-    /** What a degree of latitude away from 40 to 50 degrees, one away from longitude 0, one of warmth away from the middle, one the whole year is below {@link #MILD} and 100 m of height count. */
-    private static final double BY_LATITUDE = 1, BY_LONGITUDE = 0.25, BY_WARMTH = 1, BY_YEAR = 0.5, BY_HEIGHT = 1;
+    /** Not where the map's two ends meet (degrees of longitude). */
+    private static final int ROUND = 120;
+    /**
+     * What counts how much: a degree of latitude away from 40 to 50 degrees, one away from longitude 0, one of warmth more than
+     * {@link #SAME} away from the middle, one the whole year is below {@link #MILD}, 100 m over {@link #HILLS}.
+     */
+    private static final double BY_LATITUDE = 1, BY_LONGITUDE = 0.02, BY_WARMTH = 2, BY_YEAR = 1, BY_HEIGHT = 1;
     /** From one place looked at to the next: columns, and degrees of latitude. */
-    private static final int COLUMNS = 8;
+    private static final int COLUMNS = 16;
     private static final double LATITUDES = 1;
 
     /** What is known of a planet before its land is made. */
@@ -66,15 +76,15 @@ final class SpawnClimate {
     }
 
     /**
-     * A coarse cell {row, column} of land, neither desert nor rainforest nor mountains, where the start month is mild: rather
-     * 15 degrees than 5, rather at a latitude of 40 to 50 degrees, on either side of the equator, rather low, rather near longitude 0,
+     * A coarse cell {row, column} of land, neither desert nor rainforest nor mountains nor shore, where the start month is mild: above all
+     * between 11 and 19 degrees, then rather at a latitude of 40 to 50 degrees, on either side of the equator, rather low, rather near longitude 0,
      * and rather not where the winter is long. If there is none, one where that month has no frost in the mean; null if there is none
      * of these either.
      */
     static int[] find(Planet planet, double doy) {
         int[] best = null, second = null;
         double cost = Double.MAX_VALUE, costSecond = Double.MAX_VALUE;
-        for (int c = 0; c <= WorldPlanet.PERIOD_CELLS / 2; c += COLUMNS) {
+        for (int c = 0; c <= WorldPlanet.PERIOD_CELLS * ROUND / 360; c += COLUMNS) {
             double away = BY_LONGITUDE * 360 * c / WorldPlanet.PERIOD_CELLS;
             if (away >= cost) break;
             for (int col = -c; col <= c; col += Math.max(1, 2 * c)) {
@@ -84,9 +94,10 @@ final class SpawnClimate {
                     int row = (int) Math.round(WorldPlanet.rowOfLatitude(lat));
                     if (!planet.inland(row, col)) continue;
                     float[] w = planet.climate(row, col);
-                    if (w[0] > HIGH || w[3] < DRY || w[3] > WET) continue;
+                    float moist = Seasons.humidityIndex(w[3], w[1]);
+                    if (w[0] > HIGH || w[0] < LOW || moist < DRY || moist > WET) continue;
                     float t = month(planet, row, col, w[0], doy);
-                    all += BY_WARMTH * Math.abs(t - (MILD + WARM) / 2) + BY_YEAR * Math.max(0, MILD - w[1]) + BY_HEIGHT * Math.max(0, w[0]) / 100;
+                    all += BY_WARMTH * Math.max(0, Math.abs(t - (MILD + WARM) / 2) - SAME) + BY_YEAR * Math.max(0, MILD - w[1]) + BY_HEIGHT * Math.max(0, w[0] - HILLS) / 100;
                     if (t >= MILD && t <= WARM && all < cost) {
                         cost = all;
                         best = new int[]{row, col};
