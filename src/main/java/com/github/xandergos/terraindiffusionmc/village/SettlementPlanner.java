@@ -133,7 +133,9 @@ public final class SettlementPlanner {
             CastleRoads.decide(s);
             p = new Run(s).run(mine.entry);
         } catch (Throwable t) {
-            if (!LocalTerrainProvider.letGo()) LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
+            // (that the world was closed is no fault; who works ahead may come upon that before he is let go himself)
+            if (t instanceof CancellationException && LocalTerrainProvider.worldDropped()) LoggerFactory.getLogger(SettlementPlanner.class).info("The settlement at {}, {} is not planned any further: the world is closed", s.x(), s.z());
+            else if (!LocalTerrainProvider.letGo()) LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
             p = new SettlementPlan(s, true, "planning failed: " + t);
             failed = true;
         }
