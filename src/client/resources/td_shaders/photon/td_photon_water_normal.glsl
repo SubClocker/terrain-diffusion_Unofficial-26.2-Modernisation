@@ -502,13 +502,16 @@ void td_wave_material(inout Material material, inout float alpha) {
     // the ground lies flat to the light, however steep the water over it stands
     float lies = (max(light_dir.y, 0.0) + 0.3) / (max(dot(normalize(td_surf_normal), light_dir), 0.0) + 0.3);
     float sandy = td_surf_turbid(), bare = td_surf_missed * (1.0 - 0.75 * air);
+    // (its share is in the opacity already, by which the colour is multiplied: not once more in the colour, or half of it
+    // drawn over Photon's own is darker than either)
+    float cover = max(alpha, max(max(sandy, td_surf_veil), td_surf_missed)), share = min(bare / max(cover, 1e-3), 1.0);
     if (bare * (1.0 - sandy) * (1.0 - foam) > 0.01) {
-        material.albedo = mix(material.albedo, td_surf_ground() * clamp(lies, 0.6, 1.7), bare);
+        material.albedo = mix(material.albedo, td_surf_ground() * clamp(lies, 0.6, 1.7), share);
         td_surf_focus *= bare * (1.0 - sandy) * (1.0 - foam);
     }
     material.albedo = mix(material.albedo, td_surf_mud(), sandy);
     material.albedo = mix(material.albedo, td_surf_body(), td_surf_veil);
-    alpha = max(alpha, max(max(sandy, td_surf_veil), td_surf_missed));
+    alpha = cover;
     // (Photon takes water for a stuff like wax or leaves: half the sun's light on it, and a lot that shines through. What the
     // sheet shows, ground, sand and foam, would be white with it, without light and shade; what does come through a wave is
     // td_surf_glow and the water's own scattering. The half that is left is right for wet ground: 0.22 for the game's sand)
@@ -520,9 +523,9 @@ void td_wave_material(inout Material material, inout float alpha) {
         material.albedo *= 0.5;
         white *= mix(0.82, 0.92, drops);
     } else if (td_surf_missed > 0.0) {   // (the open sea's bed too, as far as it is drawn)
-        material.sss_amount *= 1.0 - bare;
-        material.sheen_amount *= 1.0 - bare;
-        material.albedo *= 1.0 - 0.5 * bare;
+        material.sss_amount *= 1.0 - share;
+        material.sheen_amount *= 1.0 - share;
+        material.albedo *= 1.0 - 0.5 * share;
         white *= mix(1.0, 0.82, bare);
     }
 #endif
