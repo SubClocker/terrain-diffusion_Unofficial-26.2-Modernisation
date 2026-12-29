@@ -26,6 +26,7 @@ public final class FarLandCheck {
         haze();
         coast();
         steep();
+        deep();
         System.out.println(failed == 0 ? "PASS" : "FAIL: " + failed);
         if (failed > 0) System.exit(1);
     }
@@ -172,6 +173,70 @@ public final class FarLandCheck {
         System.out.printf("coast: without any smooth ground %d corners of open sea, %d of them dry, %d where the rough cells are not sure; %d corners with nothing; planted, sure up to 900 m: %d of these would be sea%n", sea, dry, shore, nothing, planted);
         check(sea > 50_000 && nothing > 50_000 && dry == 0 && shore == 0, "open sea");
         check(planted > 10_000, "planted sea");
+    }
+
+    /** A plain at 500 m with round lakes 30 m deep in it; smooth ground 400 m too high; one in four of the finer tiles never made, and lakes of the 120 m tiles as shallow as if there were none. No water may stand over what is beside it. */
+    private static void deep() {
+        FarLand land = new FarLand(world(1), new FarLand.Source() {
+            @Override
+            public FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) {
+                if (level <= FarGround.FINISHED && (ti + 2 * tj + level & 3) == 0) throw new IllegalStateException("planted: never made");
+                int n = FarGround.side(level);
+                double m = 30.0 * (1 << level);
+                float[] h = new float[n * n];
+                int[] colour = new int[n * n];
+                FarTile.Water water = level > 1 ? null : new FarTile.Water(new byte[n * n], new short[n * n]);
+                for (int k = 0; k < n * n; k++) {
+                    double x = (tj * (double) n + k % n + 0.5) * m, z = (ti * (double) n + k / n + 0.5) * m;
+                    boolean lake = Math.hypot(x - Math.rint(x / 3000) * 3000, z - Math.rint(z / 3000) * 3000) < LAKE;
+                    h[k] = level > FarGround.FINISHED ? 900 : lake && water != null ? 470 : 500.4f;
+                    if (lake && water != null) {
+                        water.surface()[k] = 500;
+                        water.share()[k] = -1;
+                    }
+                    colour[k] = 0x406030;
+                }
+                return new FarTile(1 << level, n, h, water, colour, null, null);
+            }
+
+            @Override
+            public int world() {
+                return 0;
+            }
+        });
+        FarLand.retryFirst = 60_000_000_000L;
+        land.eye = new FarLand.Eye(1234.5, 600, -4321.25);
+        land.step(1);
+        boolean more = true;
+        FarRing[] before = null;
+        for (int s = 0; s < 4000 && (more || moved(before, land.rings())); s++) {
+            before = land.rings();
+            more = land.fetch();
+            land.step(1);
+        }
+        int wet = 0, over = 0, planted = 0;
+        double most = 0;
+        for (int r = 0; r < 3; r++) {
+            FarRing g = land.rings()[r];
+            for (int k = N; k < N * (N - 1); k++) {
+                if (k % N == 0 || k % N == N - 1 || !(g.water[k] > g.height[k])) continue;
+                wet++;
+                double drop = 0;
+                boolean dry = false;
+                for (int d : new int[]{-1, 1, -N, N}) {
+                    if (Float.isNaN(g.height[k + d])) continue;
+                    drop = Math.max(drop, g.water[k] - Math.max(g.height[k + d], g.water[k + d]));
+                    double x = g.x0() + (k + d) % N * g.cell, z = g.z0() + (k + d) / N * g.cell;
+                    dry |= !(g.water[k + d] > g.height[k + d]) && Math.hypot(x - Math.rint(x / 3000) * 3000, z - Math.rint(z / 3000) * 3000) < LAKE - 2 * 120;
+                }
+                most = Math.max(most, drop);
+                if (drop > 3) over++;
+                if (dry) planted++;   // (the lake goes on there, but its water is not shown any more: with its bed left where it is, 30 m)
+            }
+        }
+        System.out.printf("deep lakes: %d corners under water, %d of them more than 3 m over a neighbour, at most %.1f m; planted, their beds left where they are where no water is shown: %d%n", wet, over, most, planted);
+        check(wet > 20_000 && over == 0, "water like a wall");
+        check(planted > 100, "planted wall");
     }
 
     /** Bands of ground 1 km wide that rise or fall by 1.5 m a metre, 5 km apart; between them it rises or falls by 0.1. */

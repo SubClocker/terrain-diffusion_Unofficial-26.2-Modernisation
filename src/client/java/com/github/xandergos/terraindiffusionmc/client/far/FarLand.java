@@ -424,20 +424,23 @@ final class FarLand {
                 while (first < over.length && (share[first] = over[first].covers(pi, pj, this) ? over[first].inside(pi, pj, this) : 0) < 1) first++;
                 Sampler s = first == over.length ? under : over[first];
                 s.read(pi, pj, this, white, cold);
-                float h = s.ground, level = s.level;
-                int seen = s.colour;
+                // (where no water can be shown, the ground is what is seen from above: the water of a deep lake painted on it)
+                float h = s.ground, level = s.level, top = s.top();
+                int seen = s.colour, above = s.above();
                 for (int l = first - 1; l >= 0; l--) {
                     double w = share[l];
                     if (w <= 0) continue;
                     s = over[l];
                     s.read(pi, pj, this, white, cold);
                     h = (float) (w * s.ground + (1 - w) * h);
+                    top = (float) (w * s.top() + (1 - w) * top);
                     seen = FarRing.mix(seen, s.colour, w);
+                    above = FarRing.mix(above, s.above(), w);
                     // (between two heights of the ground no water fits both, but the same lake in both)
                     if (level != s.level) level = Float.NaN;
                 }
-                height[k] = h;
-                colour[k] = seen;
+                height[k] = Float.isNaN(level) ? top : h;
+                colour[k] = Float.isNaN(level) ? above : seen;
                 if (!Float.isNaN(level)) water[k] = level;
             }
         }
@@ -550,6 +553,15 @@ final class FarLand {
             return true;
         }
 
+        /** What is seen from above: the ground or the water over it, and its colour. */
+        float top() {
+            return level > ground ? level : ground;
+        }
+
+        int above() {
+            return level > ground ? FarRing.SOFT << 24 | FRESH : colour;
+        }
+
         /** The ground at a place it {@link #covers}, with its water and its colour under the snow of now. */
         void read(double pi, double pj, FarLand land, FarSnow white, Cold cold) {
             at(pi, pj, land);
@@ -631,7 +643,8 @@ final class FarLand {
     }
 
     /** The beds of the sea and of lakes, and the water of rivers too narrow to have a surface of their own. */
-    private static final int BED = 0xB9AC82, MUD = 0x6E6850, FRESH = 0x2C4F63;
+    private static final int BED = 0xB9AC82, MUD = 0x6E6850;
+    static final int FRESH = 0x2C4F63;
     /** From which share of the 4 x 4 cells around a corner its water is wide enough to be drawn as such. */
     private static final double WIDE = 0.37;
     /** So many of its points from the next place without it a tile is what is shown, and nothing of the coarser ground there. */
