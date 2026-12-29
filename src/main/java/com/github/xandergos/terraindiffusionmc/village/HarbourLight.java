@@ -3,7 +3,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
-import java.util.ArrayDeque;
+import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -66,15 +66,15 @@ final class HarbourLight {
 
     private void ways() {
         Arrays.fill(way, Integer.MAX_VALUE);
-        ArrayDeque<Integer> q = new ArrayDeque<>();
+        IntArrayFIFOQueue q = new IntArrayFIFOQueue();
         for (int i = 0; i < way.length; i++)
             if (Layout.walk(l.kind[i]) && l.kind[i] != Layout.BRIDGE) {
                 way[i] = 0;
                 from[i] = i;
-                q.add(i);
+                q.enqueue(i);
             }
         while (!q.isEmpty()) {
-            int i = q.poll();
+            int i = q.dequeueInt();
             if (way[i] >= FAR) continue;
             for (int d = 0; d < 4; d++) {
                 int x = i % t.w + DX[d], z = i / t.w + DZ[d], j = z * t.w + x;
@@ -82,7 +82,7 @@ final class HarbourLight {
                 if (l.kind[j] != Layout.NONE) continue;
                 way[j] = way[i] + 1;
                 from[j] = i;
-                q.add(j);
+                q.enqueue(j);
             }
         }
     }

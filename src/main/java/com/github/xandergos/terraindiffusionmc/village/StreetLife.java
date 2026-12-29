@@ -597,7 +597,7 @@ final class StreetLife {
     /** Whether a lantern within {@code reach} of a point throws its light there: one that hangs behind a house wall does not. */
     boolean light(double x, double z, double reach) {
         for (int[] o : lit) {
-            if (Math.hypot(x - o[0] - 0.5, z - o[2] - 0.5) < reach && shines(o, x, z)) return true;
+            if (Distance.within(x - o[0] - 0.5, z - o[2] - 0.5, reach) && shines(o, x, z)) return true;
         }
         return false;
     }
@@ -800,7 +800,7 @@ final class StreetLife {
             double x = xs[i] - ax, z = zs[i] - az, u = xs[i + 1] - xs[i], v = zs[i + 1] - zs[i], dx = bx - ax, dz = bz - az;
             if (Math.min(x * x + z * z, (x - dx) * (x - dx) + (z - dz) * (z - dz)) > 200) continue;
             double e = Math.max(0, Math.min(1, -(x * u + z * v) / Math.max(1e-9, u * u + v * v)));
-            d = Math.min(d, Math.hypot(x + e * u, z + e * v));
+            d = Distance.least(d, x + e * u, z + e * v);
             // the ends of each of the two on different sides of the other one
             if (dx != 0 || dz != 0) if ((dx * z - dz * x) * (dx * (z + v) - dz * (x + u)) <= 0 && (u * -z + v * x) * (u * (dz - z) - v * (dx - x)) <= 0) return 0;
         }

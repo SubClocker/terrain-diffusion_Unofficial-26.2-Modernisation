@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.StairBlock;
@@ -251,31 +252,40 @@ final class Layout {
 
     /** Neighbouring walking columns of one paved surface differ by half a block at most where neither is a stair or a bridge. */
     void smooth(int rounds) {
-        int w = t.w, h = t.h;
+        int w = t.w;
+        int[] ways = walked();
         for (int r = 0; r < rounds; r++) {
             boolean any = false;
-            for (int z = 1; z < h - 1; z++)
-                for (int x = 1; x < w - 1; x++) {
-                    int i = z * w + x;
-                    byte k = kind[i];
-                    if (k != STREET && k != SQUARE && k != KERB || stair[i] != 0 || landing(i)) continue;
-                    for (int d = 0; d < 4; d++) {
-                        int j = d == 0 ? i + 1 : d == 1 ? i - 1 : d == 2 ? i + w : i - w;
-                        if (!walk(kind[j]) || stair[j] != 0) continue;
-                        // the younger way gives way to the older one
-                        if (kind[j] != BRIDGE && (age[j] > age[i] || age[j] == age[i] && owner[j] > owner[i])) continue;
-                        int df = lv[i] - lv[j];
-                        if (df > 1) {
-                            lv[i] = (short) (lv[j] + 1);
-                            any = true;
-                        } else if (df < -1) {
-                            lv[i] = (short) (lv[j] - 1);
-                            any = true;
-                        }
-                    }
+            for (int i : ways) {
+                byte k = kind[i];
+                if (k != STREET && k != SQUARE && k != KERB || stair[i] != 0) continue;
+                boolean moved = false;
+                for (int d = 0; d < 4; d++) {
+                    int j = d == 0 ? i + 1 : d == 1 ? i - 1 : d == 2 ? i + w : i - w;
+                    if (!walk(kind[j]) || stair[j] != 0) continue;
+                    // the younger way gives way to the older one
+                    if (kind[j] != BRIDGE && (age[j] > age[i] || age[j] == age[i] && owner[j] > owner[i])) continue;
+                    int df = lv[i] - lv[j];
+                    if (df >= -1 && df <= 1) continue;
+                    if (!moved && landing(i)) break;   // (few columns have to move, so only they are asked for it)
+                    lv[i] = (short) (lv[j] + (df > 0 ? 1 : -1));
+                    moved = any = true;
                 }
+            }
             if (!any) return;
         }
+    }
+
+    /** All columns people walk on but those on the rim of the ground, from the first to the last. They are few, and gone through in many rounds. */
+    private int[] walked() {
+        int w = t.w, n = 0;
+        int[] out = new int[1024];
+        for (int i = w; i < kind.length - w; i++) {
+            if (!walk(kind[i]) || i % w == 0 || i % w == w - 1) continue;
+            if (n == out.length) out = java.util.Arrays.copyOf(out, 2 * n);
+            out[n++] = i;
+        }
+        return java.util.Arrays.copyOf(out, n);
     }
 
     /**
@@ -306,8 +316,8 @@ final class Layout {
 
     /** Whether a column is the ground at the head or at the foot of a stair, which it may not leave. */
     private boolean landing(int i) {
-        for (int d : new int[]{1, -1, t.w, -t.w}) {
-            int j = i + d;
+        for (int e = 0; e < 4; e++) {
+            int j = i + (e == 0 ? 1 : e == 1 ? -1 : e == 2 ? t.w : -t.w);
             if (j < t.w || j >= kind.length - t.w || stair[j] == 0) continue;
             int u = up(j);
             if (u == i && lv[i] == lv[j] || 2 * j - u == i && lv[i] == lv[j] - 2) return true;
@@ -328,11 +338,11 @@ final class Layout {
      */
     private void heal() {
         int w = t.w;
-        int[] by = {1, -1, w, -w};
+        int[] by = {1, -1, w, -w}, ways = walked();
         for (int round = 0; round < 12; round++) {
             boolean any = false;
-            for (int i = w; i < kind.length - w; i++) {
-                if (!walk(kind[i]) || i % w == 0 || i % w == w - 1 || stair[i] != 0) continue;
+            for (int i : ways) {
+                if (stair[i] != 0) continue;
                 boolean mine = kind[i] == STREET || kind[i] == SQUARE || kind[i] == KERB;
                 for (int d : by) {
                     int j = i + d;
@@ -376,43 +386,43 @@ final class Layout {
 
     private void meet() {
         int w = t.w, n = w * t.h;
-        int[] by = {1, -1, w, -w};
+        int[] by = {1, -1, w, -w}, ways = walked();
         boolean[] on = new boolean[n], hold = new boolean[n];
-        for (int i = 0; i < n; i++) {
-            if (!walk(kind[i]) || stair[i] != 0 || i % w == 0 || i % w == w - 1 || i < w || i >= n - w) continue;
+        for (int i : ways) {
+            if (stair[i] != 0) continue;
             on[i] = true;
             hold[i] = kind[i] != STREET && kind[i] != SQUARE && kind[i] != KERB;
             for (int d : by) hold[i] |= stair[i + d] != 0 && (lv[i] == lv[i + d] || lv[i] == lv[i + d] - 2) || kind[i] == KERB && kind[i + d] == PLOT;   // a doorstep keeps to its house
         }
         short[] over = lv.clone(), under = lv.clone();
-        java.util.ArrayDeque<Integer> q = new java.util.ArrayDeque<>();
+        IntArrayFIFOQueue q = new IntArrayFIFOQueue();
         for (int s = -1; s < 2; s += 2) {
             short[] c = s > 0 ? over : under;
-            for (int i = 0; i < n; i++) if (on[i]) for (int d : by) if (on[i + d] && s * (c[i] - c[i + d]) > 1) q.add(i);
+            for (int i : ways) if (on[i]) for (int d : by) if (on[i + d] && s * (c[i] - c[i + d]) > 1) q.enqueue(i);
             while (!q.isEmpty()) {
-                int i = q.poll();
+                int i = q.dequeueInt();
                 for (int d : by)
                     if (on[i + d] && s * (c[i] - c[i + d]) > 1) {
                         c[i + d] = (short) (c[i] - s);
-                        q.add(i + d);
+                        q.enqueue(i + d);
                     }
             }
         }
         boolean any = false;
-        for (int i = 0; i < n; i++) {
+        for (int i : ways) {
             if (!on[i] || hold[i] || over[i] == under[i]) continue;
             lv[i] = (short) (over[i] + under[i] >> 1);
             any = true;
         }
         if (!any) return;
         for (int s = -1; s < 2; s += 2) {   // what stays bounds the rest
-            for (int i = 0; i < n; i++) if (on[i] && hold[i]) q.add(i);
+            for (int i : ways) if (on[i] && hold[i]) q.enqueue(i);
             while (!q.isEmpty()) {
-                int i = q.poll();
+                int i = q.dequeueInt();
                 for (int d : by)
                     if (on[i + d] && !hold[i + d] && s * (lv[i] - lv[i + d]) > 1) {
                         lv[i + d] = (short) (lv[i] - s);
-                        q.add(i + d);
+                        q.enqueue(i + d);
                     }
             }
         }

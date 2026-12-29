@@ -1297,6 +1297,7 @@
   "terrain-diffusion-mc.true_size.title": "This is a 1:1 world (1 block = 1 metre)",
   "terrain-diffusion-mc.true_size.switched_off": "1:1 worlds need the option \"1:1 Worlds\" in the settings of Terrain Diffusion (page Land & Rivers) and a new start of the game.",
   "terrain-diffusion-mc.true_size.other_mod": "1:1 worlds have not been tried together with the mod %s, which changes the parts of the game that they are built on: take it out of the mods folder and start the game again.",
+  "terrain-diffusion-mc.true_size.not_made": "No world has been made.",
   "terrain-diffusion-mc.true_size.untouched": "The world has not been opened and nothing in it has been changed.",
   "terrain-diffusion-mc.true_size.switch_on": "Switch On and Quit Game",
   "terrain-diffusion-mc.true_size.in_list": "1:1 world, cannot be opened now",

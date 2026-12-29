@@ -1,12 +1,12 @@
 package com.github.xandergos.terraindiffusionmc.client.foliage;
 
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
+import com.github.xandergos.terraindiffusionmc.client.WorldLeft;
 import com.github.xandergos.terraindiffusionmc.mixin.client.SpriteSourcesAccessor;
 import com.github.xandergos.terraindiffusionmc.weather.snow.SnowCoverPayload;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
@@ -59,7 +59,7 @@ public final class FoliageDetail {
                     .register(ModelModifier.WRAP_LAST_PHASE, (model, context) -> wrap(model, context.state(), context.baker()));
         });
         ClientPlayNetworking.registerGlobalReceiver(SnowCoverPayload.TYPE, (snow, context) -> WinterSections.told(snow));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(() -> WinterSections.told(null)));
+        WorldLeft.then(() -> WinterSections.told(null));
         ClientTickEvents.END_CLIENT_TICK.register(FoliageDetail::tick);
     }
 

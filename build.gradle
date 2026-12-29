@@ -271,6 +271,23 @@ def coordinateFloatCheck = tasks.register('coordinateFloatCheck', JavaExec) {
 }
 check.dependsOn coordinateFloatCheck
 
+// Leaving a world: nothing may be queued for the client's thread at the disconnect event, Minecraft throws that queue away (a second or two).
+def worldLeftCheck = tasks.register('worldLeftCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a listener of the client\'s disconnect event queues something for the client\'s thread, where it is lost.'
+    def looked = files(sourceSets.main.output.classesDirs, sourceSets.client.output.classesDirs)
+    def done = layout.buildDirectory.file('worldLeftCheck.txt')
+    inputs.files(looked)
+    outputs.file(done)
+    classpath = sourceSets.test.output.classesDirs
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.WorldLeftCheck'
+    maxHeapSize = '256m'
+    jvmArgs '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1'
+    argumentProviders.add({ [looked.asPath] } as CommandLineArgumentProvider)
+    doLast { done.get().asFile.text = 'passed\n' }
+}
+check.dependsOn worldLeftCheck
+
 // Exact places: worlds of scale 1 to 8 keep their floats bit for bit, a metre world tells every block apart (two seconds).
 def exactPlacesCheck = tasks.register('exactPlacesCheck', JavaExec) {
     group = 'verification'
@@ -696,6 +713,16 @@ def countryCheck = tasks.register('countryCheck', JavaExec) {
 }
 check.dependsOn countryCheck
 
+// What the planner uses in place of Math.hypot and of a PriorityQueue gives the very same answers (ShortcutsCheck, seconds).
+def shortcutsCheck = tasks.register('shortcutsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a comparison of distances or a queue of the planner of settlements answers otherwise than those of Java.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.ShortcutsCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn shortcutsCheck
+
 // Who goes first where the terrain is made: tiles, then settlements made ahead of time, last deltas grown ahead of time (a few seconds; see the class).
 def behindCheck = tasks.register('behindCheck', JavaExec) {
     group = 'verification'
@@ -741,6 +768,20 @@ def farLandCheck = tasks.register('farLandCheck', JavaExec) {
     maxHeapSize = '256m'
 }
 check.dependsOn farLandCheck
+
+// One tile asked for ahead of a player and by the plan of a settlement: neither holds up what the game waits for, nor loses it by the other (a minute of computing; see the class).
+def comingCheck = tasks.register('comingCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a tile made ahead of a player and for the plan of a settlement holds up the game, or is lost.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ComingCheck'
+    def folder = layout.buildDirectory.dir('coming-check').get().asFile
+    args folder.path
+    maxHeapSize = '480m'
+    jvmArgs '-XX:+UseSerialGC'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (as above)
+}
+check.dependsOn comingCheck
 
 // A 1:1 world: the wind carries the air up a mountain as cold as its height makes it.
 def mountainAirCheck = tasks.register('mountainAirCheck', JavaExec) {
