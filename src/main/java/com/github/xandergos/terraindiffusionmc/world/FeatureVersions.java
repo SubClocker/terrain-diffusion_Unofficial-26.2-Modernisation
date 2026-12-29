@@ -50,7 +50,7 @@ public final class FeatureVersions {
     /** A world being created: every feature at its current version. */
     public static void applyNew() {
         WorldGlacial.set(WorldGlacial.CURRENT);
-        WorldShapes.set(WorldShapes.forNewWorld());
+        WorldShapes.set(WorldShapes.CURRENT);
         WorldTectonics.set(WorldTectonics.forNewWorld());
         WorldDeadwood.set(WorldDeadwood.pendingOrDefault());
         WorldSlopes.setFromConfig();
@@ -82,7 +82,7 @@ public final class FeatureVersions {
     /** Stores the current versions in a new world's settings. */
     public static void storeNew(WorldScaleSettingsState s) {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CURRENT);
-        s.setFeatureVersion(WorldShapes.KEY, WorldShapes.version());
+        s.setFeatureVersion(WorldShapes.KEY, WorldShapes.CURRENT);
         s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.version());
         s.setFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.pendingOrDefault());
         WorldSlopes.store(s);

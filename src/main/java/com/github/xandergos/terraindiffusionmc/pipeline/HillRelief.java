@@ -12,7 +12,6 @@ import com.github.xandergos.terraindiffusionmc.worldgen.JointFaces;
 import com.github.xandergos.terraindiffusionmc.worldgen.RockFaces;
 import com.github.xandergos.terraindiffusionmc.worldgen.WallColumn;
 import com.github.xandergos.terraindiffusionmc.worldgen.WallFaces;
-import com.github.xandergos.terraindiffusionmc.worldgen.WallPieces;
 import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 
 import java.util.Map;
@@ -1010,11 +1009,6 @@ final class HillRelief {
             return bedded <= 0f ? EVEN_PLAIN : (1f - bedded) * EVEN_PLAIN + bedded * EVEN_IN_BEDS * (1f - smoothstep(0.35f, 0.75f, RockFaces.weakness(beds, datum - e)));
         }
 
-        /** How far (0..1) the rock at height e (m) is one without beds. */
-        float plain(float e) {
-            return history ? bedless(e) : 1f - bedded(e);
-        }
-
         /** Whether the rock at height e (m) is a thick sandstone whose joints stand far apart. */
         boolean thickSandstone(float e) {
             return beds > 0 && e > top && RockFaces.thickSandstone(beds, datum - e) && !(history && bedless(e) > 0.5f);
@@ -1203,8 +1197,6 @@ final class HillRelief {
         private final float bm;
         /** Rims, great faces and even faces: not in older worlds. */
         private final boolean measured = WorldShapes.measured();
-        /** Most steep walls of rock without beds stand in calm pieces ({@link WallPieces}): only in worlds that have them so. */
-        private final boolean calmer = WorldShapes.calmer();
         /** Blocks of a wall take heights from places up to so many blocks off (see JointFaces; blocks of 12 m and more are wider than the joints stand apart). */
         final int past, all;
         private final int around;
@@ -1219,8 +1211,6 @@ final class HillRelief {
         /** Walls: the finished ground, how far a block takes the height of another, whether by the water, which one, and which way it rises there (blocks on in 'ground'); null while no steep ground was met. */
         private float[] ground, share, banks;
         private int[] from, rises;
-        /** Walls of calm pieces: the block whose height a block takes, + 1; 0: its own. Null where walls are not calmer. */
-        private int[] calm;
         private final int[] to = new int[2];
         private final RockFaces.Joints joints = new RockFaces.Joints();
         boolean walls = false;
@@ -1409,7 +1399,6 @@ final class HillRelief {
                     banks = new float[ground.length];
                     from = new int[ground.length];
                     rises = new int[ground.length];
-                    if (calmer) calm = new int[ground.length];
                 }
                 // (outside the window the cut is known on cells of 7.5 m only: so all take it from there)
                 ground[o] = dug < 0.05f || !inside ? e : e - own + cut[q];
@@ -1428,11 +1417,6 @@ final class HillRelief {
                 banks[o] = bank;
                 from[o] = (to[1] - z0 + past) * all + to[0] - x0 + past;
                 rises[o] = ax <= az ? upZ < 0f ? -all : all : upX < 0f ? -1 : 1;
-                if (calmer && rocks.hillside > GENTLE) {
-                    // in rock without beds most pieces of a wall stand calm: a row of theirs is as high as the ground at its middle
-                    float wall = land * bank * smoothstep(GENTLE, WALL_FULL, rocks.hillside) * rocks.plain(e);
-                    if (wall > 0f && WallPieces.middle(x0 + c, z0 + r, upX, upZ, bm, to) < wall) calm[o] = (to[1] - z0 + past) * all + to[0] - x0 + past + 1;
-                }
                 walls |= inside;
             }
         }
@@ -1447,10 +1431,6 @@ final class HillRelief {
                     float bank = banks[o], k = bank <= 0f ? 0f : bank * share[from[o]], there = k > 0f ? ground[from[o]] : Float.NaN;
                     banks[o] = there != there ? 0f : k;
                     if (there == there) face[o] += k * (there - ground[o]);
-                    if (calm != null && calm[o] > 0 && ground[calm[o] - 1] == ground[calm[o] - 1]) {
-                        face[o] = ground[calm[o] - 1];
-                        banks[o] = 1f;
-                    }
                 }
             }
             for (int r = 0; r < H2; r++) {
@@ -1470,8 +1450,6 @@ final class HillRelief {
     private static final float EVEN_PLAIN = 0.65f, EVEN_IN_BEDS = 1f;
     /** Slope (rise over run) of a hillside from which its ground counts as a wall's, and from which great faces stand in it. */
     private static final float WALLS = 0.45f, TALL = 1.3f;
-    /** Slopes (rise over run: 40 and 50 degrees) of a hillside from which pieces of a wall begin to stand calm, and from which all do that ever will. */
-    private static final float GENTLE = 0.8391f, WALL_FULL = 1.1918f;
     /** Slope (rise over run) of a hillside from which its blocks stand in even faces. */
     private static final float FACES = 0.65f;
     /** How much weaker the even faces are at most where a wall runs aslant to the blocks, and in thick sandstone. */

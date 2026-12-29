@@ -20,7 +20,6 @@ In a world made before, villages, roads and brooks stand on the ground as it was
 the middle where the generated land ends. So such a world keeps the older shapes everywhere, also in land it generates
 later (`feature_versions`, key `shapes`). The page *This World* of the
 mod's settings tells which of them an open world has ("Shapes of Cliffs and Flat Ground"). To see a place you know with the new shapes, make a new world with the same seed.
-The [calmer rock walls](#calmer-rock-walls) are newer still: only worlds made with preview 40 or later can have them.
 
 ---
 
@@ -233,6 +232,13 @@ Upright cliffs between ledges were tried for these parts and left out. They brou
 came out further from the real ones than in preview 39 at three of the four. They reached into ground beside the steepest parts, where real walls have neither
 cliffs nor ledges, and they began at the same slope on every wall, which real walls do not. A second attempt comes after preview 40.
 
+**Lone columns belong to granite.** Measured in blocks of 3.75 m, a real granite wall is as restless as the mod's. On rock of 50 to 65° single
+columns make up 21 to 38 % of the wall at six surveyed places (the four above, Little Cottonwood Canyon in Utah and Mount Moran in Wyoming), and
+18 to 31 % where the mod builds the same six. Each number is the middle one of all windows of 12 by 12 blocks.
+Calmer walls, in which whole slabs a few blocks wide stand at one height, were tried for preview 40 and left out. At Little Cottonwood Canyon and
+Mount Moran, which had no part in setting them, they took single columns from 22 down to 17 %, where the survey has 25 %, and the walls came out
+further from the real ones: by 3.4 percentage points in the mean over the six columns above, against 2.6 without.
+
 Before a place is counted, look at how much of it lies between 50 and 62°: Mesa Verde has too little for a number, though its cliffs are well known.
 
 **Rows of the cliffs.** After the shape of the ground is made, each row of blocks in a cliff is moved in or out by the hardness of its rock, up to 13 m, and
@@ -277,26 +283,6 @@ that knows nothing of beds, so a cliff can stand in shale. Moving the beds up or
 tried and left out. On real ground at Canyonlands and Colorado National Monument the share of the walls in strong beds rose from 58 %
 to about 85 to 90 %, but about one place in ten came out worse than before. The pile of beds has 320 m of weak rock in one piece. Between two
 places that take different strong beds that rock has to pass the height of the walls, in a strip some 6 km wide if beds may dip by 3°.
-
-### Calmer rock walls
-
-Seen in blocks, most real walls of granite are restless: of the blocks of a wall, one column in three has a height of its own.
-One real wall in four is calmer, with one column in five at most. New worlds (preview 40 and later) make the steep walls of rock
-without beds like that quarter, since the restless ones look untidy as blocks. **This is a choice for the eye and no gain in truth.** To have the walls as
-most real ones are, set `worldgen.rock_walls=measured` (page *Land & Rivers*: "Rock Walls") before you create the world.
-
-Two sets of upright joints at right angles cut the rock into pieces some 9 m wide. In six pieces of ten each row stands at one
-height, that of the ground at its middle, so the piece is a slab with straight edges; the other four stay as they were. A wall
-that runs aslant to both sets becomes a row of corners.
-
-Two things are not as in nature. The joints turn from place to place, but by no more than 10° from the lines of the blocks: faces
-that run across the corners of the blocks come out as pillars one block wide, whatever is done. And the share of calm pieces is six
-in ten everywhere, while real walls are calm in some places and restless in others.
-
-- **Slope.** Below 40° no block changes. From 40 to 50° the share of calm pieces grows from none to all that ever are. Above
-  50° it stays the same; above 65° nothing was measured, and the rule simply goes on.
-- **Rock.** Only rock without beds: granite, gneiss and the like. Beds of sandstone, limestone and shale keep their ledges.
-- **By the water, and for scree,** everything stays as it is.
 
 ## Rock knobs where the ice was
 
