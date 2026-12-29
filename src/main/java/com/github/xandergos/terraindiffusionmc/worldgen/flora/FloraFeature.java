@@ -11,6 +11,7 @@ import com.github.xandergos.terraindiffusionmc.world.WorldDisturbance;
 import com.github.xandergos.terraindiffusionmc.world.WorldDeadwood;
 import com.github.xandergos.terraindiffusionmc.world.WorldFlora;
 import com.github.xandergos.terraindiffusionmc.worldgen.CoastVeto;
+import com.github.xandergos.terraindiffusionmc.worldgen.SurfacePoolsFeature;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import com.github.xandergos.terraindiffusionmc.worldgen.wetland.PeatBog;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceField;
@@ -1834,22 +1835,31 @@ public final class FloraFeature {
          * (worlds reach far below y 0 at large scales, so no negative sentinel).
          */
         private int groundY(int x, int z) {
+            if (x < cx || z < cz || x > cx + 15 || z > cz + 15) {
+                // the pools of the next chunk may be dug already or not: stilts and roots of a tree here end at their water either way
+                int y = SurfacePoolsFeature.undug(level, x, z, NO_GROUND);
+                if (y != NO_GROUND) return y;
+            }
             int y = level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z) - 1;
             // start below tall crowns: the ground lies near the tile's ground (boulders, dunes and the relief raise
             // it a few blocks at most); a column whose ground stands higher is found inside solid and skipped
             if (f.inside(x, z)) y = Math.min(y, f.ground[f.k(x, z)] + 12);
-            int min = level.getMinY();
+            int min = level.getMinY(), root = NO_GROUND;
             for (; y > min; y--) {
                 BlockState s = level.getBlockState(mp.set(x, y, z));
                 if (s.isAir()) continue;
-                if (s.getBlock() instanceof LivingWoodBlock) continue;
+                if (s.getBlock() instanceof LivingWoodBlock) {
+                    // a root that took the place of the soil: another tree finds the ground as it was
+                    if (root == NO_GROUND && y < SurfacePoolsFeature.ground(x, z, y) && !SurfacePoolsFeature.wanted(level, x, z)) root = y + 1;
+                    continue;
+                }
                 if (s.is(BlockTags.LOGS)) return NO_GROUND;
                 if (s.is(BlockTags.LEAVES)) continue;
                 if (!s.isSolid()) {
                     if (s.getBlock() instanceof DoublePlantBlock || s.getBlock() instanceof VineBlock) tidy(s, x, y, z);
                     continue;
                 }
-                return y + 1;
+                return root != NO_GROUND ? root : y + 1;
             }
             return NO_GROUND;
         }

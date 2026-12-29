@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.trees;
 
+import com.github.xandergos.terraindiffusionmc.trees.block.CrownBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
@@ -189,10 +190,13 @@ public final class LivingTreePlacer {
         g.finish(!plan.dead);
         if (g.woodCount + g.crownCount == 0) return false;
         BlockPos.MutableBlockPos p = s.p;
+        boolean making = !(level instanceof net.minecraft.server.level.ServerLevel);
         // the way up must be free: a tree does not start inside a house or a neighbour's trunk
         for (int i = 0; i < g.woodCount; i++) {
             if (plan.limits != null || g.wx[i] != 0 || g.wz[i] != 0 || g.wy[i] > 3 || g.wy[i] < 0) continue;
-            if (!replaceable(level.getBlockState(p.set(fx, fy + g.wy[i], fz)))) return false;
+            BlockState there = level.getBlockState(p.set(fx, fy + g.wy[i], fz));
+            // in new land the stilts and boughs of a tree that came first are no hindrance: the wood of the two is sorted out below
+            if (!replaceable(there) && !(making && there.getBlock() instanceof LivingWoodBlock)) return false;
         }
         LivingWood own = LivingWood.get(plan.form.wood), bare = LivingWood.get("weathered");
         LivingWood wood = plan.charred ? LivingWood.get("charred") : own;
@@ -203,21 +207,32 @@ public final class LivingTreePlacer {
             BlockState old = level.getBlockState(p);
             boolean mid = plan.limits != null && g.wx[i] == 0 && g.wz[i] == 0 && g.wy[i] >= 0;
             boolean ground = mid || g.wy[i] <= 0 && old.is(BlockTags.SUBSTRATE_OVERWORLD) && Wood.kind(g.w[i]) != Wood.BRANCH;
-            if (!ground && !replaceable(old) && !(old.is(Blocks.BAMBOO) && lop(level, p))) continue;
-            if (!mid && planted(old)) continue;
             // the bark peels from the top down
             LivingWood w = plan.dead && !plan.charred && g.wy[i] > 0 && g.wy[i] / plan.height + 0.3f * (speck(plan.seed, g.wy[i] >> 1) - 0.5f) > plan.bark ? bare : wood;
             boolean water = old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER);
+            BlockState now = LivingBlocks.state(w, g.w[i], water);
+            if (making && old.getBlock() instanceof LivingWoodBlock && !mid) {
+                boolean foot = !plan.dead && g.wx[i] == 0 && g.wz[i] == 0 && g.wy[i] >= 0 && g.wy[i] <= 3;
+                if (!foot && !stronger(now, old, level, p)) continue;
+            } else if (!ground && !replaceable(old) && !(old.is(Blocks.BAMBOO) && lop(level, p))) continue;
+            if (!mid && planted(old)) continue;
+            // a pool of the next chunk, dug already or not: the wood stands in its water where it would stand in the soil, and nowhere else
+            if (making && old.is(Blocks.WATER) && (g.wy[i] > 0 || Wood.kind(g.w[i]) == Wood.BRANCH)) {
+                int soil = site.ground(g.wx[i], g.wz[i]);
+                if (soil != NONE && g.wy[i] < soil) continue;
+            }
             if (old.is(BlockTags.LEAVES) || Hangings.hangs(old)) s.changed.add(p.asLong());
-            level.setBlock(p, LivingBlocks.state(w, g.w[i], water), FLAGS);
+            level.setBlock(p, now, FLAGS);
         }
         CrownKind crown = CrownKind.of(plan.form.crown);
         for (int i = 0; crown != null && i < g.crownCount; i++) {
             p.set(fx + g.kx[i], fy + g.ky[i], fz + g.kz[i]);
             BlockState old = level.getBlockState(p);
-            if (level.isOutsideBuildHeight(p) || !replaceable(old) || planted(old) || plan.low(p.getX(), p.getY(), p.getZ())) continue;
+            if (level.isOutsideBuildHeight(p) || planted(old) || plan.low(p.getX(), p.getY(), p.getZ())) continue;
+            BlockState st = LivingBlocks.crown(crown, g.ks[i], old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER));
+            if (making && old.getBlock() instanceof LivingWoodBlock ? !stronger(st, old, level, p) : !replaceable(old)) continue;
             if (old.is(BlockTags.LEAVES) || Hangings.hangs(old)) s.changed.add(p.asLong());
-            level.setBlock(p, LivingBlocks.crown(crown, g.ks[i], old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER)), FLAGS);
+            level.setBlock(p, st, FLAGS);
         }
         if (g.leavesCount > 0) {
             BlockState a = leaves(plan.form.leaves), b = plan.form.leaves2.isEmpty() ? a : leaves(plan.form.leaves2);
@@ -248,6 +263,24 @@ public final class LivingTreePlacer {
         if (there.getValue(LeavesBlock.PERSISTENT)) return false;
         int d = leaf.getValue(LeavesBlock.DISTANCE) - there.getValue(LeavesBlock.DISTANCE);
         return d != 0 ? d < 0 : Block.getId(leaf) < Block.getId(there);
+    }
+
+    /**
+     * Where the wood of two trees of new land meets, the thicker stays, whichever tree comes first; the foot of a living tree stays
+     * in any case.
+     */
+    private static boolean stronger(BlockState wood, BlockState there, LevelAccessor level, BlockPos p) {
+        int d = strength(wood) - strength(there);
+        return (d != 0 ? d > 0 : Block.getId(wood) < Block.getId(there)) && !feet.test(level, p);
+    }
+
+    /** Whether a place belongs to the foot of a living tree (a test without chunks puts its own here). */
+    static java.util.function.BiPredicate<LevelAccessor, BlockPos> feet = LivingTrees::foot;
+
+    private static int strength(BlockState s) {
+        if (s.getBlock() instanceof CrownBlock) return 0;
+        int w = LivingWoodBlock.packed(s);
+        return Wood.kind(w) != Wood.BRANCH ? 100 : Wood.isCrown(w) ? 0 : Wood.radius(w);
     }
 
     static float speck(long seed, int i) {

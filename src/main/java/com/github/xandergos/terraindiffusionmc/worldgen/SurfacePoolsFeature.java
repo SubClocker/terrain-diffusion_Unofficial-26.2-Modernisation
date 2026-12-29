@@ -1,10 +1,16 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
@@ -13,13 +19,17 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 import net.minecraft.world.level.levelgen.feature.configurations.FeatureConfiguration;
 import net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -49,23 +59,88 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
         ).apply(i, Config::new));
     }
 
+    /** The pools of our biomes by their numbers; null for most. */
+    private record Pools(Registry<Biome> of, Config[][] byId) {
+    }
+
+    private static volatile Pools pools;
+
     public SurfacePoolsFeature() {
         super(Config.CODEC);
+    }
+
+    /**
+     * Whether the pattern of the pools wants water at a column, told by the place alone: the same before the pools of its chunk
+     * are dug as after. It does not say that there is one: the ground may be too steep for it.
+     */
+    public static boolean wanted(WorldGenLevel level, int x, int z) {
+        // the biome of the cell of four by four blocks, as the game asks for it
+        int qx = (x & ~3) + 2, qz = (z & ~3) + 2, size = TerrainDiffusionConfig.tileSize();
+        LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.peekTile(qx, qz);
+        if (d == null || d.biomeIds == null) return false;
+        int id = d.biomeIds[Math.min(d.height - 1, Math.floorMod(qz, size))][Math.min(d.width - 1, Math.floorMod(qx, size))];
+        Config[][] all = pools(level.registryAccess().lookupOrThrow(Registries.BIOME));
+        if (id < 0 || id >= all.length || all[id] == null) return false;
+        for (Config c : all[id]) if (deep(noise(level, c), c, x, z)) return true;
+        return false;
+    }
+
+    /** The first free block over a column where a pool may be, as it was before it was dug; {@code none} elsewhere. */
+    public static int undug(WorldGenLevel level, int x, int z, int none) {
+        return wanted(level, x, z) ? ColumnFeatureUtil.mapSurface(x, z, none) : none;
+    }
+
+    /** The first free block over the ground of a column by the map, before anything stood there. */
+    public static int ground(int x, int z, int none) {
+        return ColumnFeatureUtil.mapGround(x, z, none);
+    }
+
+    private static Config[][] pools(Registry<Biome> of) {
+        Pools p = pools;
+        if (p != null && p.of == of) return p.byId;
+        TDBiome[] ours = TDBiome.values();
+        Config[][] byId = new Config[ours.length + 1][];
+        for (TDBiome t : ours) {
+            Biome b = of.getValue(t.key);
+            if (b == null) continue;
+            List<Config> l = new ArrayList<>();
+            for (HolderSet<PlacedFeature> step : b.getGenerationSettings().features()) for (Holder<PlacedFeature> f : step)
+                f.value().getFeatures().forEach(c -> {
+                    if (c.value().feature() instanceof SurfacePoolsFeature && c.value().config() instanceof Config q && q.biome().equals(t.key) && !elsewhere(q)) l.add(q);
+                });
+            if (l.isEmpty()) continue;
+            if (t.id() >= byId.length) byId = java.util.Arrays.copyOf(byId, t.id() + 1);
+            byId[t.id()] = l.toArray(new Config[0]);
+        }
+        pools = new Pools(of, byId);
+        return byId;
+    }
+
+    /** periglacial: the model-made bog pools, flarks and polygon ponds replace these noise pools */
+    private static boolean elsewhere(Config c) {
+        return com.github.xandergos.terraindiffusionmc.worldgen.periglacial.ColdGroundFeature.replacesNoisePools(c.biome().identifier().getPath());
+    }
+
+    private static FastNoiseLite noise(WorldGenLevel level, Config c) {
+        return ColumnFeatureUtil.simplex(level.getSeed(), c.biome().identifier().hashCode(), 3);
+    }
+
+    private static boolean deep(FastNoiseLite noise, Config c, int x, int z) {
+        float n = noise.at(x * (double) c.scale(), z * (double) c.scale());
+        return (c.ridged() ? 1f - 12f * Math.abs(n) : n) > c.threshold();
     }
 
     @Override
     public boolean place(FeaturePlaceContext<Config> ctx) {
         Config cfg = ctx.config();
-        // periglacial: the model-made bog pools, flarks and polygon ponds replace these noise pools
-        if (com.github.xandergos.terraindiffusionmc.worldgen.periglacial.ColdGroundFeature.replacesNoisePools(
-                cfg.biome().identifier().getPath())) return false;
+        if (elsewhere(cfg)) return false;
         WorldGenLevel level = ctx.level();
         BlockPos origin = ctx.origin();
         int cx = origin.getX() & ~15, cz = origin.getZ() & ~15;
         ColumnFeatureUtil.BiomeGrid grid = new ColumnFeatureUtil.BiomeGrid(level, new BlockPos(cx, 0, cz), cfg.biome(), 4);
         if (!grid.any) return false;
 
-        FastNoiseLite noise = ColumnFeatureUtil.simplex(level.getSeed(), cfg.biome().identifier().hashCode(), 3);
+        FastNoiseLite noise = noise(level, cfg);
         boolean town = SettlementVeto.ready(cx, cz);
         // pool mask for the chunk plus a one-block border (needed for edges)
         int S = 18;
@@ -79,12 +154,12 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
                 int h = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z) - 1;
                 // the next chunk may have dug its pools already or not: what will lie there is told by the map
                 boolean beyond = dx < 0 || dz < 0 || dx > 15 || dz > 15;
-                if (beyond) h = ColumnFeatureUtil.mapSurface(x, z, h + 1) - 1;
+                // a tree, a plant or a rock of a chunk made before may stand over this one: the pool is dug beneath it all the same
+                int map = ColumnFeatureUtil.mapSurface(x, z, h + 1) - 1;
+                if (beyond || h > map) h = map;
                 top[k] = h;
                 if (!grid.inside(x, z)) continue;
-                float n = noise.at(x * (double) cfg.scale(), z * (double) cfg.scale());
-                float v = cfg.ridged() ? 1f - 12f * Math.abs(n) : n;
-                if (v <= cfg.threshold() || town && SettlementVeto.used(x, z, 2)) continue;
+                if (!deep(noise, cfg, x, z) || town && SettlementVeto.used(x, z, 2)) continue;
                 if (beyond ? !flat(x, z, h) : !contained(level, probe, x, z, h, cfg.depth())) continue;
                 pool[k] = true;
             }
@@ -101,17 +176,21 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
                 if (pool[k]) {
                     for (int d = 0; d < cfg.depth(); d++) {
                         p.set(x, h - d, z);
-                        level.setBlock(p, cfg.fluid(), 2);
+                        // the roots of a tree of a chunk made before stand in the water, as they would if the pool had come first
+                        if (level.getBlockState(p).getBlock() instanceof LivingWoodBlock root) {
+                            if (cfg.fluid().is(Blocks.WATER)) level.setBlock(p, root.withWater(level.getBlockState(p), true), 2);
+                        } else level.setBlock(p, cfg.fluid(), 2);
                     }
                     p.set(x, h - cfg.depth(), z);
                     BlockState below = level.getBlockState(p);
-                    if (!below.isAir() && below.getFluidState().isEmpty()) {
+                    if (!below.isAir() && below.getFluidState().isEmpty() && !(below.getBlock() instanceof LivingWoodBlock)) {
                         level.setBlock(p, cfg.bed().getState(level, random, p), 2);
                     }
                     // clear plants that were standing on the replaced block
-                    p.set(x, h + 1, z);
-                    BlockState above = level.getBlockState(p);
-                    if (!above.isAir() && above.canBeReplaced()) level.setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+                    for (int d = 2; d > 0; d--) {
+                        BlockState above = level.getBlockState(p.set(x, h + d, z));
+                        if (above.canBeReplaced() && (d == 1 ? !above.isAir() : above.getBlock() instanceof DoublePlantBlock)) level.setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+                    }
                     if (cfg.surfacePlant().isPresent() && random.nextFloat() < cfg.surfacePlantChance()) {
                         p.set(x, h + 1, z);
                         if (level.getBlockState(p).isAir()) {
@@ -124,7 +203,8 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
                     if (nearPool) {
                         p.set(x, h, z);
                         BlockState st = level.getBlockState(p);
-                        if (!st.isAir() && st.getFluidState().isEmpty() && st.isSolidRender()) {
+                        // (a cushion of moss reaches to the water, whichever of the two came first)
+                        if (!st.isAir() && st.getFluidState().isEmpty() && st.isSolidRender() && !st.is(Blocks.MOSS_BLOCK)) {
                             level.setBlock(p, cfg.edge().get().getState(level, random, p), 2);
                         }
                     }
@@ -141,14 +221,15 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
      * at those levels is solid or already water.
      */
     private static boolean contained(WorldGenLevel level, BlockPos.MutableBlockPos p, int x, int z, int h, int depth) {
-        if (!solid(level.getBlockState(p.set(x, h, z)))) return false;
-        if (!holds(level.getBlockState(p.set(x, h - depth, z)))) return false;
+        BlockState own = level.getBlockState(p.set(x, h, z));
+        if (!solid(own) && !(own.getBlock() instanceof LivingWoodBlock)) return false;
+        if (!holds(level.getBlockState(p.set(x, h - depth, z)), x, h - depth, z)) return false;
         for (int d = 0; d < depth; d++) {
             int y = h - d;
-            if (!holds(level.getBlockState(p.set(x + 1, y, z)))
-                    || !holds(level.getBlockState(p.set(x - 1, y, z)))
-                    || !holds(level.getBlockState(p.set(x, y, z + 1)))
-                    || !holds(level.getBlockState(p.set(x, y, z - 1)))) return false;
+            if (!holds(level.getBlockState(p.set(x + 1, y, z)), x + 1, y, z)
+                    || !holds(level.getBlockState(p.set(x - 1, y, z)), x - 1, y, z)
+                    || !holds(level.getBlockState(p.set(x, y, z + 1)), x, y, z + 1)
+                    || !holds(level.getBlockState(p.set(x, y, z - 1)), x, y, z - 1)) return false;
         }
         return true;
     }
@@ -164,7 +245,9 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
         return st.blocksMotion() && !st.is(BlockTags.LEAVES) && st.getFluidState().isEmpty();
     }
 
-    private static boolean holds(BlockState st) {
+    private static boolean holds(BlockState st, int x, int y, int z) {
+        // a root of a tree of a chunk made before took the place of the soil; a stilt over lower ground holds nothing
+        if (st.getBlock() instanceof LivingWoodBlock) return ColumnFeatureUtil.mapSurface(x, z, y + 1) > y;
         return solid(st) || st.getFluidState().is(FluidTags.WATER);
     }
 }

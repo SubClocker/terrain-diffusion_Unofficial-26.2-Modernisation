@@ -119,7 +119,7 @@ public final class NearChunksCheck {
     }
 
     /** The blocks of the trees, which else the game's start registers. */
-    private static void register() throws ReflectiveOperationException {
+    static void register() throws ReflectiveOperationException {
         Field frozen = MappedRegistry.class.getDeclaredField("frozen"), loose = MappedRegistry.class.getDeclaredField("unregisteredIntrusiveHolders");
         frozen.setAccessible(true);
         loose.setAccessible(true);

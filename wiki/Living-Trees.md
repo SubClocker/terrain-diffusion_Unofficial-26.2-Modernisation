@@ -81,6 +81,10 @@ and fir under aspen and birch) where the trees grew up in shade:
 Bogs carry pine, birch, black spruce and larch, which live on rain alone; alder and willow stand on fens and marshes, which
 have ground water. Prairies have oaks, cottonwoods and willows and no pines.
 
+A wood is the same whichever way you come to it. Where the stilts, roots or boughs of two trees want the same place, the thicker
+wood takes it, not the tree that was made first, and the lowest blocks of every trunk stay its own. This holds for land that
+is being made; a tree that a player plants, and every tree that grows, still goes round the wood that stands there already.
+
 **Height follows the place.** Trees reach their full height where the summer brings about 1,200 degree days over 5 °C, about
 two thirds of it in the far north and less than half at the tree line. Trees of dry ground stay low on bogs (two fifths of
 their height); trees of swamps do not mind. At the cold limit trees of every age stand side by side, with room between them,

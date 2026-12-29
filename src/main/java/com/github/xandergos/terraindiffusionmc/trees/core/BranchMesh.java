@@ -448,9 +448,9 @@ public final class BranchMesh {
     /** Ribs of a root plate that lie over each other: the board between this one and the next below. */
     private void plate(int x, int y, int z, int px, int py, int pz, int dir, int r) {
         int w = v.wood(x, y - 1, z), pw = v.wood(px, py - 1, pz);
-        if (pw == 0) return;
-        // the outermost ribs stand on the ground: there the board goes down to it
+        // the outermost ribs stand on the ground: there the board goes down to it, and over a ledge as well
         boolean ends = v.solid(x, y - 1, z);
+        if (pw == 0 && !(ends && v.solid(px, py - 1, pz))) return;
         if (ends ? Wood.kind(pw) == Wood.BRANCH && !along(pw, dir) : !along(w, dir)) return;
         float l = (float) Math.sqrt(Dirs.DX[dir] * Dirs.DX[dir] + Dirs.DZ[dir] * Dirs.DZ[dir]);
         if (l < 0.5f) return;
