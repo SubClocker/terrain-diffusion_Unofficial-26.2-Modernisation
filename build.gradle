@@ -800,6 +800,16 @@ def farLandCheck = tasks.register('farLandCheck', JavaExec) {
 }
 check.dependsOn farLandCheck
 
+// The same land as blocks: within a block of the land beside the loaded chunks, standing still while the eye moves, none left out that can be seen (some 5 s of one core).
+def farBlocksCheck = tasks.register('farBlocksCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the distant land\'s blocks miss the loaded chunks\' ground, change while the player moves, or are left out.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.far.FarBlocksCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn farBlocksCheck
+
 // One tile asked for ahead of a player and by the plan of a settlement: neither holds up what the game waits for, nor loses it by the other (a minute of computing; see the class).
 def comingCheck = tasks.register('comingCheck', JavaExec) {
     group = 'verification'

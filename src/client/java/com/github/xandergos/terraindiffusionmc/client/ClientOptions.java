@@ -89,6 +89,7 @@ public final class ClientOptions {
             choice("world_curve", ClientSettings.WorldCurve.OFF, CLOUDS, ClientSettings::worldCurve, ClientSettings::setWorldCurve).in("horizon");
         }
         flag("far_land", true, CLOUDS, ClientSettings::farLand, ClientSettings::setFarLand).in("horizon").mark(ConfigOption.Mark.EXPERIMENTAL);
+        choice("far_look", ClientSettings.FarLook.LIKE_SMOOTH_TERRAIN, CLOUDS, ClientSettings::farLook, ClientSettings::setFarLook).in("horizon").mark(ConfigOption.Mark.EXPERIMENTAL);
         flag("wind_slant", true, CLOUDS, ClientSettings::windSlant, ClientSettings::setWindSlant).in("weather_visuals");
         flag("leaf_drift", true, CLOUDS, ClientSettings::leafDrift, ClientSettings::setLeafDrift).in("weather_visuals");
         percent("leaf_release", 100, 0, 300, 25, CLOUDS, ClientSettings::leafRelease, ClientSettings::setLeafRelease).in("weather_visuals");

@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.far;
 
+import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import com.github.xandergos.terraindiffusionmc.client.curve.WorldCurvature;
 import com.mojang.blaze3d.opengl.GlStateManager;
 import net.irisshaders.iris.Iris;
@@ -46,6 +47,8 @@ import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
 import java.util.Arrays;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Draws the distant land with Iris and a patched Photon. The pack brings the program ({@code td_photon_far_*.glsl}, in the
@@ -65,11 +68,23 @@ public final class FarIris {
     /** What was made for the pack in use, and for which. */
     private static IrisRenderingPipeline madeFor;
     private static Program program, seaProgram;
+    /** The land as blocks: made when it is wanted for the first time; {@link #noBlocks}: it could not be, the pack's land stays smooth. */
+    private static Program blocksProgram, seaBlocksProgram;
+    private static boolean noBlocks;
     private static GlFramebuffer target, seaTarget;
     /** The two depth textures, to copy from one to the other. */
     private static int copyFrom, copyTo;
     /** Patches in the list: the ground's come first, then the sea's, which waits for its turn in the frame. */
     private static int groundPatches, seaPatches;
+    /** The pieces of blocks, in a list of their own; its room, enough for all that are on the card. */
+    private static int blockGrid, blockList, blockPatches, topTex, lookTex;
+    private static IntBuffer blockPlaces;
+    private static final int MOST_BLOCKS = 4 * FarBlocks.ACROSS * FarBlocks.DOWN;
+    /** Whether the ground of this picture is drawn as blocks: the sea goes with it. */
+    private static boolean asBlocks;
+    /** When they were wanted last; so long (nanoseconds) what is known of them is kept for a change of mind. */
+    private static long wantedAt;
+    private static final long KEPT = 60_000_000_000L;
     private static boolean seaDue;
     private static int width, height;
     private static int depthTex, solidTex, heightTex, colourTex, grid, patches;
@@ -83,6 +98,11 @@ public final class FarIris {
     private static final IntBuffer list = MemoryUtil.memAllocInt(2 * 3 * FarLand.RINGS * FarRing.PATCHES * FarRing.PATCHES);
     private static final IntBuffer SEA_LIST = MemoryUtil.memAllocInt(3 * FarLand.RINGS * FarRing.PATCHES * FarRing.PATCHES);
     private static final FrustumIntersection view = new FrustumIntersection();
+    private static final FarBlocks BLOCKS = new FarBlocks(view);
+    /** How many points of the picture a length of 1 seen from a distance of 1 has, as the blocks' sizes take it. */
+    private static double focal;
+    /** It follows the picture's own only when that is off by more than this part: running widens the view a little, a spyglass narrows it. */
+    private static final double STEADY = 0.2;
     /** Where ground is missing, by direction, as the programs take it, and how far the eye sees over the sea (blocks). */
     private static final Matrix4f[] GAPS = {new Matrix4f().zero(), new Matrix4f().zero(), new Matrix4f().zero(), new Matrix4f().zero()};
     private static FarGap gap = new FarGap();
@@ -117,6 +137,8 @@ public final class FarIris {
         if (samplers.hasSampler("uFarSolidTex")) samplers.addDynamicSampler(TextureType.TEXTURE_2D, () -> depth() == 0 ? 0 : solidTex, () -> GlSampler.NEAREST, "uFarSolidTex");
         if (samplers.hasSampler("uFarHeightTex")) samplers.addDynamicSampler(TextureType.TEXTURE_2D, () -> heightTex, () -> GlSampler.NEAREST, "uFarHeightTex");
         if (samplers.hasSampler("uFarColourTex")) samplers.addDynamicSampler(TextureType.TEXTURE_2D, () -> colourTex, () -> GlSampler.NEAREST, "uFarColourTex");
+        if (samplers.hasSampler("uFarTopTex")) samplers.addDynamicSampler(TextureType.TEXTURE_2D, () -> topTex, () -> GlSampler.NEAREST, "uFarTopTex");
+        if (samplers.hasSampler("uFarLookTex")) samplers.addDynamicSampler(TextureType.TEXTURE_2D, () -> lookTex, () -> GlSampler.NEAREST, "uFarLookTex");
     }
 
     /** At least the chunks' distance, so the pack's own formulas have something to divide by. */
@@ -198,6 +220,7 @@ public final class FarIris {
         seaDue = false;
         for (Matrix4f g : GAPS) g.zero();
         gap = new FarGap();
+        BLOCKS.forget();
         if (!filled) return;
         width = 0;   // (made anew, and so empty, with the next question)
         depth();
@@ -224,23 +247,30 @@ public final class FarIris {
         try {
             depth();
             hold(rings);
-            gaps(eye);
-            list(eye);
+            boolean want = ClientSettings.farBlocks() && blocks(pipeline);
+            if (want) wantedAt = System.nanoTime();
+            else if (System.nanoTime() - wantedAt > KEPT) BLOCKS.forget();
+            boolean blocks = asBlocks = list(eye, want);
+            // (new land comes as blocks some pictures later: until then the haze is that of the land they show)
+            gaps(eye, blocks ? BLOCKS.drawn() : held);
             if (target == null) {
                 target = pipeline.createDHFramebuffer(program.source, false);
                 target.addDepthAttachmentBypass(depthTex);
             }
             target.bind();
-            prepare(program, eye);
+            prepare(blocks ? blocksProgram : program, eye);
             GL30C.glClearBufferfv(GL11C.GL_DEPTH, 0, new float[]{1});
-            if ((told & 3) == 0) program.tell("2 of 3, the values");
-            patches(0, groundPatches);
-            if ((told & 3) == 0) tellTarget("3 of 3, the colour target", groundPatches);
+            int first = blocks ? 8 : 3;
+            boolean tell = (told & first) == 0;
+            if (tell) (blocks ? blocksProgram : program).tell(blocks ? "the values for the blocks" : "2 of 3, the values");
+            if (blocks) blocks(eye);
+            else patches(0, groundPatches);
+            if (tell) tellTarget(blocks ? "the blocks' colour target" : "3 of 3, the colour target", blocks ? blockPatches : groundPatches);
             // (kept as it is without the sea)
             GlStateManager._glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, copyFrom);
             GlStateManager._glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, copyTo);
             GL30C.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL11C.GL_DEPTH_BUFFER_BIT, GL11C.GL_NEAREST);
-            told |= 3;
+            told |= first;
             filled = true;
             seaDue = seaPatches > 0;
         } finally {
@@ -261,9 +291,10 @@ public final class FarIris {
                 seaTarget.addDepthAttachmentBypass(depthTex);
             }
             seaTarget.bind();
-            prepare(seaProgram, eye);
+            Program p = asBlocks && seaBlocksProgram != null ? seaBlocksProgram : seaProgram;
+            prepare(p, eye);
             boolean tell = (told & 4) == 0;
-            if (tell) seaProgram.tell("the values for the sea");
+            if (tell) p.tell("the values for the sea");
             patches(groundPatches, seaPatches);
             if (tell) tellTarget("the sea's colour target", seaPatches);
             told |= 4;
@@ -276,7 +307,10 @@ public final class FarIris {
     private static void open(IrisRenderingPipeline pipeline) {
         if (program != null) program.free();
         if (seaProgram != null) seaProgram.free();
-        program = seaProgram = null;
+        if (blocksProgram != null) blocksProgram.free();
+        if (seaBlocksProgram != null) seaBlocksProgram.free();
+        program = seaProgram = blocksProgram = seaBlocksProgram = null;
+        noBlocks = false;
         target = seaTarget = null;
         madeFor = pipeline;
         told = 0;
@@ -286,12 +320,35 @@ public final class FarIris {
         FarView.LOG.info("The distant view is drawn by {}", Iris.getCurrentPackName());
     }
 
+    /** Whether the pack in use can draw the land as blocks: the same texts, with the other look put in. */
+    private static boolean blocks(IrisRenderingPipeline pipeline) {
+        if (blocksProgram != null || noBlocks) return !noBlocks;
+        blocksProgram = asBlocks(program, pipeline);
+        noBlocks = blocksProgram == null;
+        if (noBlocks) FarView.LOG.warn("The distant land stays smooth: {} knows no blocks", Iris.getCurrentPackName());
+        else if (seaProgram != null) seaBlocksProgram = asBlocks(seaProgram, pipeline);
+        return !noBlocks;
+    }
+
+    private static Program asBlocks(Program of, IrisRenderingPipeline pipeline) {
+        String vertex = blocks(of.source.getVertexSource().orElseThrow()), fragment = blocks(of.source.getFragmentSource().orElseThrow());
+        return vertex == null || fragment == null ? null : new Program(of.source, vertex, fragment, pipeline);
+    }
+
+    private static final Pattern SWITCH = Pattern.compile("const\\s+int\\s+TD_FAR_LOOK\\s*=\\s*0");
+
+    /** The text with the blocks' look in it; null if it has no place for it. */
+    static String blocks(String text) {
+        Matcher m = SWITCH.matcher(text);
+        return m.find() ? text.substring(0, m.end() - 1) + '1' + text.substring(m.end()) : null;
+    }
+
     private static Program make(IrisRenderingPipeline pipeline, Optional<ProgramSource> source, String what) {
         String vertex = source.flatMap(ProgramSource::getVertexSource).orElse(""), fragment = source.flatMap(ProgramSource::getFragmentSource).orElse("");
         boolean ours = vertex.contains("td_far_patch") && fragment.contains("td_far_surface");
         FarView.LOG.info("Iris hands over {}: {}; vertex {} characters, fragment {}", what, source.isEmpty() ? "NONE" : ours ? "ours" : "NOT OURS",
                 vertex.length(), fragment.length());
-        return ours ? new Program(source.get(), pipeline) : null;
+        return ours ? new Program(source.get(), vertex, fragment, pipeline) : null;
     }
 
     /** The driver's state for either pass, and what the program needs besides what Iris gives it. */
@@ -323,13 +380,30 @@ public final class FarIris {
         GL31C.glDrawElementsInstanced(GL11C.GL_TRIANGLES, FarRing.PATCH * FarRing.PATCH * 6, GL11C.GL_UNSIGNED_SHORT, 0, count);
     }
 
+    /** The list of blocks' pieces made for this picture. */
+    private static void blocks(Vec3 eye) {
+        int x = (int) Math.floor(eye.x), z = (int) Math.floor(eye.z);
+        GL20C.glUniform2i(blocksProgram.over, x, z);
+        GL20C.glUniform2f(blocksProgram.in, (float) (eye.x - x), (float) (eye.z - z));
+        GL20C.glUniform2f(blocksProgram.two, (float) two(), (float) FarBlocks.beside(FarView.chunks()));
+        GL30C.glBindVertexArray(blockGrid);
+        // (sides that look away are left out; the game never changes which way round is the front)
+        GL11C.glEnable(GL11C.GL_CULL_FACE);
+        GL31C.glDrawElementsInstanced(GL11C.GL_TRIANGLES, FarBlocks.INDICES, GL11C.GL_UNSIGNED_SHORT, 0, blockPatches);
+        GL11C.glDisable(GL11C.GL_CULL_FACE);
+    }
+
+    private static double two() {
+        return FarBlocks.two(height, focal);
+    }
+
     private static void close(State state) {
         ProgramUniforms.clearActiveUniforms();
         ProgramSamplers.clearActiveSamplers();
         state.restore();
     }
 
-    /** What the log says already of what Iris handed over for the pack in use: 3 the ground's, 4 the sea's. */
+    /** What the log says already of what Iris handed over for the pack in use: 3 the ground's, 4 the sea's, 8 the blocks'. */
     private static int told;
 
     /** The buffer the ground goes into, right after the first drawing: whether it is one. */
@@ -388,7 +462,7 @@ public final class FarIris {
     }
 
     /** Looks where the ground that is drawn now has gaps; the pack's own programs hear of it with their next picture. */
-    private static void gaps(Vec3 eye) {
+    private static void gaps(Vec3 eye, FarRing[] held) {
         long now = System.nanoTime();
         double over = eye.y - com.github.xandergos.terraindiffusionmc.client.shader.WeatherShaderBridge.seaLevelY();
         float[] g = gap.look(held, eye.x, over, eye.z, Math.min(1, (now - gapAt) / 1e9));
@@ -400,15 +474,18 @@ public final class FarIris {
     /**
      * The patches that may be in the picture, into the buffer they are drawn from, and the rings' places from the eye.
      * Left out: what a ring further in covers, what lies wholly under the game's own chunks, what is beside
-     * or behind the view.
+     * or behind the view. As blocks: the ground's patches in the blocks' own list, the sea's here as always.
+     *
+     * @return whether the ground is there as blocks; right after they have been chosen it is not yet
      */
-    private static void list(Vec3 eye) {
+    private static boolean list(Vec3 eye, boolean blocks) {
         list.clear();
         SEA_LIST.clear();
         FarRing.places(held, eye.x, eye.z, at, GRID);
         float sea = com.github.xandergos.terraindiffusionmc.client.shader.WeatherShaderBridge.seaLevelY();
         double near = join().x, curve = metres() / WorldCurvature.TWICE_RADIUS;
         view.set(new Matrix4f(matrices(PROJECTION)).mul(CapturedRenderingState.INSTANCE.getGbufferModelView()));
+        if (blocks) blocks = listBlocks(eye, sea, near, curve);
         for (int k = 0; k < held.length; k++) {
             FarRing r = held[k];
             if (r == null) continue;
@@ -424,7 +501,7 @@ public final class FarIris {
                     double drop = Math.max(curve * far2, WorldCurvature.drop(far2)), y = sea - eye.y;
                     if (!view.testAab((float) x, (float) (y + r.low[a * FarRing.PATCHES + b] - drop), (float) z,
                             (float) (x + w), (float) (y + Math.max(0, r.high[a * FarRing.PATCHES + b])), (float) (z + w))) continue;
-                    list.put(b).put(a).put(k);
+                    if (!blocks) list.put(b).put(a).put(k);
                     if (r.wet[a * FarRing.PATCHES + b]) SEA_LIST.put(b).put(a).put(k);
                 }
             }
@@ -434,6 +511,74 @@ public final class FarIris {
         list.put(SEA_LIST.flip());
         GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, patches);
         GL15C.glBufferData(GL15C.GL_ARRAY_BUFFER, list.flip(), GL15C.GL_STREAM_DRAW);
+        return blocks;
+    }
+
+    /** The same for the ground as blocks; false while none of them are ready. */
+    private static boolean listBlocks(Vec3 eye, float sea, double near, double curve) {
+        double now = height / 2.0 * matrices(PROJECTION).m11();
+        if (!(Math.abs(focal / now - 1) <= STEADY)) focal = now;
+        if (blockGrid == 0) makeBlocks();
+        int before = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D), unpack = plainUnpack();
+        blockPlaces.clear();
+        blockPatches = BLOCKS.list(held, eye.x, eye.y - sea, eye.z, two(), FarBlocks.beside(FarView.chunks()), near, far2 -> Math.max(curve * far2, WorldCurvature.drop(far2)),
+                blockPlaces, FarIris::put);
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, before);
+        if (unpack != 0) GL15C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, unpack);
+        if (blockPatches < 0) return false;
+        GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, blockList);
+        GL15C.glBufferData(GL15C.GL_ARRAY_BUFFER, blockPlaces.flip(), GL15C.GL_STREAM_DRAW);
+        return true;
+    }
+
+    /** What a patch of blocks looks like, to its place in the textures. */
+    private static void put(int room, ShortBuffer tops, IntBuffer looks) {
+        int n = FarTops.ROW, x = room % FarBlocks.ACROSS * n, y = room / FarBlocks.ACROSS * n;
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, topTex);
+        GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, x, y, n, n, GL30C.GL_RGBA_INTEGER, GL11C.GL_SHORT, tops);
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, lookTex);
+        GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, x, y, n, n, GL12C.GL_BGRA, GL12C.GL_UNSIGNED_INT_8_8_8_8_REV, looks);
+    }
+
+    /** What is given to the textures comes from memory, one row after the other; the buffer it would have come from before. */
+    private static int plainUnpack() {
+        int unpack = GL11C.glGetInteger(GL21C.GL_PIXEL_UNPACK_BUFFER_BINDING);
+        if (unpack != 0) GL15C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, 0);
+        GL11C.glPixelStorei(GL11C.GL_UNPACK_ROW_LENGTH, 0);
+        GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_ROWS, 0);
+        GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_PIXELS, 0);
+        GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, 4);
+        return unpack;
+    }
+
+    /** The grid of one piece of blocks, the buffer for their list, the two textures for what they look like. */
+    private static void makeBlocks() {
+        blockPlaces = MemoryUtil.memAllocInt(FarBlocks.NUMBERS * MOST_BLOCKS);
+        int before = GL11C.glGetInteger(GL30C.GL_VERTEX_ARRAY_BINDING);
+        blockGrid = GL30C.glGenVertexArrays();
+        GL30C.glBindVertexArray(blockGrid);
+        GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, GL15C.glGenBuffers());
+        ShortBuffer b = MemoryUtil.memAllocShort(FarBlocks.INDICES);
+        FarBlocks.indices(b);
+        GL15C.glBufferData(GL15C.GL_ELEMENT_ARRAY_BUFFER, b.flip(), GL15C.GL_STATIC_DRAW);
+        MemoryUtil.memFree(b);
+        blockList = GL15C.glGenBuffers();
+        GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, blockList);
+        GL20C.glEnableVertexAttribArray(1);
+        GL30C.glVertexAttribIPointer(1, FarBlocks.NUMBERS, GL11C.GL_INT, 0, 0);
+        GL33C.glVertexAttribDivisor(1, 1);
+        GL30C.glBindVertexArray(before);
+
+        int bound = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D), wide = FarBlocks.ACROSS * FarTops.ROW, high = FarBlocks.DOWN * FarTops.ROW;
+        topTex = GL11C.glGenTextures();
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, topTex);
+        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL30C.GL_RGBA16I, wide, high, 0, GL30C.GL_RGBA_INTEGER, GL11C.GL_SHORT, (ByteBuffer) null);
+        plain();
+        lookTex = GL11C.glGenTextures();
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, lookTex);
+        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA8, wide, high, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        plain();
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, bound);
     }
 
     /**
@@ -447,12 +592,7 @@ public final class FarIris {
             coming = rings;
             arriving = held.length;
         }
-        int before = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D), unpack = GL11C.glGetInteger(GL21C.GL_PIXEL_UNPACK_BUFFER_BINDING);
-        if (unpack != 0) GL15C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, 0);
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_ROW_LENGTH, 0);
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_ROWS, 0);
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_PIXELS, 0);
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, 4);
+        int before = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D), unpack = plainUnpack();
         int n = FarRing.CORNERS;
         while (--arriving >= 0) {
             int k = arriving, column = (2 * k + 1 - place[k]) * n;
@@ -515,16 +655,16 @@ public final class FarIris {
     /** The pack's program for far land, compiled by the mod; its values and textures come from Iris as for any program of the pack. */
     private static final class Program {
         final ProgramSource source;
-        final int id, ring, cells, frame, curve, sea;
+        final int id, ring, cells, frame, curve, sea, over, in, two;
         private final ProgramUniforms uniforms;
         private final ProgramSamplers samplers;
         private final ProgramImages images;
         private final CustomUniforms custom;
 
-        Program(ProgramSource source, IrisRenderingPipeline pipeline) {
+        Program(ProgramSource source, String vertex, String fragment, IrisRenderingPipeline pipeline) {
             this.source = source;
             id = GL20C.glCreateProgram();
-            int v = shader(GL20C.GL_VERTEX_SHADER, source.getVertexSource().orElseThrow()), f = shader(GL20C.GL_FRAGMENT_SHADER, source.getFragmentSource().orElseThrow());
+            int v = shader(GL20C.GL_VERTEX_SHADER, vertex), f = shader(GL20C.GL_FRAGMENT_SHADER, fragment);
             GL20C.glAttachShader(id, v);
             GL20C.glAttachShader(id, f);
             GL20C.glLinkProgram(id);
@@ -536,6 +676,9 @@ public final class FarIris {
             frame = GL20C.glGetUniformLocation(id, "uFarFrame");
             curve = GL20C.glGetUniformLocation(id, "uFarCurve");
             sea = GL20C.glGetUniformLocation(id, "uFarSea");
+            over = GL20C.glGetUniformLocation(id, "uFarOver");
+            in = GL20C.glGetUniformLocation(id, "uFarIn");
+            two = GL20C.glGetUniformLocation(id, "uFarTwo");
 
             int before = GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
             GL20C.glUseProgram(id);
@@ -579,7 +722,7 @@ public final class FarIris {
             int[] units = new int[1];
             float[] v = new float[16];
             for (String name : new String[]{"gbufferModelView", "uFarProjection", "view_pixel_size", "taa_offset", "frameCounter", "uFarJoin", "uWorldCurve",
-                    "uFarHeightTex", "uFarColourTex"}) {
+                    "uFarHeightTex", "uFarColourTex", "uFarTopTex", "uFarLookTex"}) {
                 int at = GL20C.glGetUniformLocation(id, name);
                 s.append("; ").append(name).append(' ');
                 if (at < 0) {
@@ -587,7 +730,12 @@ public final class FarIris {
                 } else if (name.endsWith("Tex")) {
                     GL20C.glGetUniformiv(id, at, units);
                     GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + units[0]);
-                    int bound = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D), want = name.equals("uFarHeightTex") ? heightTex : colourTex;
+                    int bound = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D), want = switch (name) {
+                        case "uFarHeightTex" -> heightTex;
+                        case "uFarColourTex" -> colourTex;
+                        case "uFarTopTex" -> topTex;
+                        default -> lookTex;
+                    };
                     s.append("unit ").append(units[0]).append(bound == want ? " ours" : " NOT OURS");
                     if (bound != want) missing++;
                 } else {
