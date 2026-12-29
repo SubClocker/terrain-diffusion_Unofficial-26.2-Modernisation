@@ -281,6 +281,7 @@ final class Photon {
 
             // the distant land is made while nobody looks
             distant(ctx);
+            if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("distanthorizons")) Proof.say("Distant Horizons rests, our distant view works: " + Dh.heap(ctx));
 
             // the pack
             Real.small(ctx, false);
@@ -289,6 +290,7 @@ final class Photon {
             picture(ctx, "sodium_along_the_coast", along, 3);
             Real.small(ctx, true);
             packDraws(ctx);
+            if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("distanthorizons")) Proof.say("the same with the pack: " + Dh.heap(ctx));
             double[] high = highest(ctx, beach);
             String[] names = {"along_the_coast", "up_200_inland", "beach", "up_200_along", "highest_land_in_sight"};
             double[][] spots = {along, inland, beach, up, high};
@@ -353,6 +355,7 @@ final class Photon {
             sp.getServer().runCommand("time set " + Real.light(ctx, spots[i][0], spots[i][2], spots[i][3]));
             Real.await(ctx, sp, (int) (Math.PI * VIEW * VIEW * 0.95));
             distant(ctx);
+            if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("distanthorizons")) Proof.say("Distant Horizons rests, our distant view works: " + Dh.heap(ctx));
             drawn(ctx, names[i]);
             Known k = known(ctx);
             Real.must(k.ok(), "known, " + names[i] + ": " + k);
@@ -380,6 +383,7 @@ final class Photon {
             boolean told = ctx.computeOnClient(mc -> (boolean) get(null, view(), "told"));
             Real.must(told, String.format("opened again, the pack in use: it was told of the distant view (%.0f s after the click)", (System.nanoTime() - t) / 1e9));
             distant(ctx);
+            if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("distanthorizons")) Proof.say("Distant Horizons rests, our distant view works: " + Dh.heap(ctx));
             Real.small(ctx, false);
             picture(ctx, "opened_again", new double[]{0, 0, 0, 0, 0}, LEAST);
             Real.small(ctx, true);
