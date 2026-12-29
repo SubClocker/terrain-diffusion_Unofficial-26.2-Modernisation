@@ -213,7 +213,7 @@ public final class MapNames {
         return 30.0 / WorldScaleManager.getCurrentScale();
     }
 
-    private void areas(Seen s, ExplorerFeatures.Features f, Map<String, String> names, Map<String, Known> mine, List<String> fresh) {
+    private static void areas(Seen s, ExplorerFeatures.Features f, Map<String, String> names, Map<String, Known> mine, List<String> fresh) {
         double lat = Math.clamp(-s.z * 90.0 / WorldPlanet.poleBlocks(), -90.0, 90.0), lon = WorldPlanet.wrap(s.x * 360.0 / WorldPlanet.periodBlocks(), 360), m = metresPerBlock();
         int c = f.cellAt(lat, lon);
         if (s.land && f.land[c] >= 0) {

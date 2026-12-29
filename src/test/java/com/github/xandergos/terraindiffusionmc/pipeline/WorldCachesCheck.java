@@ -106,7 +106,7 @@ public final class WorldCachesCheck {
                 "village.SettlementAhead.home", "village.SettlementAhead.WANTED", "village.SettlementAhead.DONE");
         not("of the world that is open: set when it is opened, and taken away when it is closed",
                 "explorer.ExplorerCourses.world", "explorer.ExplorerCourses.folder", "explorer.ExplorerCourses.EARLY",
-                "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED",
+                "village.SettlementBook.open", "explorer.MapNames.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED",
                 "pipeline.KeptPlanet.place", "hydro.KeptDeltas.place", "world.KeptMouths.open", "pipeline.LocalTerrainProvider.world",
                 "pipeline.StartProgress.stage");
         not("a method, handed over when the mod starts",
