@@ -72,7 +72,7 @@ broken by no other bed thicker than 20, up to three caves of a region lead down 
 - **Water sinks in** at a hole on the plateau that one can walk into, cuts narrow canyons along the two sets of joints, one or two
   blocks down on every twelve, and drops down a shaft where wide joints cross, at a fault, and rarely elsewhere. It
   takes the easiest way: along wide joints and through broken rock rather than across them.
-- **Shafts** are 6 to 60 blocks deep, many short ones and few deep ones. Of 183 half were under 15 blocks, 41 over 24, the deepest under 60.
+- **Shafts** are 6 to 60 blocks deep, many short ones and few deep ones. Of 183 half were 15 blocks deep or less, 41 over 24, the deepest 56.
 - **The way ends** in a pool at the height of the water, in another such cave, or too narrow to follow where rock that does not dissolve
   lies below. A bed of that kind up to 20 blocks thick is crossed through a narrow winding crack.
 - **Nobody is caught in one.** Past every shaft deeper than five blocks a small side canyon leads down on foot, a block at a time.
