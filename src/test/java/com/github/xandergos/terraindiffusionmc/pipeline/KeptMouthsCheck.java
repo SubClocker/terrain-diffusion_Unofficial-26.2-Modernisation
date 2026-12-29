@@ -143,7 +143,7 @@ public final class KeptMouthsCheck {
         String before = Files.exists(file) ? Files.readString(file) : "";
         // a new world: every mouth has its delta, and nothing is asked
         KeptMouths.open(one, regions, SEED);
-        WorldDeltas.set(WorldDeltas.BENDS);
+        WorldDeltas.set(WorldDeltas.CURRENT);
         fresh();
         RiverDelta d = all.delta(m[0], m[1]);
         if (d == null) throw new IllegalStateException("no delta at the river mouth " + Arrays.toString(m) + ": another one is needed");
@@ -219,7 +219,7 @@ public final class KeptMouthsCheck {
         room("without deltas");
 
         // a new world
-        WorldDeltas.set(WorldDeltas.BENDS);
+        WorldDeltas.set(WorldDeltas.CURRENT);
         KeptMouths.open(one, regions, SEED);
         fresh();
         Map<Long, short[][]> grown = tiles(every);
@@ -260,16 +260,17 @@ public final class KeptMouthsCheck {
         say(o[0] && o[1] && !o[2] && Files.readString(file).equals(was), "opened again, the port gone: the first keeps its form %b, the second %b, the third %b", o[0], o[1], o[2]);
         // a line cut off: as good as none
         Path cut = Files.createDirectories(dir.resolve("cut")).resolve("river_mouths.txt");
-        int line = was.indexOf(MOUTHS[2][0] + " " + MOUTHS[2][1] + " new 1");
+        int line = was.indexOf(MOUTHS[2][0] + " " + MOUTHS[2][1] + " new " + WorldDeltas.FORM);
         Files.writeString(cut, was.substring(0, line) + MOUTHS[2][0] + " " + MOUTHS[2][1] + " ne");
         o = ask(cut.getParent(), regions);
-        say(o[0] && o[1] && o[2] && Files.readString(cut).startsWith(was.substring(0, line) + MOUTHS[2][0] + " " + MOUTHS[2][1] + " ne\n" + MOUTHS[2][0] + " " + MOUTHS[2][1] + " old 1 #"),
+        say(o[0] && o[1] && o[2] && Files.readString(cut).startsWith(was.substring(0, line) + MOUTHS[2][0] + " " + MOUTHS[2][1] + " ne\n" + MOUTHS[2][0] + " " + MOUTHS[2][1] + " old " + WorldDeltas.FORM + " #"),
                 "a line cut off: asked again, and written on a line of its own");
         // answers about a later form, as if the world had been in a later version of the mod: they hold as well
+        int n = WorldDeltas.FORM;
         Path later = Files.createDirectories(dir.resolve("later")).resolve("river_mouths.txt");
-        Files.writeString(later, was.replace(" old 1", " old 2").replace(" new 1", " new 2"));
+        Files.writeString(later, was.replace(" old " + n, " old " + (n + 5)).replace(" new " + n, " new " + (n + 5)));
         o = ask(later.getParent(), regions);
-        say(o[0] && o[1] && !o[2] && Files.readString(later).contains(" new 2\n") && !Files.readString(later).contains(" 1"), "answers about a later form of delta: nothing is asked anew");
+        say(o[0] && o[1] && !o[2] && Files.readString(later).contains(" new " + (n + 5) + "\n") && !Files.readString(later).contains("w " + n + "\n"), "answers about a later form of delta: nothing is asked anew");
         // (planted: without the kept answers)
         o = ask(dir.resolve("none"), regions);
         say(o[0] && !o[1] && o[2], "without the kept answers all would turn over: the port's mouth %b, the third, where chunks are made by now, %b", o[1], o[2]);
