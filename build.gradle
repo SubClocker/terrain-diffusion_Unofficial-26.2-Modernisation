@@ -793,7 +793,7 @@ def comingCheck = tasks.register('comingCheck', JavaExec) {
 }
 check.dependsOn comingCheck
 
-// The wetness index, the old ice and the distance to the sea belong to the ground alone, whatever was worked out before beside it (40 s of processor time; see the class).
+// The wetness index, the old ice and the distance to the sea belong to the ground alone, whatever was worked out before beside it (some 20 s of processor time; before a jar the class by hand with "all").
 def wetnessGroupsCheck = tasks.register('wetnessGroupsCheck', JavaExec) {
     group = 'verification'
     description = 'Fails when the wetness index of a place depends on where a player came from.'
