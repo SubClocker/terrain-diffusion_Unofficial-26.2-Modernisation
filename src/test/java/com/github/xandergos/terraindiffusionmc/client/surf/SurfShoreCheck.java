@@ -17,6 +17,8 @@ import java.util.Map;
  *       stand out over the smooth shore line, and between two parts of the sheet; and its border does not end at once.</li>
  *   <li>On a straight shore the waves lie at the breaking point as Snell's law says, from 0 to 80 degrees off the shore's
  *       normal at sea.</li>
+ *   <li>On a step at the shore line no water stands before the wave's front has run over it (it would be seen from the land as
+ *       a wall, for the front itself is cut off where it ends).</li>
  * </ul>
  * Its argument is a pattern for the shores' names, or "short": every shore under one sea only (Gradle's check).
  */
@@ -57,6 +59,7 @@ public class SurfShoreCheck {
         }
         planted(places[0]);
         grass(places[0]);
+        step(places[0]);
         if (args.length == 0) for (double[] p : places) turn(p);
         System.out.println(bad == 0 ? "PASS" : bad + " FAILED");
         System.exit(bad == 0 ? 0 : 1);
@@ -119,6 +122,36 @@ public class SurfShoreCheck {
         t.advance(20 - span[1], 63 - span[0], f.sea.hs(), f.sea.tp(), 0);
         for (double s = 58.5; s <= 60; s += 0.1) m.build(t, s, p[0], 20, p[1], 0f, 96, true);
         return m;
+    }
+
+    /** Water on the edge of a one-block step at the line while the front still waits there. */
+    private static void step(double[] p) {
+        SurfField f = field(shores().get("straight coast"), p, 1.4, 5.3, 0);
+        SurfMesh m = new SurfMesh();
+        m.setField(f);
+        SurfTrain t = new SurfTrain(5);
+        double[] span = f.span();
+        t.crests(f.sea.tp(), f.sea.g(), f.sea.spread());
+        t.advance(20 - span[1], 75 - span[0], f.sea.hs(), f.sea.tp(), 0);
+        double high = 0;
+        int waits = 0, over = 0;
+        for (double s = 58; s <= 72; s += 0.1) {
+            m.build(t, s, p[0] + 25, 3, p[1], 0f, 40, true);
+            // (only what is drawn: the paths' own points of the water on the sand stay behind in the list)
+            for (int i = 0; i < m.indexCount; i++) {
+                int v = m.indices[i] * SurfMesh.STRIDE;
+                double x = m.vertices[v + SurfMesh.X] + m.originX - p[0], y = m.vertices[v + SurfMesh.Y] + m.originY - SurfMesh.LIFT - 1.111;
+                if (m.vertices[v + SurfMesh.KIND] != SurfMesh.SAND || Math.abs(x - 30) > 0.05 || y < -0.1) continue;
+                float front = m.vertices[v + SurfMesh.DX];
+                if (front > 0.6) over++;
+                if (front < 0.02 || front > 0.25) continue;
+                waits++;
+                high = Math.max(high, y);
+            }
+        }
+        boolean ok = high < 0.05 && waits > 20 && over > 20;
+        if (!ok) bad++;
+        System.out.printf("%s water on a step at the line before the front runs over it: %.2f blocks high at %d points (over it at %d)%n", ok ? "PASS" : "FAIL", high, waits, over);
     }
 
     /** Grass and plants shorten the run-up, the more the rougher they are; bare sand leaves it as it is, and more water always comes further. */

@@ -1325,10 +1325,12 @@ public final class SurfMesh {
             step[row] = (float) (0.35f + Math.min(Math.max(reach, film), land) * r.beach * 1.2);
             // (before a step it rises until it runs over its top; when the front is some steps up the sand it has sunk again)
             double top0 = Math.max(0, r.ground[r.shore]), over = Math.max(0, top0 - 0.40) / (1.2 * Math.max(r.beach, 1e-3));
-            stands[row] = (float) (r.cliff ? 0 : Math.min(1, 3 * sent) * (1 - smooth01((sent - over - 2) / 5)) * (Math.min(top0, sent * r.beach * 1.2) + thick));
+            // (at a step it is up at the top just when the front runs over it: one surface with the water there)
+            double up1 = Math.min(top0, sent * r.beach * 1.2 * (top0 >= 0.40 ? top0 / (top0 - 0.40 + 1e-3) : 1)), front = r.cliff ? 0 : overSteps(r, Math.min(reach, land));
+            stands[row] = (float) (r.cliff ? 0 : Math.min(1, 3 * sent) * (1 - smooth01((sent - over - 2) / 5)) * (up1 + thick * risen(r, front)));
             // (one surface with the water that lies on the sand, not a step up to it)
             if (!r.cliff && low < 0.40) stands[row] = (float) Math.max(stands[row], (low + thick) * smooth01(reach / 0.5));
-            up[row] = (float) (r.cliff ? Math.min(reach, land) : overSteps(r, Math.min(reach, land)));
+            up[row] = (float) (r.cliff ? Math.min(reach, land) : front);
             wet[row] = (float) (r.cliff ? film : overSteps(r, Math.min(film, land)));
             thick0[row] = (float) thick;
             white0[row] = (float) (edge * on);
@@ -1399,6 +1401,19 @@ public final class SurfMesh {
     }
 
     /**
+     * How much of its thickness the water has at the edge of a step that stands at the shore line (0..1), when its front has come
+     * {@code reach} blocks: none as long as it waits before the step (else it would stand on the sand as a wall, a curtain's
+     * back), all of it a block and a half further on. Without a step there it always has all of it.
+     */
+    private static double risen(SurfField.Ray r, double reach) {
+        for (int k = 0; k < 3; k++) {
+            float g = r.ground[Math.min(r.n - 1, r.shore + k)];
+            if (g > 0) return g < 0.40f ? 1 : smooth01((reach - k - 0.1) / 1.5);
+        }
+        return 1;
+    }
+
+    /**
      * The water on the sand: the front's run up and back, the film it leaves. Only what the path knows of it, the ground's
      * steps left out: {@link #gather} and {@link #film} lay it onto the blocks. In NX the way from the shore line, in NY how
      * high a step may be that it gets over; Y is the water's own thickness.
@@ -1408,7 +1423,7 @@ public final class SurfMesh {
             climb(first, row, cols, col, land, r);
             return;
         }
-        double reach = up[row], film = wet[row], end = film;
+        double reach = up[row], film = wet[row], end = film, risen = risen(r, reach), risen1 = risen(r, next[row]);
         float climb = step[row];
         for (int k = -1; k <= land; k++) {
             // (from a little before the shore line, for the blocks that lie across it)
@@ -1416,17 +1431,17 @@ public final class SurfMesh {
             // a wall: the water goes to its foot
             if (k >= 0 && end == film && r.ground[(int) Math.min(r.n - 1, Math.round(sr))] > climb + 0.05f) end = Math.min(film, s + 0.6);
             double d = reach > 0.01 ? Math.max(0, Math.min(1, 1 - s / reach)) : 0, e = (reach - s) / 1.1;
-            float y = (float) (thick0[row] * Math.pow(d, sharp[row])), white = 0;
+            float y = (float) (risen * thick0[row] * Math.pow(d, sharp[row])), white = 0;
             // (a little beyond the front, too: where it really ends the shaders draw)
             if (e > -1) {
                 white = (float) (white0[row] * Math.exp(-Math.max(0, e) * 0.55));
                 // (the front carries a roll of foam)
-                y += (float) (0.03 * white0[row] * Math.min(1, high[row]) * Math.exp(-(e - 0.4) * (e - 0.4) * 5));
+                y += (float) (risen * 0.03 * white0[row] * Math.min(1, high[row]) * Math.exp(-(e - 0.4) * (e - 0.4) * 5));
             }
             double e1 = (next[row] - s) / 1.1;
             if (next[row] > 0.05 && e1 > -0.4) {
                 white = Math.max(white, (float) (white1[row] * Math.exp(-Math.max(0, e1) * 0.55) * smooth01((e1 + 0.4) / 0.4)));
-                y += (float) (0.07 * white1[row] * Math.exp(-(e1 - 0.5) * (e1 - 0.5) * 3));
+                y += (float) (risen1 * 0.07 * white1[row] * Math.exp(-(e1 - 0.5) * (e1 - 0.5) * 3));
             }
             // what the water leaves on the sand on its way back
             white = Math.max(white, (float) (white0[row] * Math.max(0.24 * d, 0.13 * smooth01((film - s) / 2))));

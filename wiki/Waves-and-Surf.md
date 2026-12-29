@@ -186,7 +186,8 @@ metre of water each wave stirs up sand, in clouds that drift and thin out again;
   in it as a white front. The water lies on the blocks themselves,
   on their tops and on the sides of the steps it gets over: at each step it waits until it stands high enough, then runs on; a
   step too high for it ends it. The run starts when the foot of the white front reaches the shore line, some tenths of a second before
-  the crest; where the shore begins with a step the white water rises against it first and then shoots over its top. As far as a middling wave comes the sand stays wet from one wave to the next.
+  the crest; where the shore begins with a step the white water rises against it first, level with its top just as it runs over, and
+  only then does water lie on the step, thin at first. As far as a middling wave comes the sand stays wet from one wave to the next.
   Between two waves the water still laps over the lowest sand: breaking waves hold the sea at the shore a little higher than
   it is outside (the set-up). There sea and film are one surface, so that no edge of a block shows along the line.
 - **Grass on a flat shore** brakes the water, by Manning's friction with a roughness of 0.046 (Bretschneider 1980, measured
