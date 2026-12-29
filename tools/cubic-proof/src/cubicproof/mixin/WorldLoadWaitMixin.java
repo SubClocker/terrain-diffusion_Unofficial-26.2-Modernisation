@@ -10,6 +10,6 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
 public class WorldLoadWaitMixin {
     @ModifyConstant(method = "waitForWorldLoad", constant = @Constant(intValue = 1200), remap = false)
     private static int cubicproof$longerWait(int ticks) {
-        return 36000;
+        return Integer.getInteger("td.wait", 36000);
     }
 }
