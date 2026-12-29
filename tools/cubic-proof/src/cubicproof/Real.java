@@ -697,8 +697,8 @@ final class Real {
             double phi = com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun.phiAtBlock(mc.level, x, z);
             double ahead = com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun.longitudeOffsetHours(mc.level, x) * com.github.xandergos.terraindiffusionmc.weather.core.SolarTime.TICKS_PER_HOUR;
             double vx = -Math.sin(Math.toRadians(turn)), vz = Math.cos(Math.toRadians(turn)), highest = -99, best = 99, altitude = 0;
-            int at = 6_000;
-            for (int pass = 0; pass < 2; pass++) for (int t = 0; t < 24_000; t += 100) {
+            int first = 24_000 * Integer.getInteger("td.day", 0), at = first + 6_000; // (-Dtd.day: another day of the year, for its weather)
+            for (int pass = 0; pass < 2; pass++) for (int t = first; t < first + 24_000; t += 100) {
                 com.github.xandergos.terraindiffusionmc.weather.sun.CelestialFrame.compute(t + ahead, phi, sky);
                 if (pass == 0) highest = Math.max(highest, sky.sunAltitudeDeg);
                 else if (sky.sunAltitudeDeg >= Math.min(25, 0.8 * highest)) {

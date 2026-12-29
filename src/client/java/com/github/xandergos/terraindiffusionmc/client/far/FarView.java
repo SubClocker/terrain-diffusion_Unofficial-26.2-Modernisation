@@ -137,10 +137,7 @@ public final class FarView {
         if (land == null && client.gui.screen() instanceof LevelLoadingScreen) return;
         Camera c = client.gameRenderer.mainCamera();
         Vec3 p = c.position();
-        double yaw = Math.toRadians(c.yRot()), aspect = (double) client.getWindow().getWidth() / Math.max(1, client.getWindow().getHeight());
-        // (looking down or up the picture takes in more of the round: then all of it counts as seen)
-        double half = Math.abs(c.xRot()) > 45 ? Math.PI : Math.atan(Math.tan(Math.toRadians(Math.min(150, client.options.fov().get() * 1.2)) / 2) * aspect) + 0.15;
-        FarLand.Eye eye = new FarLand.Eye(p.x, p.y, p.z, -Math.sin(yaw), Math.cos(yaw), half, chunks() - 32);
+        FarLand.Eye eye = new FarLand.Eye(p.x, p.y, p.z);
         if (land == null) {
             land = new FarLand(ScaleWorld.current(), FarLand.GROUND);
             colours = new FarColours(FarGround::satellite);

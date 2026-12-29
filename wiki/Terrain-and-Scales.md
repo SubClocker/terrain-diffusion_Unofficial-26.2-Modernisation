@@ -203,8 +203,13 @@ What is missing or different in this first version:
 - Monsters and animals come only within the uppermost 128 blocks of the ground, not deep down in mines.
 - In the polar summer it does not get dark, so no monsters come there then.
 - The ice at the sea's edge lies level with the water beside it. On a few cliffs (4 of 40,317 blocks in a test) a block hangs loose.
-- Coming in for the first time takes longer than in other worlds, because the land around and its rivers are worked out first; the loading screen
-  says what is being made. The climate 500 km around, which only the weather needs, comes after the land in front of you: in the first minutes the
+- Coming in for the first time takes much longer than in other worlds, because the planet, the land around and its rivers are worked out first; the
+  loading screen says what is being made. On a test machine with four busy processor cores and no graphics card it took 23 minutes (a graphics card was
+  not tested). Opening the world again is quick.
+- The starting place is dry land, but it can be hard to walk out of: in the test it was a dense forest on a slope.
+- Such a world does not open together with C2ME, ScalableLux, Starlight or Moonrise, which change the same parts of the game; the mod says so and
+  leaves the world untouched.
+- The climate 500 km around, which only the weather needs, comes after the land in front of you: in the first minutes the
   weather far away takes an ordinary land and climate for it, and distant weather may then change once. Air that the wind carries up a mountain gets
   colder with the height, and warmer again on the way down (in ordinary worlds it keeps its temperature). Without that the air on a summit of 5,786 m
   was 18.3 degrees over its climate in the mean of a year; now it is 0.9, in the valley below (3,133 m) 1.7 instead of 15.2, and at a beach far away
