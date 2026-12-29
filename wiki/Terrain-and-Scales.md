@@ -180,7 +180,8 @@ Y 11,983, so the deepest trench and the highest summit fit in without being sque
   TD Weather, up to 490 km out (option *Distant Land in 1:1 Worlds*). Distant Horizons may stay installed: it rests in a 1:1 world
   (also in its Nether and End) and draws again in every other one, with the settings you gave it. Voxy has to be taken out while you play a 1:1 world,
   or nothing is drawn beyond the chunks. Where the land has not been made yet you see haze, which goes as the land comes in;
-  on the floor of a valley that can be all you see beyond the chunks until the finer land near you is made.
+  on the floor of a valley that can be all you see beyond the chunks until the finer land near you is made. Far ridges may
+  stand up to 1.5° too high at first; they settle into their right shape as their own land is made.
 
 What is missing or different in this first version:
 
