@@ -66,8 +66,8 @@ chunk is made first.
 
 ## Caves that fall
 
-Where a plateau stands more than 100 blocks over the water in it, and limestone goes down at least 60 blocks there without a break, up
-to three caves of a region lead down from the plateau: short and deep, where all others are long and level.
+Where a plateau stands well over the water in it, about 100 blocks and more, and rock that dissolves goes down at least 60 blocks there,
+broken by no other bed thicker than 20, up to three caves of a region lead down from the plateau: short and deep, where all others are long and level.
 
 - **Water sinks in** at a hole on the plateau that one can walk into, cuts narrow canyons along the two sets of joints, one or two
   blocks down on every twelve, and drops 9 to 24 blocks down a shaft where wide joints cross, at a fault, and rarely elsewhere. It
@@ -85,8 +85,9 @@ to three caves of a region lead down from the plateau: short and deep, where all
 
 (The ground's surface was made up there: the plan's, up to about five blocks higher or lower.)
 
-Of 25 regions of real model ground with more than 100 blocks between plateau and water 21 have such caves. The other four have too
-little limestone in one piece (three of them) or too few blocks down to the water (103).
+Of 27 regions of real model ground with more than 100 blocks between plateau and water 21 have such caves. The other six have too
+little rock that dissolves in one piece (five of them) or too few blocks down to the water (103). Most of these regions were picked for
+their thick limestone; a plateau without it has none of these caves.
 
 How often shafts come, how deep they are and how steeply canyons run was chosen by eye.
 
@@ -224,6 +225,8 @@ radius: Frantz and others 2021, *Geomorphology* 377 (49 caves), here from the du
   counted. When the passages were made narrower the aim was to shut none of these ways, and that was missed: of 17,173 ways 36 that could be walked are gone, and 41 are
   new. Of the 36 lost ones 23 need one block put down and 13 need digging.
 - **Digging takes time in some chunks more than in others**: 0.15 to 0.24 ms of processor time a chunk on average in one region of model ground, 7.7 ms in the slowest one.
+- **Planning a region takes up to 1.5 s** of processor time, on a thread of its own, measured on a busy machine; chunks there wait for it. Caves that
+  fall take 0.1 to 0.3 s of that. In 44 regions of model ground 8 took over a second.
 - The water in a network stands at one level. It does not flow.
 - How fast water passes each kind of rock, how many passages there are and how wide they are was chosen by eye, not measured.
 - The method is that of stochastic karst simulation (Borghi, Renard and Jenni 2012), known here from its published abstract and
