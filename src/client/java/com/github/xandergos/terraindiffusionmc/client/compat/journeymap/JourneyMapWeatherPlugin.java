@@ -80,6 +80,8 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
     private BlockPos mouse;
     private IThemeButton temperatureButton, precipitationButton, windButton, cloudButton, settlementButton;
     private SettlementMarkers settlements;
+    private NameMarkers names;
+    private IThemeButton nameButton;
 
     @Override
     public String getModId() {
@@ -95,6 +97,7 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
         ClientEventRegistry.DISPLAY_UPDATE_EVENT.subscribe(MOD_ID, this::display);
         WeatherMapLayers.setAvailable(this::weatherArrived);
         settlements = new SettlementMarkers(api);
+        names = new NameMarkers(api);
         LOG.info("JourneyMap found: weather layers on the full-screen map, and the settlements the player has discovered");
     }
 
@@ -117,6 +120,11 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
             settlements.redraw();
             syncButtons();
         });
+        nameButton = b.getThemeToggleButton("Names", icon("names"), button -> {
+            ClientSettings.setMapNames(!ClientSettings.mapNames());
+            syncButtons();
+        });
+        nameButton.setTooltip("Names", "Rivers, peaks, mountain ranges, lakes, islands and seas you have been to");
         settlementButton.setTooltip("Villages", "The villages and towns you have discovered");
         cloudButton.setTooltip("Weather: cloud cover", "The clouds as a satellite sees them: thick cloud white, thin cirrus faint, storm anvils brightest");
         temperatureButton.setTooltip("Weather: temperature", "Colours the map by the air temperature");
@@ -124,7 +132,7 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
         windButton.setTooltip("Weather: wind", "Arrows showing where the wind blows, longer and redder in stronger wind");
         syncButtons();
 
-        IThemeToolBar bar = b.getNewToolbar(temperatureButton, precipitationButton, cloudButton, windButton, settlementButton);
+        IThemeToolBar bar = b.getNewToolbar(temperatureButton, precipitationButton, cloudButton, windButton, settlementButton, nameButton);
         // on the left: a second column beside JourneyMap's zoom buttons, centred like them (the
         // corners hold JourneyMap's logo and theme label)
         Screen screen = event.getFullscreen().getScreen();
@@ -152,6 +160,7 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
         if (windButton != null) windButton.setToggled(ClientSettings.mapWind());
         if (cloudButton != null) cloudButton.setToggled(ClientSettings.mapClouds());
         if (settlementButton != null) settlementButton.setToggled(ClientSettings.mapSettlements());
+        if (nameButton != null) nameButton.setToggled(ClientSettings.mapNames());
     }
 
     private static boolean layersOn() {

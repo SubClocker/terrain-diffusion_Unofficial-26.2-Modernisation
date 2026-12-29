@@ -121,6 +121,7 @@ public final class ClientOptions {
         flag("map_clouds", false, MAP, ClientSettings::mapClouds, ClientSettings::setMapClouds).in("map");
         flag("map_cloud_shadows", true, MAP, ClientSettings::mapCloudShadows, ClientSettings::setMapCloudShadows).in("map");
         flag("map_settlements", true, MAP, ClientSettings::mapSettlements, ClientSettings::setMapSettlements).in("map");
+        flag("map_names", true, MAP, ClientSettings::mapNames, ClientSettings::setMapNames).in("map");
         flag("discovery_message", true, MAP, ClientSettings::discoveryMessage, ClientSettings::setDiscoveryMessage).in("discovery");
 
         // written by the mod itself: the world the shader packs are patched for

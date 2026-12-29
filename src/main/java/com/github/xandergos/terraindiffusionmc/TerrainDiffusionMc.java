@@ -117,6 +117,7 @@ public class TerrainDiffusionMc implements ModInitializer {
 
         com.github.xandergos.terraindiffusionmc.village.SettlementAhead.register();
         com.github.xandergos.terraindiffusionmc.village.SettlementBook.register();
+        com.github.xandergos.terraindiffusionmc.explorer.MapNames.register();
         com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.register();
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.worldOpens();   // before anything reads an option

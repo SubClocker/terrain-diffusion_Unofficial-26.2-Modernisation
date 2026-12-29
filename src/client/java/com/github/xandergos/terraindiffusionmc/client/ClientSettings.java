@@ -475,6 +475,7 @@ public final class ClientSettings {
     private static boolean mapClouds, mapCloudShadows = true;
     /** The settlements the player has discovered, on JourneyMap's maps. */
     private static boolean mapSettlements = true;
+    private static boolean mapNames = true;
     /** Whether a line above the hotbar names a settlement the player has just discovered. */
     private static boolean discoveryMessage = true;
 
@@ -1021,6 +1022,16 @@ public final class ClientSettings {
     }
 
     /** Whether the map shows the settlements the player has discovered. */
+    public static boolean mapNames() {
+        return mapNames;
+    }
+
+    public static void setMapNames(boolean on) {
+        mapNames = on;
+        save();
+        if (!loading) com.github.xandergos.terraindiffusionmc.client.map.KnownNames.redraw();
+    }
+
     public static boolean mapSettlements() {
         return mapSettlements;
     }

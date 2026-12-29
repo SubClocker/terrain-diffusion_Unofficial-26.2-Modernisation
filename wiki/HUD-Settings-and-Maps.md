@@ -149,11 +149,14 @@ With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.
 | **Rain and snow** | Colours where it rains or snows now, and how hard |
 | **Wind** | Draws arrows the way the wind blows, longer and redder in stronger wind |
 | **Villages** | Shows the villages, towns, lighthouses, monasteries and castles you have discovered (on at first) |
+| **Names** | Shows the names of the rivers, peaks, mountain ranges, lakes, islands and seas you have been to (on at first) |
 | **Cloud cover** | Draws the clouds as a satellite sees them: thick cloud white, thin cirrus faint, storm anvils brightest. The rafts of altocumulus stand where the sky of a patched shader pack has them |
 
 Temperature and Rain and snow are one at a time (clicking the lit one switches it off); Wind and Cloud cover can be added to either. The buttons and the Map page of the settings change the same settings.
 
 **Villages** appear on the full-screen map and the minimap as soon as you discover them (see [[Settlements]]), also on a server: it tells your game only of the places you know. The signs are those of the explorer: the larger the place, the larger the sign, towns square. Names stand on the full-screen map, those of small places once you zoom in; point at a sign for the number of buildings and what the place lives from.
+
+**Names** are those of the [terrain explorer](#terrain-explorer-td-explore), renamed ones included (a new name shows within seconds). You learn one by being there: a river when its water is within about 100 blocks, a continent, island, sea, bay, lake or range by standing in it, a mountain once its upper part is in the land loaded around you. A mountain's triangle stands on the highest ground you have seen of it and moves up when you find higher ground; the height in its tooltip is the explorer's. An area's name stands where you first came into it, unless its own middle is near. Rivers get names in every world with rivers, the others in planet worlds. Each player has a list of their own, kept in `<world>/terrain-diffusion/map_names/`; a server tells your game only the names you know.
 
 **Temperature colours** (in your temperature unit on the legend):
 

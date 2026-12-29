@@ -221,6 +221,8 @@
   "terrain-diffusion-mc.settings.map_opacity.tooltip": "How strongly the colours cover the map.",
   "terrain-diffusion-mc.settings.map_fine_detail": "Fine Detail Near Player",
   "terrain-diffusion-mc.settings.map_fine_detail.tooltip": "When the map is zoomed in, show temperature, wind and rain from the fine cells around you (with micro-climates: valleys, slopes, coasts) instead of the coarse regional grid.",
+  "terrain-diffusion-mc.settings.map_names": "Names on the Map",
+  "terrain-diffusion-mc.settings.map_names.tooltip": "Shows the names of the rivers, peaks, mountain ranges, lakes, islands and seas you have been to on JourneyMap's full-screen map: the same names as in the terrain explorer. The same as the Names button on the map.",
   "terrain-diffusion-mc.settings.map_settlements": "Discovered Places",
   "terrain-diffusion-mc.settings.map_settlements.tooltip": "Shows the villages, towns, lighthouses, monasteries and castles you have discovered on JourneyMap's maps. The same as the Villages button on the map.",
   "terrain-diffusion-mc.settings.discovery_message": "Discovery Message",

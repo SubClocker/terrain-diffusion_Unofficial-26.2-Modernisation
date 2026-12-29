@@ -62,6 +62,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(WeatherPayload.TYPE, (payload, context) -> ClientWeather.receive(payload));
         WeatherClientNet.init();
         com.github.xandergos.terraindiffusionmc.client.map.KnownSettlements.init();
+        com.github.xandergos.terraindiffusionmc.client.map.KnownNames.init();
         com.github.xandergos.terraindiffusionmc.client.sun.ClientSky.init();
         // short grass on the ground and shaggy leaves on the trees, drawn only
         com.github.xandergos.terraindiffusionmc.client.foliage.FoliageDetail.init();

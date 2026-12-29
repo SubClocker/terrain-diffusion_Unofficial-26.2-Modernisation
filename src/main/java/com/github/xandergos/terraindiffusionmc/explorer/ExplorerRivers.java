@@ -2083,6 +2083,50 @@ final class ExplorerRivers {
     /** Pixels a cell of the network takes at least where a picture shows how its rivers lie, as on the page (RIV_FINE). */
     private static final double FINE = 8;
 
+    /** The river of a cell: its id, its own name and its flow there; without an id there is none. */
+    record Near(String id, String own, float q) {}
+
+    /** Which river runs through a cell, with the explorer's own name for it, after all other work; null when it cannot be told now. */
+    static void near(int ci, int cj, java.util.function.Consumer<Near> then) {
+        Atlas at = atlas();
+        if (at == null || !at.onWorld(ci)) then.accept(new Near("", "", 0));
+        else submit(new Asked(at, ci, at.wrap(cj), then));
+    }
+
+    private static final class Asked extends Task {
+        private final int ci, cj;
+        private final java.util.function.Consumer<Near> then;
+        private final Map<Long, River> owner = new HashMap<>();
+        private Near got;
+
+        Asked(Atlas at, int ci, int cj, java.util.function.Consumer<Near> then) {
+            super(at, 9);
+            this.ci = ci;
+            this.cj = cj;
+            this.then = then;
+        }
+
+        @Override
+        boolean step() {
+            Node n = at.node(ci, cj);
+            if (!n.river()) {
+                got = new Near("", "", 0);
+                return true;
+            }
+            River r = riverAt(at, ci, cj, owner);
+            if (!follow(at, r, owner)) return false;
+            name(at, r, owner);
+            ExplorerFeatures.River f = at.featured.get(r.source());
+            got = new Near(f != null ? f.fid : sourceId(at, r.source()), nameOf(at, r, Map.of()), n.q);
+            return true;
+        }
+
+        @Override
+        void ended(String why) {
+            then.accept(got);
+        }
+    }
+
     /** Names an area's rivers for an export. */
     private static final class Naming extends Task {
         final List<int[]> range;

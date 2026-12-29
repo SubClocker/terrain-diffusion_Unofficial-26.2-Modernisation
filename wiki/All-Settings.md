@@ -139,6 +139,7 @@ The weather and the discovered villages on JourneyMap's map, and the terrain exp
 | Cloud Cover | On, Off | Off | at once | Shows the clouds on the JourneyMap map as a satellite would see them: thick cloud white, thin cirrus faint, storm anvils brightest. Lies over the colours and under the wind arrows. | `map_clouds` |
 | Cloud Shadows | On, Off | On | at once | The clouds on the map cast shadows on the land, away from the sun. | `map_cloud_shadows` |
 | Discovered Places | On, Off | On | at once | Shows the villages, towns, lighthouses, monasteries and castles you have discovered on JourneyMap's maps. The same as the Villages button on the map. | `map_settlements` |
+| Names on the Map | On, Off | On | at once | Shows the names of the rivers, peaks, mountain ranges, lakes, islands and seas you have been to on JourneyMap's full-screen map: the same names as in the terrain explorer. The same as the Names button on the map. | `map_names` |
 | Discovery Message | On, Off | On | at once | Names a village or town above the hotbar when you come to it for the first time. | `discovery_message` |
 | Port of the Terrain Explorer | 1 to 65535 | 19801 | after opening the world again | The number in the address of the web page that /td-explore opens. Change it when another program uses the same one. | `explorer.port` |
 
