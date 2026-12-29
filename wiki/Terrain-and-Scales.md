@@ -197,8 +197,8 @@ What is missing or different in this first version:
   card was not tested). Opening the world again is quick.
 - Coming in for the first time also needs much memory: with Photon + TD Weather the whole game held about 5.9 GB on that machine, 1.7 GB of it as
   Minecraft's memory allocation, most of the rest for the terrain models. The test was ended there while it was still rising, so have more than 6 GB free.
-- A new world begins in land where its start month is mild, 5 to 25 °C in the mean, and never in one of frost as long as the planet has better: in
-  January rather in the south or the subtropics, in July rather at 40 to 50 degrees north. Deserts, rainforests and mountains are left out.
+- A new world begins in land where its start month is mild, 11 to 19 °C in the mean if there is any, else 5 to 25, and in frost only where the
+  planet has nothing better: in January mostly south of the equator, in July north of it. Deserts, steppes, rainforests and mountains are left out.
 - The starting place itself is looked for within 3.8 km of there: dry, level, with few trees and without small pools, so that you can walk away from it. In land that is steep, wooded or wet all
   over, the best of what there is has to do.
 - Such a world can be neither made nor opened together with C2ME, ScalableLux, Starlight or Moonrise, which change the same parts of the game; the mod
