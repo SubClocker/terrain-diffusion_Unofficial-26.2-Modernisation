@@ -87,9 +87,12 @@ hang from one crown only in every column, give way to the wood and leaves of oth
 ground. Grass, flowers, canes, bamboo and small shrubs make room for the wood and leaves of a tree as well; a cane of bamboo ends
 under the lowest leaves over it. Loose stones and sticks take their place by the map, not by what a neighbour's roots have
 covered. This holds for land that is being made; a tree that a player plants, and every tree that grows, still goes round the
-wood that stands there already. In the woods one thing still depends on the way you come: the game's own patches of sand, clay
+wood that stands there already. In closed woods one thing still depends on the way you come: the game's own patches of sand, clay
 and gravel under water, where one of them reaches over the border of a chunk. In open land some small things do as well: cushions,
 tussocks and mounds beside a pool, sinter at hot springs and the shores of karst lakes, a few blocks here and there in 13 biomes.
+And in 62 biomes, most of them stony, dry or high, the scattered cobbles, flints, lumps of ironstone, pebbles and patches of old
+snow: they are strewn over the border of a chunk, and whichever is there first, the stone or the plant, the other goes round it.
+In the mallee that was 38 blocks on 121 chunks, 17 of them wood and leaves.
 
 ![The same mangroves made in two orders of the chunks, before and now](../docs/maps/mangroves-two-orders.jpg)
 
