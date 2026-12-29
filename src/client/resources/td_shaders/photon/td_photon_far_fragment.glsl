@@ -19,7 +19,7 @@ in vec3 td_far_normal;
 in vec2 td_far_cell;
 flat in int td_far_column;
 flat in vec4 td_far_one;
-flat in int td_far_side;
+flat in vec3 td_far_face;
 #endif
 
 uniform vec2 view_pixel_size;
@@ -49,8 +49,7 @@ void main() {
         if (td_far_one.a < 0.0) discard;
         colour = td_far_one.rgb;
         lies = td_far_one.a;
-        normal = td_far_side == 0 ? vec3(0.0, 1.0, 0.0) : td_far_side == 1 ? vec3(1.0, 0.0, 0.0) : td_far_side == 2 ? vec3(-1.0, 0.0, 0.0)
-            : vec3(0.0, 0.0, td_far_side == 3 ? 1.0 : -1.0);
+        normal = td_far_face;
     } else {
     // the colour between the four corners around, what lies there from the nearest one
     ivec2 c = ivec2(floor(td_far_cell)) + ivec2(td_far_column, 0);

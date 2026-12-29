@@ -26,7 +26,7 @@ out vec3 td_far_normal;
 out vec2 td_far_cell;
 flat out int td_far_column;
 flat out vec4 td_far_one;           // blocks: the colour, and what lies there; under 0: not to be drawn
-flat out int td_far_side;           // which way it looks: up, +x, -x, +z, -z
+flat out vec3 td_far_face;          // which way it looks, for the light
 #endif
 
 uniform mat4 gbufferModelView;
@@ -50,6 +50,7 @@ float td_far_height(ivec2 c, int column) {
 
 #ifndef TD_FAR_SEA
 const int TD_FAR_BLOCKS = 32;       // blocks a side of a patch (FarBlocks.SIDE)
+const float TD_FAR_FROM = 2.0;      // the land's own slope begins to count where blocks grow four wide, and counts for half where they are sixteen
 const float TD_FAR_STEEP = 8.0;     // land that rises by one in so many or more goes up in steps as high as the blocks are wide
 
 layout(location = 1) in ivec4 td_far_block;   // the patch's first block (x, z) from the one the eye is over, the blocks' size as a power of two, the first ring to look in
@@ -151,6 +152,18 @@ vec4 td_far_colour(ivec2 c, vec2 f) {
     return vec4(colour, texelFetch(uFarColourTex, c + ivec2(f + 0.5), 0).a);
 }
 
+/** The slope of the land (its rise in x and z), smoothly over the nine corners around. */
+vec2 td_far_slope(ivec2 c, vec2 f, ivec2 ring) {
+    ivec2 n = c + ivec2(f + 0.5), low = ivec2(ring.y, 0);
+    vec2 t = c + f - n, slope = vec2(0.0);
+    mat3x2 share = mat3x2(0.5 * (0.5 - t) * (0.5 - t), 0.75 - t * t, 0.5 * (0.5 + t) * (0.5 + t)), rise = mat3x2(t - 0.5, -2.0 * t, t + 0.5);
+    for (int k = 0; k < 9; k++) {
+        ivec2 d = ivec2(k % 3, k / 3);
+        slope += texelFetch(uFarHeightTex, clamp(n + d - 1, low, low + 16 * TD_FAR_PATCH), 0).x * vec2(rise[d.x].x * share[d.y].y, share[d.x].x * rise[d.y].y);
+    }
+    return slope / float(ring.x);
+}
+
 /**
  * A corner of a block: 0 is the last of its top's triangles, 1 of the side towards +x, 2 of the side towards +z, and says what they
  * look like; a side belongs to the higher one of the two blocks.
@@ -159,20 +172,30 @@ void td_far_corner() {
     int corner = gl_VertexID & 3, n = gl_VertexID >> 2, size = td_far_block.z, s = 1 << size;
     ivec2 first = td_far_block.xy + (ivec2(n % (TD_FAR_BLOCKS + 1), n / (TD_FAR_BLOCKS + 1)) << size);
     TdBlock own = td_far_one_block(first, size), high = own;
-    td_far_side = 0;
+    td_far_face = vec3(0.0, 1.0, 0.0);
     bool shown = own.here;
     if (corner == 1 || corner == 2) {
         TdBlock other = td_far_one_block(first + (corner == 1 ? ivec2(s, 0) : ivec2(0, s)), size);
-        td_far_side = 2 * corner - 1;
+        td_far_face = corner == 1 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
         shown = own.known && other.known;
         if (other.top > own.top) {
             high = other;
-            td_far_side++;
+            td_far_face = -td_far_face;
         }
         shown = shown && high.here;
     }
     td_far_one = shown && corner < 3 ? td_far_colour(high.cell, high.part) : vec4(-1.0);
     td_far_scene = vec3(vec2(first + ivec2(corner & 1, corner >> 1) * s) - uFarIn, uFarFrame.x + own.top).xzy;
+    // Near the eye each face has the light of its own direction, as a block of the world. Farther off, where the steps grow small, the
+    // big shapes of the land would be lost so: there half of it is that of the land's own slope. (The faces of a slope that are seen
+    // together are in the mean as bright as the slope is.)
+    float part = 0.25 * log2(max(length(td_far_scene) / (uFarTwo.x * TD_FAR_FROM), 1.0));
+    if (part > 0.0 && td_far_one.a >= 0.0) {
+        vec2 slope = td_far_slope(high.cell, high.part, high.ring);
+        vec3 land = normalize(vec3(-slope.x, 1.0, -slope.y)), seen = max(-land * td_far_scene, vec3(0.0));
+        vec3 mean = seen * sign(land) / max(seen.x + seen.y + seen.z, 1e-6);
+        td_far_face = normalize(mix(td_far_face, land + 0.5 * (td_far_face - mean), min(2.0 * part, 1.0)));
+    }
 }
 #endif
 
