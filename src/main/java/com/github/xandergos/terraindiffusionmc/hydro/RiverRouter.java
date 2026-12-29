@@ -7202,7 +7202,7 @@ public final class RiverRouter {
                             detail = new float[m];
                     float form = Math.max(1f, Math.min(FORM_MAX, channelForm(grid.placeI(ob.r[m / 2]), grid.placeJ(ob.c[m / 2]))));
                     float h = halfWidthM(ob.q) * form * (0.85f - 0.45f * ob.age);
-                    float d = Math.max(0.6f, HydroNetwork.depth(ob.q) * (0.8f - 0.6f * ob.age));
+                    float d = Math.max(0.6f, HydroNetwork.bedDepth(ob.q) * (0.8f - 0.6f * ob.age));
                     for (int k = 0; k < m; k++) {
                         oi[k] = (grid.fi * CL + ob.r[k]) * LC;
                         oj[k] = (grid.fj * CL + ob.c[k]) * LC;
@@ -9316,7 +9316,7 @@ public final class RiverRouter {
                 float[] open = estuary ? openings(q, along, detail, m, behind) : null;
                 for (int k = 0; k < m; k++) {
                     float h = halfWidthM(q[k]);
-                    float d = HydroNetwork.depth(q[k]);
+                    float d = HydroNetwork.bedDepth(q[k]);
                     if (steady) {
                         baseH[k] = h;
                         baseD[k] = d;
@@ -9478,7 +9478,7 @@ public final class RiverRouter {
                         h *= 1f + 2f * u * u;
                     }
                     hw[k] = h;
-                    dp[k] = HydroNetwork.depth(q[k]);
+                    dp[k] = HydroNetwork.bedDepth(q[k]);
                     bk[k] = bankM(h);
                     float edge = Math.min(Math.min(r[k], CL - r[k]), Math.min(c[k], CL - c[k])) * SAMPLE_M;
                     if (fix[k]) {

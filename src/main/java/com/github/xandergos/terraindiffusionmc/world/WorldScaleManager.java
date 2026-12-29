@@ -23,6 +23,10 @@ public final class WorldScaleManager {
     public static final int MAX_SCALE = 8;
     /** Scales above this lower the sea level and need their own dimension type and noise settings. */
     public static final int MAX_STANDARD_SCALE = 6;
+    /** The world of 1 block = 1 metre: a kind of its own, not one of the scales offered (cubic chunks, on trial). */
+    public static final int METRE = 30;
+    /** The lowest block of a world of that scale (its dimension type, {@code metre}). */
+    public static final int METRE_MIN_Y = -11_104;
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("terrain-diffusion-mc");
 
     private static volatile int currentScale = DEFAULT_SCALE;
@@ -385,6 +389,7 @@ public final class WorldScaleManager {
     /** N for {@code terrain-diffusion-mc:terrain_diffusion_scale_N} and the default for the world type's own {@code terrain_diffusion}, else null. */
     private static Integer scaleFromKey(ResourceKey<DimensionType> key) {
         String path = key.identifier().getPath();
+        if (path.equals("metre") && "terrain-diffusion-mc".equals(key.identifier().getNamespace()) && com.github.xandergos.terraindiffusionmc.cubic.TallWorlds.ON) return METRE;
         if (!"terrain-diffusion-mc".equals(key.identifier().getNamespace())
                 || !path.startsWith("terrain_diffusion_scale_")) {
             return key.identifier().toString().equals("terrain-diffusion-mc:terrain_diffusion") ? DEFAULT_SCALE : null;
@@ -418,6 +423,7 @@ public final class WorldScaleManager {
      * Clamps world scale to supported runtime bounds.
      */
     public static int clampScale(int configuredScale) {
+        if (configuredScale == METRE && com.github.xandergos.terraindiffusionmc.cubic.TallWorlds.ON) return METRE;
         return Math.max(MIN_SCALE, Math.min(MAX_SCALE, configuredScale));
     }
 }

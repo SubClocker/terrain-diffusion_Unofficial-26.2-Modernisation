@@ -56,6 +56,7 @@ public class TerrainDiffusionMc implements ModInitializer {
     @Override
     public void onInitialize() {
         LOG.info("Initializing terrain-diffusion-mc");
+        if (com.github.xandergos.terraindiffusionmc.cubic.TallSwitch.ON) com.github.xandergos.terraindiffusionmc.cubic.TallWorlds.data();
         Registry.register(BuiltInRegistries.BIOME_SOURCE, Identifier.fromNamespaceAndPath(MOD_ID, "terrain_diffusion"), TerrainDiffusionBiomeSource.CODEC);
         Registry.register(BuiltInRegistries.DENSITY_FUNCTION_TYPE, Identifier.fromNamespaceAndPath(MOD_ID, "terrain_diffusion"), TerrainDiffusionDensityFunction.CODEC);
         Registry.register(BuiltInRegistries.MATERIAL_RULE, Identifier.fromNamespaceAndPath(MOD_ID, "slope"),

@@ -211,10 +211,12 @@ Channel width and depth follow hydraulic geometry laws of real rivers, scaled up
   reaches in the United States the width at each gauge's median flow is `7.09 x Q^0.42` (R² 0.61, all kinds of bed
   together; Chang and others 2023, [arXiv:2312.11476](https://arxiv.org/abs/2312.11476), table 9). That is the ordinary flow, not the bankfull one this law gives, so it does not test the law; a
   comparison with measured bankfull widths of rivers in sand and gravel is still to be made.
-- **Depth at the centre line:** `D = Q^0.45` metres. That is two to four times what real rivers of that flow have, on purpose:
+- **Depth at the centre line:** `D = Q^0.45` metres at scales 1 to 8. That is two to four times what real rivers of that flow have, on purpose:
   at scale 8 a block is 3.75 m, and a river of 40 m³/s with its true depth would be half a block deep. Outer bends are scoured to
   about one and a half times to twice that again (Beck 1988, see the bed below), as real ones are. Below sea level the world's heights are squeezed,
   so a number such as −250 m in the height data under a large river near its mouth stands for 14 blocks of water, which are about 50 m of its bed.
+  In a 1:1 world (1 block = 1 metre) rivers have their true depth instead, `0.4 x Q^0.4` metres on average over the width and a sixth more in the
+  middle, and nothing below sea level is squeezed. That law for the true depth is general knowledge: no source was opened for it.
 - **Valley:** the ground beside the channel is reshaped out to where the valley's sides meet it, at most 420 m (see
   [Flood plain and valley sides](#flood-plain-and-valley-sides)).
 

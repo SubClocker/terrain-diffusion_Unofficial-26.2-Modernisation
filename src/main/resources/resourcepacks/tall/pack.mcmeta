@@ -1,0 +1,7 @@
+{
+  "pack": {
+    "description": "Worlds of 1 block = 1 metre, 23 km high",
+    "min_format": [107, 1],
+    "max_format": 107
+  }
+}

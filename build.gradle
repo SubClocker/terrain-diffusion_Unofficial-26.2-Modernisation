@@ -699,6 +699,32 @@ def behindCheck = tasks.register('behindCheck', JavaExec) {
 }
 check.dependsOn behindCheck
 
+// A 1:1 world: the climate 500 km around, which only the weather asks for, waits behind the land in front of the player.
+def climateBehindCheck = tasks.register('climateBehindCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the weather\'s far climate holds up the land in a 1:1 world, or never comes.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ClimateBehindCheck'
+    def folder = layout.buildDirectory.dir('climate-behind-check').get().asFile
+    args folder.path
+    maxHeapSize = '400m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (as above)
+}
+check.dependsOn climateBehindCheck
+
+// A 1:1 world: the wind carries the air up a mountain as cold as its height makes it.
+def mountainAirCheck = tasks.register('mountainAirCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the air on a high mountain of a 1:1 world is as warm as the land around it.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.weather.MountainAirCheck'
+    def folder = layout.buildDirectory.dir('mountain-air-check').get().asFile
+    args folder.path
+    maxHeapSize = '400m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (as above)
+}
+check.dependsOn mountainAirCheck
+
 // The explorer keeps its tiles on disk by a key made of the seed and the settings: two worlds with other ground may not share one (half a minute; see the class).
 // Without the worlds on a planet, whose map alone takes as long again: "keys all" in place of "keys endless" has one of them.
 def worldKeysCheck = tasks.register('worldKeysCheck', JavaExec) {
@@ -732,6 +758,17 @@ def recreatedWorldCheck = tasks.register('recreatedWorldCheck', JavaExec) {
     maxHeapSize = '256m'
 }
 check.dependsOn recreatedWorldCheck
+
+// A 1:1 world where it cannot be played: refused by the game alone and by this mod, before one byte of its folder is different; and level.dat and level.dat_old have
+// the mark by which that is done, every time they are written. Starts the loader, so that the mod's changes to the game are in place (no window, no world; see the class).
+def trueSizeCheck = tasks.register('trueSizeCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a 1:1 world would open where it cannot be played, or loses the mark in level.dat.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.cubic.TrueSizeCheck'
+    maxHeapSize = '64m'
+}
+check.dependsOn trueSizeCheck
 
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)

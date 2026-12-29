@@ -123,6 +123,13 @@ public final class RecreatedWorldCheck {
 
         types();
 
+        // a world of 1 block = 1 metre: its scale is none of the numbers
+        s.setScale(WorldScaleManager.METRE);
+        check(s.getScale() == WorldScaleManager.METRE, "a 1:1 world keeps its scale in its settings: " + s.getScale());
+        RecreatedWorld.read = new RecreatedWorld.Choices(s, "default", true);
+        RecreatedWorld.choose();
+        check(WorldScaleSelectionState.getPendingScaleOrDefault() == WorldScaleManager.METRE, "a 1:1 world is created again as one: " + WorldScaleSelectionState.getPendingScaleOrDefault());
+
         // cancelled: the next world has none of it
         RecreatedWorld.starting = null;
         RecreatedWorld.waiting = new RecreatedWorld.Choices(s, "vanilla", false);

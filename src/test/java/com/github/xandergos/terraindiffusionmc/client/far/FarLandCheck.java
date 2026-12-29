@@ -68,12 +68,18 @@ public final class FarLandCheck {
                 return 30;
             }
         };
-        int[] asked = {0};
+        int[] asked = {0}, failed = {0};
+        FarLand.retryFirst = 1;
         FarLand land = new FarLand(world, new FarLand.Source() {
             @Override
             public FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) {
                 // (every third one gives way first)
                 if (++asked[0] % 3 == 0) throw new LocalTerrainProvider.Unwanted();
+                // (now and then the disk is full: it is left out and asked for again)
+                if (asked[0] % 7 == 0) {
+                    failed[0]++;
+                    throw new IllegalStateException("planted: no space left on device");
+                }
                 int n = FarGround.side(level);
                 double m = 30.0 * (1 << level);
                 float[] h = new float[n * n];
@@ -138,6 +144,8 @@ public final class FarLandCheck {
         check(gaps == 0, "gaps");
         check(jump < 0.0013, "jump");
         check(land.missing == 0, "all there");
+        System.out.printf("  %d times a tile could not be made at first%n", failed[0]);
+        check(failed[0] > 5, "no tile failed");
         planted(end, world, metresPerBlock);
     }
 

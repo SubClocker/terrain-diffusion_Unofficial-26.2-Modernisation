@@ -354,13 +354,26 @@ public final class CliffRelief {
         c.lo = Math.min(c.lo, (int) Math.floor(c.foot) - 2);
         if (c.hi - c.lo + 1 > MAX_ROWS) c.lo = c.hi + 1 - MAX_ROWS;
 
-        switch (prov) {
-            case SANDSTONE, LIMESTONE, SOFT_SEDIMENT, ORDINARY -> { c.bedPeriod = 16f / res; c.bedAmp = 0.55f; }
-            case VOLCANIC -> { c.bedPeriod = 34f / res; c.bedAmp = 0.45f; }
-            default -> { c.bedPeriod = 0f; c.bedAmp = 0f; }
-        }
-        if (c.bedPeriod > 0f && c.bedPeriod < 2.5f) c.bedPeriod = 2.5f;
+        c.bedPeriod = bedPeriod(prov, res);
+        c.bedAmp = bedAmp(prov);
         return c;
+    }
+
+    private static float bedPeriod(BiomeClassifier.Province prov, float res) {
+        float p = switch (prov) {
+            case SANDSTONE, LIMESTONE, SOFT_SEDIMENT, ORDINARY -> 16f / res;
+            case VOLCANIC -> 34f / res;
+            default -> 0f;
+        };
+        return p > 0f && p < 2.5f ? 2.5f : p;
+    }
+
+    private static float bedAmp(BiomeClassifier.Province prov) {
+        return switch (prov) {
+            case SANDSTONE, LIMESTONE, SOFT_SEDIMENT, ORDINARY -> 0.55f;
+            case VOLCANIC -> 0.45f;
+            default -> 0f;
+        };
     }
 
     /**
@@ -551,6 +564,10 @@ public final class CliffRelief {
             }
             lo = Math.min(lo, y);
             hi = Math.max(hi, y);
+            if (ExactPlaces.on()) {   // (seldom made anew: the rows are the same whatever the window is)
+                lo &= ~63;
+                hi |= 63;
+            }
             if (hi - lo + 1 > MAX_ROWS) {   // keep the rows around y
                 lo = Math.max(lo, y - MAX_ROWS / 2);
                 hi = lo + MAX_ROWS - 1;
@@ -573,17 +590,27 @@ public final class CliffRelief {
      * diorite of a pluton, lobes of a lava pile) and ore specks do not, and average out. Real faces
      * weather back along beds, not around every patch of a different mineral, so massive rock
      * stands as a plain wall instead of being pitted where its colour changes.
+     *
+     * <p>In worlds of 1 block = 1 metre each row depends on its place alone. At the other scales it also depends, very rarely
+     * and by very little, on the window of rows, and so on the column that asked first: ore at its lower end, the rounding of
+     * the sums, and the bedding of that column's province where two provinces meet. Those worlds stay as they are.
      */
     private static float[] profile(int x, int z, int lo, int hi, float bedPeriod, float bedAmp) {
         int n = hi - lo + 1, pad = 14;
         float[] raw = new float[n + 2 * pad];
         int y0 = lo - pad;
+        boolean own = ExactPlaces.on();
         for (int[] o : SPREAD) {
             Geology.Column geo = new Geology.Column(x + o[0], z + o[1]);
             float prev = 0f;
+            for (int k = 1; own && k <= 32; k++) {   // the first rock under the window that is no ore
+                float r = rowHardness(geo, y0 - k);
+                if (Float.isNaN(r)) continue;
+                prev = r;
+                break;
+            }
             for (int k = 0; k < raw.length; k++) {
-                float r = WorldRelief.hills() ? geo.resistance(y0 + k) : Float.NaN;
-                if (Float.isNaN(r)) r = rockHardness(geo.blockAt(y0 + k, Geology.Column.ROLE_CLIFF));
+                float r = rowHardness(geo, y0 + k);
                 // ore pockets weather with their host rock: they are specks in a bed, not beds
                 if (Float.isNaN(r)) r = prev;
                 raw[k] += r / SPREAD.length;
@@ -594,17 +621,33 @@ public final class CliffRelief {
         for (int k = 0; k < raw.length; k++) pre[k + 1] = pre[k] + raw[k];
         // bedding: beds of random resistance every bedPeriod rows, their planes undulating a little
         float res = WorldPipelineModelConfig.nativeResolution() / WorldScaleManager.getCurrentScale();
+        if (own) {
+            BiomeClassifier.Province prov = BiomeClassifier.province(x * (double) res, z * (double) res);
+            bedPeriod = bedPeriod(prov, res);
+            bedAmp = bedAmp(prov);
+        }
         float shift = bedPeriod > 0f ? 1.5f * bedPeriod * BED_SHIFT.GetNoise(x * res / 600f, z * res / 600f) : 0f;
         float[] hard = new float[n];
         for (int i = 0; i < n; i++) {
             int k = i + pad;
             float near = (raw[k - 2] + 2f * raw[k - 1] + 3f * raw[k] + 2f * raw[k + 1] + raw[k + 2]) / 9f;
             float mean = (pre[k + 13] - pre[k - 12]) / 25f;
+            if (own) {
+                float sum = 0f;
+                for (int q = k - 12; q < k + 13; q++) sum += raw[q];
+                mean = sum / 25f;
+            }
             float h = 1.4f * (near - mean);
             if (bedAmp > 0f) h += bedAmp * bedding((lo + i + shift) / bedPeriod);
             hard[i] = Math.max(-1f, Math.min(1f, h));
         }
         return hard;
+    }
+
+    /** Hardness of a row of a column of rock; NaN: ore. */
+    private static float rowHardness(Geology.Column geo, int y) {
+        float r = WorldRelief.hills() ? geo.resistance(y) : Float.NaN;
+        return Float.isNaN(r) ? rockHardness(geo.blockAt(y, Geology.Column.ROLE_CLIFF)) : r;
     }
 
     /** Resistance of the bed at position t (in bed periods): a random value per bed, its edges eased over a fifth of a bed. */

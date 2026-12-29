@@ -166,7 +166,14 @@ public final class KeptPlanet {
 
     private static <T> T made(Supplier<T> maker) {
         long t0 = System.nanoTime();
-        T map = maker.get();
+        StartProgress.Stage before = StartProgress.stage();
+        if (before != StartProgress.Stage.NONE) StartProgress.enter(StartProgress.Stage.PLANET_MAP);
+        T map;
+        try {
+            map = maker.get();
+        } finally {
+            if (before != StartProgress.Stage.NONE) StartProgress.enter(StartProgress.Stage.LAND);
+        }
         LOG.info("Planet map: made in {} ms", (System.nanoTime() - t0) / 1_000_000);
         return map;
     }

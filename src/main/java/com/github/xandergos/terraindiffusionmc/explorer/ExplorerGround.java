@@ -72,6 +72,15 @@ final class ExplorerGround {
 
     /** Ground shade as 0xRRGGBB. */
     static int groundColor(TDBiome b) {
+        return SHADE[b.ordinal()];
+    }
+
+    /** True-colour ground of a biome as 0xRRGGBB. */
+    static int satColor(TDBiome b) {
+        return SEEN[b.ordinal()];
+    }
+
+    private static int groundOf(TDBiome b) {
         String k = b.path;
         boolean ice = RULES[0].key.matcher(k).find();
         if (b.ocean && !ice) return 0xe2dcc4;   // a sea biome where the ground is above water: shoals and sand bars
@@ -109,8 +118,7 @@ final class ExplorerGround {
     /** The bare-rock class's colour (tinted by the province). */
     static final int SAT_ROCK = 0x8a857c;
 
-    /** True-colour ground of a biome as 0xRRGGBB. */
-    static int satColor(TDBiome b) {
+    private static int satOf(TDBiome b) {
         String k = b.path;
         if (b.ocean && !RULES[0].key.matcher(k).find()) return 0xc2b48c;   // shoals and sand bars above water
         for (int i = 0; i < RULES.length && i < SAT.length; i++) if (RULES[i].key.matcher(k).find()) return SAT[i];
@@ -132,5 +140,15 @@ final class ExplorerGround {
     /** True where the biome's surface is ice (also ice shelves and sea ice, which the physical map paints white). */
     static boolean isIce(TDBiome b) {
         return groundColor(b) == 0xf2f5f7;
+    }
+
+    /** Both colours of every biome: a tile of the coarse map asks 36,000 times, and each answer takes up to sixty searches in a name. */
+    private static final int[] SHADE = new int[TDBiome.values().length], SEEN = new int[TDBiome.values().length];
+
+    static {
+        for (TDBiome b : TDBiome.values()) {
+            SHADE[b.ordinal()] = groundOf(b);
+            SEEN[b.ordinal()] = satOf(b);
+        }
     }
 }
