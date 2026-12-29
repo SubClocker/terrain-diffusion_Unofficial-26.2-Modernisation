@@ -116,7 +116,8 @@ final class Peak {
             }
             low = SHORT ? null : Hands.work(ctx, sp, valley[0], valley[1], "valley");
             if (!SHORT) {
-                if (System.getProperty("td.meadow") != null) {
+                if (Boolean.getBoolean("td.nolife")) Proof.say("NOT COMPARED: monsters and animals, by order");
+                else if (System.getProperty("td.meadow") != null) {
                     int[] m = place("td.meadow");
                     Real.stand(ctx, sp, m[0], m[1]);
                     Life.come(ctx, sp, "on the grass " + ground(sp, m[0], m[1]) + " m high");
@@ -153,7 +154,8 @@ final class Peak {
             Real.game = sp;
             Worlds.quiet(sp);
             var p = sp.getServer().computeOnServer(s -> s.getPlayerList().getPlayers().get(0).blockPosition());
-            Real.stand(ctx, sp, p.getX(), p.getZ());
+            // (the player was left on the summit; what was built in the valley can be seen in the window only from there)
+            Real.stand(ctx, sp, SHORT ? p.getX() : valley[0], SHORT ? p.getZ() : valley[1]);
             if (!SHORT) {
                 Real.loaded(sp, save, file, file.keySet(), "after loading, all columns, in the valley");
                 Hands.again(ctx, sp, low);

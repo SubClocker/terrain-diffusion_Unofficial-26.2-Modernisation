@@ -67,6 +67,19 @@ final class Hands {
             return null;
         }
         var server = sp.getServer();
+        // (deep snow is a wall to one who only walks, and nothing can be put where eight layers lie: it is not what is asked here)
+        int cleared = server.computeOnServer(s -> {
+            int n = 0;
+            for (int i = -12; i <= 12; i++) for (int j = -12; j <= 12; j++) {
+                BlockPos q = top(s.overworld(), p.getX() + i, p.getZ() + j);
+                for (int k = 3; k >= 0; k--) if (s.overworld().getBlockState(q.above(k)).is(Blocks.SNOW)) {
+                    s.overworld().setBlock(q.above(k), Blocks.AIR.defaultBlockState(), 3);
+                    n++;
+                }
+            }
+            return n;
+        });
+        Proof.say("hands, " + name + ": at " + p.toShortString() + "; layers of snow cleared at " + cleared + " places within 12 m first");
         server.runCommand("gamemode creative @a");
         server.runCommand(String.format(Locale.ROOT, "tp @a %d.5 %d %d.5 0 0", p.getX(), p.getY(), p.getZ()));
         // (a server that is behind tells the window late that the player is no spectator any more: told only once, he hung in the air for good)
