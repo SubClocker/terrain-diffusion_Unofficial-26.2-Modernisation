@@ -42,6 +42,12 @@ None of these are needed; each adds something when it is installed. The mod is c
 | [Sound Physics Remastered](https://modrinth.com/mod/sound-physics-remastered) | 1.5.5 | Walls muffle the mod's sounds, rooms and caves echo, and what is hidden is heard from the way round the corner | [below](#sound-physics-remastered) |
 | Ambient sound mods (e.g. AmbientSounds, Atmosfera) | any | No code link: every biome carries the shared `c:` convention tags, so these mods pick fitting sounds | [below](#ambient-sound-mods-ambientsounds-atmosfera) |
 
+**Iris and Distant Horizons together, any shader pack.** Iris 1.11.4 lets faces be seen from behind while Distant Horizons draws
+its water, with a call the game keeps no record of, and with a pack in use Distant Horizons 3.4 cannot switch it back. A block
+of water has two tops in one plane, one of them to be seen from below. With both of them drawn, clear water
+looks thicker and fine stripes flicker in it. The mod puts the switch back each time Distant Horizons has drawn its water.
+Found by reading the code of both mods, after stripes in our own test pictures of December 2026; not reported to either yet.
+
 ## Built in: no extra mods needed
 
 Many things that usually take a separate mod each come with this fork:

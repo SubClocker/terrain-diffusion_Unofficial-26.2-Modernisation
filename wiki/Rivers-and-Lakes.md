@@ -819,6 +819,9 @@ versions 1 to 3 keep the mouths they have (`feature_versions` key `deltas`).
 - A river fix ("no single blocks standing out of the water") changed terrain version 4 rivers in place after version 4
   had shipped, so a version 4 world created with a build from the early hours (UTC) of 6 December 2026 can show seams
   along rivers.
+- Rapids, with a shader pack: the water on a low step can still show smooth grey-white bulges, arch-shaped rings where the step
+  turns a round corner, and a sill of bare ground under the step along the bank. All of it is in how the water is drawn, none
+  of it in the blocks.
 - The current is only applied where the terrain tile is already loaded, and only by a server running the mod.
 - The bed dressing, rocks, driftwood and plants are not versioned like the river courses: an update that changes them
   applies to new chunks of every terrain version 4 world.

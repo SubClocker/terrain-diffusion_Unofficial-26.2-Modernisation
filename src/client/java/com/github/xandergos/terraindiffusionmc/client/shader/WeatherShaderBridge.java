@@ -185,6 +185,13 @@ public final class WeatherShaderBridge {
 
     /** Called once from the client entrypoint. */
     public static void init() {
+        if (IRIS && DH) {
+            try {
+                DhCompat.init();
+            } catch (RuntimeException | LinkageError e) {
+                LOG.warn("Distant Horizons takes no listener: with a shader pack the near water may show stripes ({})", e.toString());
+            }
+        }
         ClientPlayNetworking.registerGlobalReceiver(WeatherGridPayload.TYPE, (payload, context) -> {
             if (WeatherMapLayers.wanted()) WeatherMapLayers.receive(payload);
             if (!wanted) return;
