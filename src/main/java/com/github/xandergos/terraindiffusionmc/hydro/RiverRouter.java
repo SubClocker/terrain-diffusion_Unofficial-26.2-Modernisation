@@ -488,6 +488,8 @@ public final class RiverRouter {
         public float[] side;
         /** Relief version 7: deepest (m) the ground beside the channel may be cut, or null ({@link ValleyShape}). */
         public float[] cut;
+        /** How far (m) a river that falls from pool to pool stands under its even course, or null ({@link SteepWater}). */
+        public float[] under;
         /**
          * Diagnostics: how the reach was laid: 0 as before relief version 7, 1 down the finished
          * ground (relief version 7), 2 as before where relief version 7 could not (a ridge), 3 a
@@ -578,6 +580,7 @@ public final class RiverRouter {
             o.fill = fill;
             o.side = side;
             o.cut = cut;
+            o.under = under;
             o.kind = kind;
             o.oxbowAge = oxbowAge;
             o.meandered = meandered;
@@ -1468,6 +1471,41 @@ public final class RiverRouter {
     private record Step(int fa, int fb, int ta, int tb, float q) {
     }
 
+    /** Gorges one behind the other that {@link #comesAt} follows a river up through. */
+    private static final int GORGES_ON = 3;
+
+    /**
+     * The level (m) on the finished ground at which the river that leaves cell (ci, cj) by {@code side} through a gorge comes into that
+     * cell: the lowest of its crossings there. The low-frequency ground decides on such a gorge, and how deep it is; on the finished
+     * ground the edge it leaves by may still lie higher than where it came in. The river cannot stand higher there than it came: the cell
+     * it goes on into starts it at the same level, and does not have to work out this one's rivers to know it. Of the finished ground it
+     * takes the strip along the edge the river comes in by.
+     */
+    private float comesAt(int ci, int cj, int side, int gorges) {
+        ExitInfo x = exitInfo(ci, cj);
+        if (gorges == GORGES_ON && !Float.isNaN(x.comes[side])) return x.comes[side];
+        float low = Float.MAX_VALUE;
+        for (int k = 0; k < 4; k++) {
+            if ((x.from[side] >> k & 1) == 0) continue;
+            int ni = ci + SIDE_DI[k], nj = cj + SIDE_DJ[k];
+            Crossing u = exitInfo(ni, nj).out[OPPOSITE[k]];
+            if (u == null) continue;   // (it was turned elsewhere)
+            Crossing[] in = new Crossing[4], out = new Crossing[4];
+            in[k] = copyOf(u, k, false);
+            if (x.out[k] != null) out[k] = copyOf(x.out[k], k, true);
+            int cells = HydroNetwork.CELL, line = k == 0 ? ci * cells : k == 1 ? (ci + 1) * cells : k == 2 ? cj * cells : (cj + 1) * cells;
+            int i0 = k <= 1 ? line - BAND_PX : ci * cells, j0 = k <= 1 ? cj * cells : line - BAND_PX;
+            int rows = k <= 1 ? 2 * BAND_PX : cells, cols = k <= 1 ? cells : 2 * BAND_PX;
+            fineCrossings(fineSource.get(i0, j0, i0 + rows, j0 + cols), i0, j0, cols, ci, cj, in, out);
+            if (!in[k].fine) continue;
+            float level = in[k].flevel;
+            if (in[k].gorge() && gorges > 0) level = Math.min(level, comesAt(ni, nj, OPPOSITE[k], gorges - 1));
+            low = Math.min(low, level);
+        }
+        if (gorges == GORGES_ON) x.comes[side] = low;
+        return low;
+    }
+
     /** An edge of the cell with a flow direction across it. */
     private static final class Crossing {
         final int side;     // 0 top, 1 bottom, 2 left, 3 right
@@ -1485,6 +1523,11 @@ public final class RiverRouter {
         Crossing(int side, boolean out) {
             this.side = side;
             this.out = out;
+        }
+
+        /** Whether the river leaves here through a gorge, lower than the low-frequency ground. */
+        boolean gorge() {
+            return level < ground - 0.01f;
         }
     }
 
@@ -1532,6 +1575,10 @@ public final class RiverRouter {
         final Crossing[] out = new Crossing[4];
         /** Side a river leaves by, for each side the drainage network sends it out of. */
         final int[] route = {0, 1, 2, 3};
+        /** The sides the river that leaves by each side comes in by (one bit each), as decided. */
+        final int[] from = new int[4];
+        /** What {@link RiverRouter#comesAt} found for each side, or NaN. */
+        final float[] comes = {Float.NaN, Float.NaN, Float.NaN, Float.NaN};
     }
 
     private static final ExitInfo NO_EXITS = new ExitInfo();
@@ -1809,7 +1856,13 @@ public final class RiverRouter {
                 out[k] = own.out[k] != null && !cancelled[k] ? copyOf(own.out[k], k, true) : null;
             }
             // (relief version 7) every crossing at the lowest pass of the finished ground across its edge
-            if (fineDrainage() && grid.fine != null) fineCrossings(grid.fine, ci, cj, in, out);
+            if (fineDrainage() && grid.fine != null) {
+                fineCrossings(grid.fine, ci, cj, in, out);
+                if (WorldBrooks.steepWater()) for (int k = 0; k < 4; k++) {
+                    if (in[k] != null && in[k].gorge()) in[k].flevel = Math.min(in[k].flevel, comesAt(ci + SIDE_DI[k], cj + SIDE_DJ[k], OPPOSITE[k], GORGES_ON));
+                    if (out[k] != null && out[k].gorge()) out[k].flevel = Math.min(out[k].flevel, comesAt(ci, cj, k, GORGES_ON));
+                }
+            }
         }
         Map<Integer, List<Crossing>> feeds = new LinkedHashMap<>();
         for (int side = 0; side < 4; side++)
@@ -1942,6 +1995,7 @@ public final class RiverRouter {
                     }
                 }
             }
+            if (!fin && ex != null) for (Crossing e : entries) info.from[ex.side] |= 1 << e.side;
             // side streams only where one river system has the cell, so none crosses another's
             boolean single = feeds.size() == 1;
             tree.streams = single;
@@ -2121,11 +2175,15 @@ public final class RiverRouter {
      */
     private CellRivers carrierExits(int ci, int cj, HydroNetwork.Cell[] h, HydroNetwork.Cell self, boolean[] clean) {
         float q = 0f;
+        int from = 0;
         for (int k = 0; k < 4; k++) {
             HydroNetwork.Cell m = at(h, SIDE_DI[k], SIDE_DJ[k]);
             if (!clean[k] || !m.isRiver() || !canTurn(m, self)) continue;
             Crossing o = exitInfo(ci + SIDE_DI[k], cj + SIDE_DJ[k]).out[OPPOSITE[k]];
-            if (o != null && o.turned) q += o.q;
+            if (o != null && o.turned) {
+                q += o.q;
+                from |= 1 << k;
+            }
         }
         if (q <= 0f) return new CellRivers(ci, cj, List.of(), List.of(), 0f, NO_EXITS);
         int side = sideOf(HydroNetwork.DI[self.dir()], HydroNetwork.DJ[self.dir()]);
@@ -2140,6 +2198,7 @@ public final class RiverRouter {
         c.ground = c.level = edgeGround(g, side, c.k);
         ExitInfo info = new ExitInfo();
         info.out[side] = c;
+        info.from[side] = from;
         CellRivers r = new CellRivers(ci, cj, List.of(), List.of(), 0f, info);
         r.notes.append(String.format("carrier q=%.0f -> side %d", q, side));
         return r;
@@ -2269,12 +2328,40 @@ public final class RiverRouter {
         // the valleys the rivers now lie in, once their levels are settled
         int backed = LongProfile.backwater(reaches, fg);
         if (backed > 0) res.notes.append(" [backed up ").append(backed).append("]");
-        ValleyShape.apply(reaches, fg, in(ci), in(cj), r -> laterMouth(ci, cj, r.discharge == null ? 0f : r.discharge[r.n - 1]));
+        java.util.function.Predicate<Reach> later = r -> laterMouth(ci, cj, r.discharge == null ? 0f : r.discharge[r.n - 1]);
+        Reach[] steep = WorldBrooks.steepWater() && !ExactPlaces.on() ? stepDown(ci, cj, reaches, res, fg, later) : null;
+        ValleyShape.apply(reaches, fg, in(ci), in(cj), later);
+        if (steep != null) for (int k = 0; k < steep.length; k++) if (steep[k] != null) reaches.set(k, steep[k]);
         if (WorldBrooks.throughPonds()) {
             int ways = PondWays.lay(ci, cj, reaches, lakes, fg, this::hash01);
             if (ways > 0) res.notes.append(" [through ponds ").append(ways).append("]");
         }
         return res;
+    }
+
+    /**
+     * Lets the cell's steep water of some width fall from pool to pool ({@link SteepWater}) wherever no waterfall ({@link Waterfalls})
+     * takes its drop, and what joins it come down to the pools.
+     *
+     * @return those rivers in the valleys they had before, by their number among the reaches (null: none): only the land beside the
+     * water knows of the pools ({@link SteepWater.Sides}). Shaped by them, a valley changed its depth and its width at every drop
+     */
+    private Reach[] stepDown(int ci, int cj, List<Reach> reaches, CellRivers res, FineGround fg, java.util.function.Predicate<Reach> later) {
+        float bm = RES / WorldScaleManager.getCurrentScale();
+        List<SteepWater.Stretch> steep = SteepWater.stretches(reaches, bm);
+        if (steep.isEmpty()) return null;
+        // (the falls are chosen among the courses as they lie in their valleys)
+        CellRivers as = new CellRivers(ci, cj, new ArrayList<>(reaches), res.lakes, res.pondRise, res.info);
+        ValleyShape.apply(as.reaches, fg, in(ci), in(cj), later);
+        SteepWater.leaveFalls(steep, as, bm);
+        List<Reach> made = SteepWater.lay(reaches, steep, res.oi, res.oj, bm);
+        if (made.isEmpty()) return null;
+        res.notes.append(" [steep water ").append(made.size()).append("]");
+        Reach[] laid = reaches.toArray(new Reach[0]), out = new Reach[laid.length];
+        meetRivers(reaches, made);
+        // (one that came down to another's pool in turn takes its valley from its new levels, as any stream does)
+        for (int k = 0; k < laid.length; k++) if (made.contains(laid[k]) && reaches.get(k) == laid[k]) out[k] = SteepWater.in(as.reaches.get(k), laid[k]);
+        return out;
     }
 
     /** Relief version 7: steepest (m/m) a stream comes down to the river it hangs over. */
@@ -2302,6 +2389,13 @@ public final class RiverRouter {
      * @return how many reaches were lowered
      */
     static int meetRivers(List<Reach> reaches) {
+        return meetRivers(reaches, null);
+    }
+
+    /** As {@link #meetRivers(List)}, only for what joins one of {@code lower} (and in turn those lowered for them); null: any. */
+    private static int meetRivers(List<Reach> reaches, List<Reach> lower) {
+        java.util.Set<Reach> to = lower == null ? null : java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        if (to != null) to.addAll(lower);
         int lowered = 0;
         for (int pass = 0; pass < 4; pass++) {
             int changed = 0;
@@ -2314,6 +2408,7 @@ public final class RiverRouter {
                 for (int o = 0; o < reaches.size(); o++) {
                     if (o == idx) continue;
                     Reach p = reaches.get(o);
+                    if (to != null && !to.contains(p)) continue;
                     if (ei < p.minI - HANG_NEAR_PX || ei > p.maxI + HANG_NEAR_PX || ej < p.minJ - HANG_NEAR_PX || ej > p.maxJ + HANG_NEAR_PX) continue;
                     for (int k = 0; k + 1 < p.n; k++) {
                         float di = p.i[k + 1] - p.i[k], dj = p.j[k + 1] - p.j[k];
@@ -2347,6 +2442,7 @@ public final class RiverRouter {
                 o.kind = r.kind;
                 o.meandered = r.meandered;
                 reaches.set(idx, o);
+                if (to != null) to.add(o);
                 changed++;
             }
             lowered += changed;
@@ -3612,13 +3708,18 @@ public final class RiverRouter {
      * does, so the cell beyond places them alike.
      */
     private void fineCrossings(FineGround fg, int ci, int cj, Crossing[] in, Crossing[] out) {
+        fineCrossings(fg.g, fg.i0, fg.j0, fg.n, ci, cj, in, out);
+    }
+
+    /** As above, on the finished ground g in rows of {@code wide} pixels from (i0, j0) on, which holds the bands along the edges the crossings lie on. */
+    private void fineCrossings(float[] g, int i0, int j0, int wide, int ci, int cj, Crossing[] in, Crossing[] out) {
         for (int side = 0; side < 4; side++) {
             if (in[side] == null && out[side] == null) continue;
             boolean outForward = side == 1 || side == 3;
             Crossing fwd = outForward ? out[side] : in[side], back = outForward ? in[side] : out[side];
             float avoid = Float.NaN;
-            if (fwd != null && bandCrossing(fg, ci, cj, fwd, Float.NaN)) avoid = fwd.fk;
-            if (back != null) bandCrossing(fg, ci, cj, back, avoid);
+            if (fwd != null && bandCrossing(g, i0, j0, wide, ci, cj, fwd, Float.NaN)) avoid = fwd.fk;
+            if (back != null) bandCrossing(g, i0, j0, wide, ci, cj, back, avoid);
         }
     }
 
@@ -3637,7 +3738,7 @@ public final class RiverRouter {
      *               clear of, or NaN
      * @return whether the crossing was placed
      */
-    private boolean bandCrossing(FineGround fg, int ci, int cj, Crossing c, float avoidK) {
+    private boolean bandCrossing(float[] g, int i0, int j0, int wide, int ci, int cj, Crossing c, float avoidK) {
         int cells = HydroNetwork.CELL, side = c.side;
         boolean horizontal = side <= 1;
         int line = horizontal ? (ci + (side == 1 ? 1 : 0)) * cells : (cj + (side == 3 ? 1 : 0)) * cells;
@@ -3652,7 +3753,7 @@ public final class RiverRouter {
         for (int r = 0; r < rows; r++) {
             for (int a = 0; a < cols; a++) {
                 int ii = horizontal ? r0 + r : a0 + a, jj = horizontal ? a0 + a : r0 + r;
-                z[r * cols + a] = fg.g[(ii - fg.i0) * fg.n + (jj - fg.j0)];
+                z[r * cols + a] = g[(ii - i0) * wide + (jj - j0)];
             }
         }
         int avoidLo = -1, avoidHi = -1;

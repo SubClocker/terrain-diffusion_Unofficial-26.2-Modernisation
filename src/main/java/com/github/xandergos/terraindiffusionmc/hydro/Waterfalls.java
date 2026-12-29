@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.hydro;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.world.WorldBrooks;
 import com.github.xandergos.terraindiffusionmc.world.WorldFalls;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
@@ -110,6 +111,35 @@ public final class Waterfalls {
     private static Shaped build(RiverRouter.CellRivers cr, int version, int scale) {
         checkReachFields();
         float bm = RES / scale;   // metres per block
+        List<Cand> kept = kept(cr, bm);
+        if (kept.isEmpty()) return new Shaped(cr, version, scale, cr, List.of());
+        List<RiverRouter.Reach> rs = cr.reaches;
+        List<Fall> falls = new ArrayList<>();
+        // one fall per reach at a time, top to bottom (a reach may carry several, 1 km apart)
+        List<RiverRouter.Reach> out = new ArrayList<>(rs);
+        for (int r = 0; r < rs.size(); r++) {
+            List<Cand> mine = new ArrayList<>();
+            for (Cand c : kept) if (c.reach == r) mine.add(c);
+            if (mine.isEmpty()) continue;
+            mine.sort((p, q) -> Integer.compare(q.a, p.a));   // from the bottom up: indices above stay valid
+            RiverRouter.Reach x = rs.get(r);
+            for (Cand c : mine) {
+                RiverRouter.Reach y = applyFall(x, c, bm);
+                if (y == null) continue;
+                x = y;
+                RiverRouter.Reach o = rs.get(r);
+                falls.add(new Fall(o.i[c.a], o.j[c.a], c.h, c.q, c.drop, c.len, r));
+            }
+            out.set(r, x);
+        }
+        RiverRouter.CellRivers shaped = new RiverRouter.CellRivers(cr.ci, cr.cj, out, cr.lakes, cr.pondRise, cr.info);
+        shaped.gorges = cr.gorges;
+        shaped.turns = cr.turns;
+        return new Shaped(cr, version, scale, shaped, List.copyOf(falls));
+    }
+
+    /** The knickzones of a cell that get a fall: the highest first, apart from each other and clear of all other reaches' ends. */
+    private static List<Cand> kept(RiverRouter.CellRivers cr, float bm) {
         List<RiverRouter.Reach> rs = cr.reaches;
         // reach ends (sources, confluences, crossings): no lowered stretch may come near them
         float[] ends = new float[rs.size() * 4];
@@ -122,10 +152,11 @@ public final class Waterfalls {
         }
         List<Cand> cands = new ArrayList<>();
         for (int r = 0; r < rs.size(); r++) findZones(rs.get(r), r, bm, cr.oi, cr.oj, cands);
+        // (steep water already gathered into drops and pools gets no fall on top of them)
+        if (WorldBrooks.steepWater()) cands.removeIf(c -> SteepWater.drops(rs.get(c.reach), rs.get(c.reach).along[c.a], rs.get(c.reach).along[c.b]));
         // biggest first; keep them apart
         cands.sort((p, q) -> Float.compare(q.h, p.h));
         List<Cand> kept = new ArrayList<>();
-        List<Fall> falls = new ArrayList<>();
         for (Cand c : cands) {
             RiverRouter.Reach x = rs.get(c.reach);
             float li = x.i[c.a], lj = x.j[c.a];
@@ -157,28 +188,14 @@ public final class Waterfalls {
             if (!ok) continue;
             kept.add(c);
         }
-        if (kept.isEmpty()) return new Shaped(cr, version, scale, cr, List.of());
-        // one fall per reach at a time, top to bottom (a reach may carry several, 1 km apart)
-        List<RiverRouter.Reach> out = new ArrayList<>(rs);
-        for (int r = 0; r < rs.size(); r++) {
-            List<Cand> mine = new ArrayList<>();
-            for (Cand c : kept) if (c.reach == r) mine.add(c);
-            if (mine.isEmpty()) continue;
-            mine.sort((p, q) -> Integer.compare(q.a, p.a));   // from the bottom up: indices above stay valid
-            RiverRouter.Reach x = rs.get(r);
-            for (Cand c : mine) {
-                RiverRouter.Reach y = applyFall(x, c, bm);
-                if (y == null) continue;
-                x = y;
-                RiverRouter.Reach o = rs.get(r);
-                falls.add(new Fall(o.i[c.a], o.j[c.a], c.h, c.q, c.drop, c.len, r));
-            }
-            out.set(r, x);
-        }
-        RiverRouter.CellRivers shaped = new RiverRouter.CellRivers(cr.ci, cr.cj, out, cr.lakes, cr.pondRise, cr.info);
-        shaped.gorges = cr.gorges;
-        shaped.turns = cr.turns;
-        return new Shaped(cr, version, scale, shaped, List.copyOf(falls));
+        return kept;
+    }
+
+    /** The stretches of a cell's courses, as they are, that get a fall. */
+    static List<SteepWater.Stretch> zones(RiverRouter.CellRivers cr, float bm) {
+        List<SteepWater.Stretch> out = new ArrayList<>();
+        if (WorldFalls.falls()) for (Cand c : kept(cr, bm)) out.add(new SteepWater.Stretch(c.reach, cr.reaches.get(c.reach).along[c.a], cr.reaches.get(c.reach).along[c.b]));
+        return out;
     }
 
     /** Diagnostics: the reach's water level at distance s along it. */
@@ -334,7 +351,7 @@ public final class Waterfalls {
 
     /** Per-vertex arrays of {@link RiverRouter.Reach} this class copies; any other one fails loudly. */
     private static final Set<String> VERTEX_ARRAYS = Set.of("i", "j", "level", "halfWidth", "depth", "bank",
-            "reachLimit", "along", "curvature", "braid", "detail", "discharge", "floor", "plain", "side", "cut", "fill");
+            "reachLimit", "along", "curvature", "braid", "detail", "discharge", "floor", "plain", "side", "cut", "fill", "under");
     private static volatile boolean checked;
 
     /**
@@ -353,8 +370,16 @@ public final class Waterfalls {
         checked = true;
     }
 
-    /** A copy of the reach with a vertex inserted between a and a + 1 at fraction t. */
-    private static RiverRouter.Reach insertVertex(RiverRouter.Reach r, int a, float t) {
+    /** A copy of the reach. */
+    static RiverRouter.Reach copy(RiverRouter.Reach r) {
+        RiverRouter.Reach x = insertVertex(r, 0, Float.NaN);
+        x.meandered = r.meandered;
+        x.oxbowAge = r.oxbowAge;
+        return x;
+    }
+
+    /** A copy of the reach with a vertex inserted between a and a + 1 at fraction t (NaN: without). */
+    static RiverRouter.Reach insertVertex(RiverRouter.Reach r, int a, float t) {
         RiverRouter.Reach x = new RiverRouter.Reach(ins(r.i, a, t), ins(r.j, a, t), ins(r.level, a, t),
                 ins(r.halfWidth, a, t), ins(r.depth, a, t), ins(r.bank, a, t), ins(r.reachLimit, a, t), r.mouth,
                 ins(r.along, a, t), ins(r.curvature, a, t), ins(r.braid, a, t), ins(r.detail, a, t));
@@ -365,11 +390,13 @@ public final class Waterfalls {
         x.side = r.side == null ? null : ins(r.side, a, t);
         x.cut = r.cut == null ? null : ins(r.cut, a, t);
         x.fill = r.fill == null ? null : ins(r.fill, a, t);
+        x.under = r.under == null ? null : ins(r.under, a, t);
         x.kind = r.kind;
         return x;
     }
 
     private static float[] ins(float[] v, int a, float t) {
+        if (Float.isNaN(t)) return v.clone();
         float[] o = new float[v.length + 1];
         System.arraycopy(v, 0, o, 0, a + 1);
         o[a + 1] = v[a] + t * (v[a + 1] - v[a]);

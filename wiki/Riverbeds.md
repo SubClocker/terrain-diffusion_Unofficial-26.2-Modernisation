@@ -99,6 +99,62 @@ tiles and the hillsides beside the river use the blocks of the world, the overvi
 shape. In preview 37 all of them shared the one that was asked for first: in rivers under 45 m wide (180 m after a look at the
 map) the rapids could be missing from tiles made later. The build checks this (`rapidsCheck`).
 
+### Steep water: from pool to pool
+
+Where a river falls by a block and more within its own width, an even fall gathered in rapids is not enough: every block of it still
+made a sill, and a gorge that falls 131 m over 600 m was a flight of 34 of them from bank to bank. Real rivers do not come down
+like that. In 1965 the Colorado was sounded through the Grand Canyon: *50 percent of the total decrease in elevation takes place in only 9
+percent of the total river distance*, and its pools, most of the river, fall by less than 2 m in a kilometre (Leopold 1969). In new
+worlds such a stretch now falls in drops of whole height with level pools between them:
+
+- **Where:** at least one block, and at least 3.75 m, within the river's width, over a stretch of at least two blocks, on rivers from 15 m and
+  four blocks of width on. The rest of the river, and falls that were there before ([[Rivers and Lakes]]), stay as they are.
+- **Drops:** two to sixteen blocks high, about 1.5 widths apart but unevenly (by up to 30 %), at the steepest spot nearby and not in a
+  sharp bend. A drop that would be only one block high goes in with the next. Where so few drops would be higher than sixteen blocks, there are more.
+- **Lips:** a lip is worn back fastest where most of the water goes over (Gilbert 1907; Lapotre and Lamb 2015), and it breaks along the rock's
+  joints. So it does not run straight from bank to bank like a weir: its middle stands back upstream by up to 17 % of the river's width, and the
+  pieces between its joints by up to 8 % more, on rivers from about ten blocks of width on. Where the joints are is fixed by the world's seed. At
+  the edge of a cell a lip is straight. Some large blocks lie at its foot, no farther from it than it is high.
+- **Pools:** each stands at one level, the one the river had at its lower end. So the water is only ever lowered, by one drop at most (above the
+  place of a bowed lip also by what the river fell over the bow), and never stands over ground that did not hold it before. At the edge of a
+  cell the pool above stands at the edge's level, and the drop follows just behind it.
+- **Where the bank is low:** a level pool needs a bank as high as itself. A bank that is lower by up to three blocks is built up to the water.
+  Where the land lies lower still, as at the end of a gorge that opens to the sea, the water stands on the edge of the bank and pours down its side,
+  as any river did there before. See the known faults below.
+- **Banks:** by the water they follow each pool. Away from it the valley's side rises, by at most a block a column more than its own slope, to the
+  even slope between one drop and the next, and there it knows nothing of the drops. Only at a drop itself rock stands beside it, no farther than it is high.
+  What counts as "at the drop" is two blocks from the lip's line. Our first measure let rock count as the drop's as far as the drop is high, and with
+  it a wall of four blocks that we put two blocks beside a lip of eleven was not found; with this one it is.
+
+**Known faults, counted in finished blocks** on recorded ground, rivers before this rule against these. We set each limit before we counted.
+
+| | before | now | limit |
+|---|---|---|---|
+| Gorge by the sea, 600 m³/s, 131 m over 600 m: water pouring over its bank for more than two blocks | 4 places, 49, 22, 17 and 12 blocks long, up to 10 high | 1 place, 26 blocks long, up to 9 high | 0 |
+| the same: bed deeper than before by more than the highest drop (14), outside the pool at a drop's foot | | 4 columns, at most 20 | 0 |
+| the same: new walls of over three blocks | | 3 near the drops, 15 along the edge of the beach | 0 |
+| the same gorge at world scales 4 and 2: water pouring over | 5 and 3 places, up to 25 and 7 blocks long | 0 and 2 places, 7 and 6 blocks | 0 |
+| River of 121 m³/s: water pouring over | 0 | 1 place, 3 blocks, at the corner of a drop | 0 |
+| the same: bed deeper by more than its highest drop (5) | | 12 columns, 6 or 7 deeper, 5 to 8 blocks from the lip | 0 |
+| River of 28 m³/s that comes into its cell where the one above left it 9 m lower: bed deeper by more than its highest drop (2) | | 1,965 columns, up to 5 | 0 |
+| Stream on a mountainside as steep as itself (241 blocks over 600): water pouring over | 2 places, 13 blocks each | 2 places, 4 and 3 blocks, at corners of drops | 0 |
+| the same: steps of over three blocks beside it | 940 | 1,031; seen from the river the mountainside looks as before | none new |
+
+At the gorge the pool could also end before the low land, with its lip farther upstream. Then nothing pours over, but 893 columns of the bed lie more than
+one drop deeper in the rock, so we left the lip where it is. In the third river the water stands two blocks lower and two deep instead of one, because it no
+longer steps up at the edge of its cell; farther down, at the sea's level, the large river's
+bed was as deep before and only moved by up to four blocks (0.3 blocks deeper on average). We also tried to limit how deep the bed lies under the land beside it (99 % of the columns by no more than three blocks deeper than before). No form with pools can keep that, because a pool
+stands at the level of its lower end: at the four places it became 11, 2, 2 and 0 blocks deeper.
+
+How far these counts can be trusted: a pool dug 20 blocks too deep on purpose is found in all 44 pools of the four places, one dug 10 blocks too deep in 35 of
+them. At the gorge and on the mountainside the drops are up to 14 and 13 blocks high, so there a bed ten blocks too deep can still pass. All counts are of the
+state before the later hill stage of preview 40, which changes the ground beside rivers as well; they have not been repeated on it.
+
+The 1.5 widths, the unevenness, the heights and the two shares of the width by which a lip stands back, and how high a bank is built up, are our own choice. From a search summary, the pages not opened: steps and pools are described for
+channels of 3 to 8 % (Montgomery and Buffington 1997) up to 20 or 30 m wide (Church 1992); for wide rivers as steep as this we found no
+measured spacing. Worlds of one block to the metre are left out: there two blocks are any riffle. Older worlds keep the rivers they have. The build checks the
+drops, pools and banks on made-up rivers (`steepWaterCheck`), and their lips (`steepLipsCheck`).
+
 ## Bed material: the Shields criterion and downstream fining
 
 The median grain size of the bed (D50) is the size that the bankfull flow can only just move. This is the mobile
@@ -234,7 +290,7 @@ The banks get single stones by the same rule, as many as the bed beside them has
   of river mouths. *JGR Earth Surface*, 117, F01002.
 - Lapotre, M. G. A., & Lamb, M. P. (2015). Hydraulics of floods upstream of horseshoe canyons and waterfalls. *JGR Earth Surface*, 120,
   1227–1250.
-- Leopold, L. B. (1969). *The rapids and the pools: Grand Canyon*. USGS Professional Paper 669-D.
+- Leopold, L. B. (1969). *The rapids and the pools: Grand Canyon*. USGS Professional Paper 669-D. https://pubs.usgs.gov/publication/pp669D
 - Leopold, L. B., Wolman, M. G., & Miller, J. P. (1964). *Fluvial Processes in Geomorphology*. Freeman.
 - Li, Z., & Garcia, M. H. (2021). pyRiverBed: a Python framework to generate synthetic riverbed topography for
   constant-width meandering rivers. *Computers & Geosciences*, 152, 104755.

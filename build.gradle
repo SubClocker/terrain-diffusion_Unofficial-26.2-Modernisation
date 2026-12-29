@@ -222,7 +222,7 @@ task pipelineTest(type: JavaExec, dependsOn: compileJava) {
     jvmArgs '-Xmx8g'
 }
 
-// No step that shapes the ground may read the climate of what lives on it (a second; see the class).
+// No step that shapes the ground may read the climate of what lives on it (20 seconds; see the class).
 def reliefClimateCheck = tasks.register('reliefClimateCheck', JavaExec) {
     group = 'verification'
     description = 'Fails when a step that shapes the ground asks for the climate of what lives on it.'
@@ -424,7 +424,7 @@ def keptMouthsSetCheck = tasks.register('keptMouthsSetCheck', JavaExec) {
 }
 check.dependsOn keptMouthsSetCheck
 
-// What a finished cell tells the maps of its rivers (a second; see the class).
+// What a finished cell tells the maps of its rivers (20 seconds; see the class).
 def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
     group = 'verification'
     description = 'Fails when the record of a cell\'s rivers says something else than the cell has.'
@@ -475,7 +475,7 @@ def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
 }
 check.dependsOn worldCachesCheck
 
-// A random number read from the bits of a hash must reach from 0 to 1: a shift may not take the bits it is made of (a second; see the class).
+// A random number read from the bits of a hash must reach from 0 to 1: a shift may not take the bits it is made of (20 seconds; see the class).
 def drawBitsCheck = tasks.register('drawBitsCheck', JavaExec) {
     group = 'verification'
     description = 'Fails when a random draw is left with too few bits of its hash.'
@@ -506,7 +506,7 @@ def talusLookCheck = tasks.register('talusLookCheck', JavaExec) {
 }
 check.dependsOn talusLookCheck
 
-// What is looked up once for many blocks, or passed over because something else is nearer, is what each block would have got by itself (a second; see the class).
+// What is looked up once for many blocks, or passed over because something else is nearer, is what each block would have got by itself (20 seconds; see the class).
 def shortWaysCheck = tasks.register('shortWaysCheck', JavaExec) {
     group = 'verification'
     description = 'Fails when provinces, rivers or joints come out otherwise by the short ways than block by block.'
@@ -516,7 +516,7 @@ def shortWaysCheck = tasks.register('shortWaysCheck', JavaExec) {
 }
 check.dependsOn shortWaysCheck
 
-// Single blocks and shafts on walls are mended, wider shapes, banks and stacks in the sea are not, and tiles agree (a second; see the class).
+// Single blocks and shafts on walls are mended, wider shapes, banks and stacks in the sea are not, and tiles agree (20 seconds; see the class).
 def singleBlocksCheck = tasks.register('singleBlocksCheck', JavaExec) {
     group = 'verification'
     description = 'Fails when the step that mends single blocks changes what it must not, or depends on the tile.'
@@ -555,6 +555,36 @@ def pondWaysCheck = tasks.register('pondWaysCheck', JavaExec) {
     maxHeapSize = '256m'
 }
 check.dependsOn pondWaysCheck
+
+// Steep rivers of some width fall in drops of two blocks and more with level pools between them (20 seconds; see the class).
+def steepWaterCheck = tasks.register('steepWaterCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a steep river comes down in one-block sills, or its water is raised.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.SteepWaterCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn steepWaterCheck
+
+// The lines they fall along: bowed upstream and broken by joints, and the water at the levels of the pools only (20 seconds; see the class).
+def steepLipsCheck = tasks.register('steepLipsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a drop of a steep river runs straight from bank to bank, or water stands between two pools.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.SteepLipsCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn steepLipsCheck
+
+// The water of a river on the two sides of the edge between two of the router's cells (half a minute; see the class).
+def edgeLevelsCheck = tasks.register('edgeLevelsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the water of a river steps up at the edge of a cell, where it leaves through a ridge.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.EdgeLevelsCheck'
+    maxHeapSize = '300m'
+}
+check.dependsOn edgeLevelsCheck
 
 // The land about the mouths of rivers: no wall along the edge of a router's cell, no line across the valley's sides (some seconds; see the class).
 def mouthEdgesCheck = tasks.register('mouthEdgesCheck', JavaExec) {
@@ -596,7 +626,7 @@ def fallCornersCheck = tasks.register('fallCornersCheck', JavaExec) {
 }
 check.dependsOn fallCornersCheck
 
-// What the surf's vertices bring is what the shaderpacks' patched water program reads (a second; see the class).
+// What the surf's vertices bring is what the shaderpacks' patched water program reads (20 seconds; see the class).
 def surfVertexCheck = tasks.register('surfVertexCheck', JavaExec) {
     group = 'verification'
     description = 'Fails when a shaderpack\'s water program could take the surf for another block, or its picture for another.'

@@ -996,8 +996,9 @@ public final class LocalTerrainProvider {
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldDunes.grown() ? 0 : 1) << 14;   // 1 bit (off, as above)
         f |= (CoastEvolution.on() ? 1 : 0) << 15;                                            // 1 bit
         f |= (RiverDeltas.on() ? 1 : 0) << 16;                                               // 1 bit
-        f |= (com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() & 1) << 17;   // 2 bits: this one,
-        f |= (com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() >> 1) << 26;  // and this one
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() & 1) << 17;   // 3 bits: this one,
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() >> 1 & 1) << 26;  // this one,
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() >> 2) << 21;  // and this one
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() & 1) << 18;  // 2 bits (which mouths get them, and their form): this one,
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() >> 1) << 27;  // and this one
         f |= com.github.xandergos.terraindiffusionmc.world.WorldShapes.version() << 19;     // 1 bit

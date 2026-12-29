@@ -1,6 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
+import com.github.xandergos.terraindiffusionmc.hydro.SteepWater;
+import com.github.xandergos.terraindiffusionmc.world.WorldBrooks;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -47,7 +49,7 @@ final class Rapids {
 
     /** By the size of a block (m): the ground of the tiles and that of the 30 m maps is made of the same reaches. */
     private static final Map<Float, Map<RiverRouter.Reach, Rapids>> CACHE = WorldCaches.kept(new HashMap<>());
-    private static final Rapids NONE = new Rapids(null, 0, 0f, null, null, null);
+    private static final Rapids NONE = new Rapids(null, 0, 0f, null, null, null, null);
 
     /** The reach's own position and level along its middle (not the reach: it is the key this is kept by). */
     private final float[] al, lv;
@@ -59,10 +61,13 @@ final class Rapids {
     private final float[] share;
     /** How much (0 to 1) boulders gather in each row, by what the river does there: a drop, a mouth, a narrow place. */
     private final float[] pile;
+    /** From which vertices the river drops to the next as {@link SteepWater} lays it, or null: from none; and along which lines. */
+    private final boolean[] falls;
+    private final SteepWater.Lips lips;
     /** The vertex at or before the start of every half row, to find a position's stretch at once. */
     private final short[] vertex;
 
-    private Rapids(RiverRouter.Reach r, int lanes, float ds, float[] to, float[] share, float[] pile) {
+    private Rapids(RiverRouter.Reach r, int lanes, float ds, float[] to, float[] share, float[] pile, SteepWater.Lips lips) {
         this.al = r == null ? null : r.along;
         this.lv = r == null ? null : r.level;
         this.lanes = lanes;
@@ -70,8 +75,16 @@ final class Rapids {
         this.to = to;
         this.share = share;
         this.pile = pile;
+        this.lips = lips;
         this.rows = lanes == 0 ? 0 : to.length / lanes;
         this.vertex = new short[2 * rows + 2];
+        boolean[] falls = null;
+        for (int v = 0; lips != null && v + 1 < r.n; v++) {
+            if (!SteepWater.drop(r, v)) continue;
+            if (falls == null) falls = new boolean[r.n];
+            falls[v] = true;
+        }
+        this.falls = falls;
         for (int q = 0, v = 0; r != null && q < vertex.length; q++) {
             while (v + 2 < r.n && al[v + 1] <= al[0] + 0.5f * ds * q) v++;
             vertex[q] = (short) v;
@@ -133,6 +146,7 @@ final class Rapids {
         held = Arrays.copyOf(held, m);
         Arrays.sort(held);
         float[] to = new float[rows * lanes], share = new float[rows];
+        SteepWater.Lips lips = WorldBrooks.steepWater() ? SteepWater.Lips.of(r, held) : null;
         float run = 0f, salt = (Math.round(r.i[0] * 31f + r.j[0] * 17f) % 9973) * 7.31f;
         int seg = 0, h = 0;
         for (int row = 0; row < rows; row++) {
@@ -162,12 +176,14 @@ final class Rapids {
                     d = fade * (d < 0f ? -UP * near * (float) Math.tanh(-d / (UP * near)) : DOWN * near * (float) Math.tanh(d / (DOWN * near)));
                     d = Math.max(-0.9f * gap, Math.min(0.9f * gap, d));   // (never past a held level)
                 }
-                float v = Math.max(al[0], Math.min(al[n - 1], s + d));
+                float v = s + d;
+                if (lips != null) v = lips.way(s, 2f * q / (lanes - 1f) - 1f, v);
+                v = Math.max(al[0], Math.min(al[n - 1], v));
                 if (row > 0) v = Math.max(v, to[(row - 1) * lanes + q]);
                 to[row * lanes + q] = v;
             }
         }
-        return new Rapids(r, lanes, ds, to, share, piles(r, all, bm, rows, ds));
+        return new Rapids(r, lanes, ds, to, share, piles(r, all, bm, rows, ds), lips);
     }
 
     /**
@@ -206,13 +222,19 @@ final class Rapids {
     }
 
     /**
-     * Whether boulders are piled in the bed at a place: in patches of a dozen blocks or two, where the river runs fast.
+     * Whether boulders are piled in the bed at a place: in patches of a dozen blocks or two, where the river runs fast; and at the foot
+     * of a drop from pool to pool.
      *
      * @param u     position across it (-1 to 1)
      * @param v     its mean speed at mean flow (m/s): from 1.4 m/s on, where it runs at 2 m/s at the surface of its thread
      * @param outer how much (0 to 1) it runs against the outer bank of a bend here
      */
     boolean pile(float s, float u, float w, float bm, float v, float outer) {
+        float foot = lips == null ? -1f : lips.foot(shifted(s, u), bm);
+        if (foot >= 0f) {
+            // (at the foot of a drop a few of the blocks that broke off its lip, fewer away from it; the rest of its pool is deep and quiet)
+            return foot < 1f && Math.abs(u) <= 0.92f && NOISE.GetNoise(0.5f * u * w / bm / 7f + 87.7f, s / bm / 7f) > 0.35f + 0.4f * foot;
+        }
         float a = Math.max(0f, Math.min(rows - 1.001f, (s - al[0]) / ds));
         float why = Math.max(lerp(pile[(int) a], pile[(int) a + 1], a - (int) a), 0.8f * outer);
         float g = why * smooth((v - 1.4f) / 0.5f);
@@ -227,7 +249,13 @@ final class Rapids {
         int v = vertex[Math.max(0, Math.min(vertex.length - 1, (int) ((s - al[0]) / (0.5f * ds))))];
         while (v + 2 < al.length && al[v + 1] <= s) v++;
         float d = al[v + 1] - al[v];
+        if (falls != null && falls[v] && s > al[v]) return lv[v + 1];
         return d > 0f ? lv[v] + clamp01((s - al[v]) / d) * (lv[v + 1] - lv[v]) : lv[v];
+    }
+
+    /** The lines of its drops from pool to pool, or null. */
+    SteepWater.Lips lips() {
+        return lips;
     }
 
     /** Position (m) along the middle of the river whose level the water has there. */

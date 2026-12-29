@@ -3,7 +3,9 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverHydraulics;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
+import com.github.xandergos.terraindiffusionmc.hydro.SteepWater;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.world.WorldBrooks;
 import com.github.xandergos.terraindiffusionmc.world.WorldTerrain;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 
@@ -252,6 +254,8 @@ final class RiverCarver {
 
     /** Relief version 7: the most (m) a bank is built up over the ground to keep water in. */
     private static final float LIP_M = 2f;
+    /** Highest bank (blocks) that holds a pool of steep water over lower ground beside it: three, and what the whole metres take. */
+    private static final float POOL_BANK = 3.3f;
     /** Relief version 7: slope of the natural levee a river's filled flood plain ends in ({@link #valleyBank}). */
     static final float LEVEE_SLOPE = 0.08f;
 
@@ -390,6 +394,7 @@ final class RiverCarver {
         int reachId = 0;
         // (relief version 7) how the wide rivers here step down, by reach
         Rapids[] rapids = null;
+        SteepWater.Sides[] sides = null;   // (by reach) of the rivers that drop from pool to pool
         // confluences (terrain version 4): native i, j, the joining river's half width (m), the
         // coarse cell (i, j) whose rivers meet there and the joining reach (its id below, -1 where
         // it lies outside the window); a pixel sees only its own cell's
@@ -447,6 +452,7 @@ final class RiverCarver {
                     int salt = Math.floorMod(Math.round(r.i[0] * 31f + r.j[0] * 17f), 9973);
                     // (relief version 7) the bed along the reach: lagged curvature, slope, D50
                     Riverbed.Profile bedProf = v7 && natural && r.n > 1 ? Riverbed.profile(r, salt) : null;
+                    if (WorldBrooks.steepWater()) sides = sides(sides, id, r);
                     float hwRun = 0f;   // distance down the reach in (effective) half widths
                     for (int k = 0; k + 1 < r.n; k++) {
                         float ai = r.i[k], aj = r.j[k], bi = r.i[k + 1], bj = r.j[k + 1];
@@ -473,6 +479,8 @@ final class RiverCarver {
                         float segLen = (float) Math.sqrt(l2);
                         float ui = segLen > 0f ? di / segLen : 0f, uj = segLen > 0f ? dj / segLen : 0f;
                         float slope = segLen > 0f ? Math.max(0f, r.level[k] - r.level[k + 1]) / (segLen * RES) : 0f;
+                        // (at a drop from pool to pool a block lies above or below it, not in the few centimetres between)
+                        float from = sides != null && sides[id] != null && SteepWater.drop(r, k) ? r.level[k + 1] : r.level[k];
                         // (an oxbow lake is still water: marked by a negative slope)
                         if (r.kind == RiverRouter.OXBOW) slope = -1f;
                         // (relief version 7) the narrowest channel is as wide across as a line of
@@ -513,6 +521,7 @@ final class RiverCarver {
                                     if (key < kOld) {
                                         if (near.rid[p] >= 0 && kOld < near.best2[p]) {
                                             near.demote(p, v4, v7);
+                                            if (sides != null) beside(sides, near, p);
                                         }
                                     } else {
                                         if (key < near.best2[p]) {
@@ -521,12 +530,13 @@ final class RiverCarver {
                                             near.hw2[p] = Math.min(hw, reach);
                                             near.cap2[p] = capHere;
                                             if (v7) {
-                                                near.level2[p] = lerp(r.level[k], r.level[k + 1], t);
+                                                near.level2[p] = lerp(from, r.level[k + 1], t);
                                                 near.reach2[p] = reach;
                                                 near.fill2[p] = r.fill == null ? 0f : lerp(r.fill[k], r.fill[k + 1], t);
                                                 near.plain2[p] = r.plain == null ? -1f : lerp(r.plain[k], r.plain[k + 1], t);
                                                 near.side2[p] = r.side == null ? 0f : lerp(r.side[k], r.side[k + 1], t);
                                                 near.cut2[p] = r.cut == null ? 1e6f : lerp(r.cut[k], r.cut[k + 1], t);
+                                                if (sides != null) beside(sides[id], near, p, lerp(r.along[k], r.along[k + 1], t), d - hw);
                                                 near.slope2[p] = slope;
                                                 near.outer2[p] = outer(lerp(r.curvature[k], r.curvature[k + 1], t), near.hw2[p],
                                                         lerp(r.detail[k], r.detail[k + 1], t), (pi - ai) * dj - (pj - aj) * di);
@@ -550,7 +560,7 @@ final class RiverCarver {
                                 near.d[p] = d;
                                 // signed: the side where (p - a) x (b - a) is positive
                                 near.n[p] = ((pi - ai) * dj - (pj - aj) * di) >= 0f ? d : -d;
-                                near.level[p] = lerp(r.level[k], r.level[k + 1], t);
+                                near.level[p] = lerp(from, r.level[k + 1], t);
                                 near.hw[p] = Math.min(hw, reach);
                                 if (exact != null) exact.half[p] = Math.max(lerp(r.halfWidth[k], r.halfWidth[k + 1], t), 0.5f * RES / exact.scale);
                                 near.depth[p] = Math.max(lerp(r.depth[k], r.depth[k + 1], t), 1.05f * bm);
@@ -596,6 +606,7 @@ final class RiverCarver {
                         if (steps != null) {
                             if (rapids == null || rapids.length <= id) rapids = rapids == null ? new Rapids[id + 4] : Arrays.copyOf(rapids, id + 4);
                             rapids[id] = steps;
+                            if (steps.lips() != null) byLips(near, steps.lips(), id, cr0, cr1, cc0, cc1, oz, ox, W, scale);
                         }
                         if (blend == null) blend = new BedBlend(H * W);
                         blend.add(r, bedProf, cr0, cr1, cc0, cc1, oz, ox, W, scale);
@@ -744,10 +755,13 @@ final class RiverCarver {
                     if (bed != null && near.d50[p] > 0f) bed[p] = Riverbed.code(0.25f * near.d50[p], Riverbed.BAR);
                 }
             } else {
-                h = v7 && natural && near.plain[p] >= 0f ? valleyBank(near, p, ground, bm, bx, bz)
+                h = v7 && natural && near.plain[p] >= 0f ? valleyBank(near, p, sides == null ? L : beside(sides, near, steps, p, L), ground, bm, bx, bz)
                         : natural ? shapedBank(near, p, ground, bm, bx, bz, v7) : classicBank(near, p, ground, bm);
                 // (relief version 7) a bank is built up no more than a lip over the ground
-                if (v7) h = Math.min(h, ground + LIP_M + fill);
+                if (v7) {
+                    if (sides != null && lipM != null) lipM[p] = fill += holds(sides, near, p, bm);
+                    h = Math.min(h, ground + LIP_M + fill);
+                }
                 if (v4) {
                     // a river at the sea's level holds no water above it: its banks only cut
                     if (yw <= sea) h = Math.min(h, ground);
@@ -1529,9 +1543,69 @@ final class RiverCarver {
      * ground lies low by the water there is only the bank, and where it lies below it a natural
      * levee slopes away.
      */
-    private static float valleyBank(Near near, int p, float ground, float bm, double bx, double bz) {
-        return valleyBank(near.level[p], near.hw[p], near.d[p], near.reach[p], near.plain[p], near.side[p], near.cut[p], near.slope[p],
+    private static float valleyBank(Near near, int p, float level, float ground, float bm, double bx, double bz) {
+        return valleyBank(level, near.hw[p], near.d[p], near.reach[p], near.plain[p], near.side[p], near.cut[p], near.slope[p],
                 outer(near.curv[p], near.hw[p], near.detail[p], near.n[p]), ground, bm, bx, bz);
+    }
+
+    /** {@code sides} with those of reach {@code id} added; null while no reach has any. */
+    private static SteepWater.Sides[] sides(SteepWater.Sides[] sides, int id, RiverRouter.Reach r) {
+        SteepWater.Sides q = SteepWater.Sides.of(r);
+        if (q == null && sides == null) return null;
+        if (sides == null) sides = new SteepWater.Sides[id + 4];
+        else if (sides.length <= id) sides = Arrays.copyOf(sides, id + 4);
+        sides[id] = q;
+        return sides;
+    }
+
+    /**
+     * The level (m) the land at a pixel goes by, beside a river whose water stands at {@code level} there ({@link SteepWater.Sides}); as far as
+     * the land goes by a deeper one than the river's even course, it may be cut that much deeper.
+     */
+    private static float beside(SteepWater.Sides[] sides, Near near, Rapids steps, int p, float level) {
+        int id = near.rid[p];
+        if (id >= sides.length || sides[id] == null) return level;
+        float s = near.along[p];
+        if (steps != null) s = steps.shifted(s, Math.max(-1f, Math.min(1f, near.nl[p] / near.hw[p])));
+        float under = sides[id].under(s, near.d[p] - near.hw[p]);
+        near.cut[p] += under;
+        return sides[id].pool(s, level) + (sides[id].deep(s) - under);
+    }
+
+    /**
+     * How much more (m) than a lip the bank stands over the ground to hold a pool that lies in front of a drop: up to {@link #POOL_BANK} blocks, a
+     * block less with every block from the water. Over lower ground it pours down its bank, as any river does there.
+     */
+    private static float holds(SteepWater.Sides[] sides, Near near, int p, float bm) {
+        int id = near.rid[p];
+        if (id >= sides.length || sides[id] == null || !sides[id].pools(near.along[p])) return 0f;
+        return Math.max(0f, Math.min(POOL_BANK, POOL_BANK + 1f - (near.d[p] - near.hw[p]) / bm) * bm - LIP_M);
+    }
+
+    /** Puts a river's columns near its drops from pool to pool where they stand by the lines of those ({@link SteepWater.Lips#along}). */
+    private static void byLips(Near near, SteepWater.Lips lips, int id, int r0, int r1, int c0, int c1, int oz, int ox, int w, int scale) {
+        float[] across = new float[1];
+        for (int y = r0; y < r1; y++) {
+            for (int x = c0, p = y * w + c0; x < c1; x++, p++) {
+                if (near.rid[p] != id) continue;
+                across[0] = near.nl[p];
+                near.along[p] = lips.along((oz + y + 0.5f) / scale, (ox + x + 0.5f) / scale, near.along[p], across);
+                near.nl[p] = across[0];
+            }
+        }
+    }
+
+    /** The same for the river that is the second nearest from now on. */
+    private static void beside(SteepWater.Sides[] sides, Near near, int p) {
+        int id = near.rid[p];
+        if (id < sides.length) beside(sides[id], near, p, near.along[p], near.d[p] - near.hw[p]);
+    }
+
+    private static void beside(SteepWater.Sides q, Near near, int p, float s, float out) {
+        if (q == null || !(out > 0f)) return;
+        float under = q.under(s, out);
+        near.level2[p] = q.pool(s, near.level2[p]) + (q.deep(s) - under);
+        near.cut2[p] += under;
     }
 
     /** How far outside (up to 1) or inside (down to -1) a tight bend a place lies, n metres to the side of the channel's middle. */
