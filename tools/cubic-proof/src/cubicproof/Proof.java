@@ -88,6 +88,14 @@ public class Proof implements FabricClientGameTest {
             Menu.run(ctx);
             return;
         }
+        if (System.getProperty("td.run", "").equals("live")) {
+            Live.run(ctx);
+            return;
+        }
+        if (System.getProperty("td.run", "").equals("first")) {
+            First.run(ctx);
+            return;
+        }
         if (System.getProperty("td.run", "").equals("peak")) {
             Peak.run(ctx);
             return;
