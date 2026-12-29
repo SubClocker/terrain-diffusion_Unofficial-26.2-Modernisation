@@ -271,6 +271,23 @@ def coordinateFloatCheck = tasks.register('coordinateFloatCheck', JavaExec) {
 }
 check.dependsOn coordinateFloatCheck
 
+// Leaving a world: nothing may be queued for the client's thread at the disconnect event, Minecraft throws that queue away (a second or two).
+def worldLeftCheck = tasks.register('worldLeftCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a listener of the client\'s disconnect event queues something for the client\'s thread, where it is lost.'
+    def looked = files(sourceSets.main.output.classesDirs, sourceSets.client.output.classesDirs)
+    def done = layout.buildDirectory.file('worldLeftCheck.txt')
+    inputs.files(looked)
+    outputs.file(done)
+    classpath = sourceSets.test.output.classesDirs
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.WorldLeftCheck'
+    maxHeapSize = '256m'
+    jvmArgs '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1'
+    argumentProviders.add({ [looked.asPath] } as CommandLineArgumentProvider)
+    doLast { done.get().asFile.text = 'passed\n' }
+}
+check.dependsOn worldLeftCheck
+
 // Exact places: worlds of scale 1 to 8 keep their floats bit for bit, a metre world tells every block apart (two seconds).
 def exactPlacesCheck = tasks.register('exactPlacesCheck', JavaExec) {
     group = 'verification'
