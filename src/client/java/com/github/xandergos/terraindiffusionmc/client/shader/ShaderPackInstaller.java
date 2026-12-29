@@ -69,7 +69,7 @@ public final class ShaderPackInstaller {
             "photon/td_photon_water_normal.glsl", "photon/td_photon_heave.glsl", "photon/td_photon_surf.glsl",
             "photon/td_photon_river.glsl", "photon/td_photon_lee.glsl", "photon/td_photon_wake.glsl", "photon/td_photon_fall.glsl",
             "photon/td_photon_surf_vertex.glsl", "photon/td_photon_water_colour.glsl", "photon/td_photon_caustics.glsl",
-            "photon/td_photon_far.glsl", "photon/td_photon_far_vertex.glsl", "photon/td_photon_far_fragment.glsl"};
+            "photon/td_photon_far.glsl", "photon/td_photon_far_haze.glsl", "photon/td_photon_far_air.glsl", "photon/td_photon_far_vertex.glsl", "photon/td_photon_far_fragment.glsl"};
 
     /** What happened to one pack. */
     public record Result(String pack, String output, String status, List<String> skipped) {
@@ -598,6 +598,30 @@ public final class ShaderPackInstaller {
                         "#elif defined TD_FAR_VIEW " + tag + "#include \"/include/td/td_photon_far.glsl\"\n#else\n#define combined_near near\n"),
                 new Edit(c1, dh + "uniform sampler2D colortex1; // distant water gbuffer\n", either + "uniform sampler2D colortex1; // distant water gbuffer\n"),
                 new Edit(c1, dh + "            uint material_mask", either + "            uint material_mask")));
+        // where its ground is not made yet: the sky just over the horizon there, clouds and all, goes on downwards, and the land and the water before it take on its colour
+        String d4 = "shaders/program/d4_deferred_shading.fsh", on = "#if defined TD_FAR_VIEW && defined WORLD_OVERWORLD " + tag;
+        String lod = "#include \"/include/misc/lod_mod_support.glsl\"\n", air = lod + "#ifdef TD_FAR_VIEW " + tag + "#include \"/include/td/td_photon_far_air.glsl\"\n#endif\n";
+        String sky = "            clouds_apparent_distance\n        );\n#else\n        fragment_color = draw_sky(direction_world);\n#endif\n";
+        String shift = "        // Apply purkinje shift\n\n        fragment_color = purkinje_shift(fragment_color, light_levels);\n";
+        String water = "td_water_more(max(1.0 - water_color.a, 0.25)) + water_color.rgb;\n";
+        edits.add(new Edit(d4, lod, air));
+        edits.add(new Edit(d4, sky, sky + on + """
+                        float td_haze = td_far_haze(direction_world);
+                        if (td_haze > 0.0) fragment_color = mix(fragment_color, td_far_air(direction_world), td_haze);
+                #endif
+                """));
+        edits.add(new Edit(d4, shift, on + """
+                        float td_dim = is_lod ? td_far_dim(position_scene.xz) : 0.0;
+                        if (td_dim > 0.0) fragment_color = mix(fragment_color, mix(atmosphere, td_far_air(direction_world), td_far_haze(direction_world)), td_dim);
+                #endif
+
+                """ + shift));
+        edits.add(new Edit(c1, lod, air));
+        edits.add(new Edit(c1, water, water + on + """
+                                float td_dim = td_far_dim(lod_position_world.xz - cameraPosition.xz);
+                                if (td_dim > 0.0) fragment_color = mix(fragment_color, td_far_air(direction_world), td_dim);
+                #endif
+                """));
         for (String what : new String[]{"dh_terrain.vsh", "dh_terrain.fsh", "dh_water.vsh", "dh_water.fsh"}) {
             String own = "#include \"/program/" + what + "\"\n";
             edits.add(new Edit("shaders/world0/" + what, own, "#ifdef TD_FAR_VIEW " + tag + (what.contains("water") ? "#define TD_FAR_SEA\n" : "") + "#include \"/include/td/td_photon_far_"

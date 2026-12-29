@@ -22,6 +22,8 @@ public final class FarLandCheck {
         for (double metresPerBlock : new double[]{3.75, 1}) run(metresPerBlock);
         borders();
         rim();
+        haze();
+        coast();
         System.out.println(failed == 0 ? "PASS" : "FAIL: " + failed);
         if (failed > 0) System.exit(1);
     }
@@ -51,6 +53,123 @@ public final class FarLandCheck {
         String said = "where a ring goes over into the next: " + over + " corners with a painted river's water over the ground, " + (n - lake) + " of " + n + " corners of a lake lost; planted, the water left as it was: " + planted + " corners found";
         System.out.println(said);
         if (over > 0 || lake < n || planted == 0) failed++;
+    }
+
+    /**
+     * Haze where ground is missing: nothing is seen behind the nearest such patch, all of what lies well before it is, and rings without a gap
+     * have none. A patch that a ring further in covers is no gap.
+     */
+    private static void haze() {
+        FarRing[] rings = new FarRing[3];
+        double x = 777, z = -3210;
+        for (int r = 0; r < rings.length; r++) {
+            double cell = 30 << r;
+            int snap = 2 * FarRing.PATCH;
+            rings[r] = new FarRing((int) Math.rint(z / cell / snap) * snap - FarRing.CELLS / 2, (int) Math.rint(x / cell / snap) * snap - FarRing.CELLS / 2, cell);
+            rings[r].join(new float[N * N], FarRing.sea(), new int[N * N], null);
+        }
+        float[] gaps = new float[FarGap.WAYS];
+        // (all there; and a hole under the ring further in)
+        FarGap.find(rings, x, z, gaps);
+        int none = lit(gaps);
+        rings[2].whole[8 * FarRing.PATCHES + 8] = false;
+        FarGap.find(rings, x, z, gaps);
+        int hidden = lit(gaps);
+        rings[2].whole[8 * FarRing.PATCHES + 8] = true;
+        java.util.Random random = new java.util.Random(4);
+        int behind = 0, before = 0, seen = 0, gone = 0, planted = 0, thin = 0, thinner = 0;
+        for (int t = 0; t < 400; t++) {
+            FarRing g = rings[1 + random.nextInt(2)];
+            int a = random.nextInt(FarRing.PATCHES), b = random.nextInt(FarRing.PATCHES), k = a * FarRing.PATCHES + b;
+            if (g.covered(rings[g == rings[1] ? 0 : 1], a, b)) continue;
+            g.whole[k] = false;
+            FarGap.find(rings, x, z, gaps);
+            for (int q = 0; q < 50; q++) {
+                // (a place in the patch from the eye, one behind it on the same way, one before it)
+                double px = g.x0() + (b + random.nextDouble()) * g.cell * FarRing.PATCH - x, pz = g.z0() + (a + random.nextDouble()) * g.cell * FarRing.PATCH - z;
+                double far = 1 + 3 * random.nextDouble();
+                behind++;
+                if (FarGap.seen(gaps, px * far, pz * far) > 0.02) seen++;
+                // (planted: the same looked for in the opposite direction)
+                if (FarGap.seen(gaps, -px * far, -pz * far) > 0.02) planted++;
+                double near = 0.5 * Math.max(0, Math.hypot(px, pz) - 1.5 * g.cell * FarRing.PATCH) / Math.hypot(px, pz);
+                before++;
+                if (FarGap.seen(gaps, px * near, pz * near) < 1 || FarGap.dim(gaps, px * near, pz * near) > 0) gone++;
+                // (where the points begin nearly all of the colour is the air's: no half of a mountain is to be seen through)
+                for (double e = 0.05; e < 1.5; e += 0.01) {
+                    float d = FarGap.seen(gaps, px * e, pz * e), c = FarGap.dim(gaps, px * e, pz * e);
+                    if (d < 1 && c < 0.95) thin++;
+                    if (d < 0.7 && FarGap.dim(gaps, px * e * 0.8, pz * e * 0.8) < 0.95) thinner++;
+                }
+            }
+            g.whole[k] = true;
+        }
+        System.out.printf("haze: directions with a gap where none is %d, where a ring further in covers it %d; of %d places in or behind a gap %d still seen, of %d places well before it %d faded, %d places drawn in points before their colour is the air's; planted, looked for on the other side: %d still seen, the colour a fifth of the way late: %d%n",
+                none, hidden, behind, seen, before, gone, thin, planted, thinner);
+        check(none == 0 && hidden == 0, "haze without a gap");
+        check(behind > 5000 && seen == 0 && gone == 0, "haze at a gap");
+        check(thin == 0, "land in points that has its own colour");
+        check(planted > 5000 && thinner > 5000, "planted haze");
+        String pack = "";
+        try (var in = FarLandCheck.class.getResourceAsStream("/td_shaders/photon/td_photon_far_haze.glsl")) {
+            pack = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException | NullPointerException e) {
+            System.out.println("the pack's haze cannot be read: " + e);
+        }
+        check(pack.contains("smoothstep(" + FarGap.FADE + ", 1.0, length(at) * td_far_gap(at))") && pack.contains("smoothstep(" + FarGap.DIM + ", " + FarGap.DIMMED + ", length(at) * td_far_gap(at))") && pack.contains("(" + FarGap.WAYS + ".0 / 6.28318530718)"), "the pack's haze is another one");
+    }
+
+    private static int lit(float[] gaps) {
+        int n = 0;
+        for (float g : gaps) if (g > 0) n++;
+        return n;
+    }
+
+    /** No smooth ground at all is made: there is the open sea, as far as the rough cells are sure of it, and nothing else. */
+    private static void coast() {
+        FarWorld world = world(1);
+        FarLand land = new FarLand(world, new FarLand.Source() {
+            @Override
+            public FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) {
+                if (level != FarGround.COARSE) throw new IllegalStateException("planted: never made");
+                return made(level, ti, tj, 0);
+            }
+
+            @Override
+            public int world() {
+                return 0;
+            }
+        });
+        FarLand.retryFirst = 60_000_000_000L;
+        // (the rough cells' sea lies around x = -64 km)
+        land.eye = new FarLand.Eye(-64_000, 300, 0);
+        land.step(1);
+        boolean more = true;
+        FarRing[] before = null;
+        for (int s = 0; s < 4000 && (more || moved(before, land.rings())); s++) {
+            before = land.rings();
+            more = land.fetch();
+            land.step(1);
+        }
+        int sea = 0, dry = 0, shore = 0, nothing = 0, planted = 0;
+        for (int r = 0; r < 4; r++) {
+            FarRing g = land.rings()[r];
+            for (int k = 0; k < N * N; k++) {
+                double rough = 900 + 1200 * Math.sin((g.x0() + k % N * g.cell) / 41000);
+                if (Float.isNaN(g.height[k])) {
+                    nothing++;
+                    // (planted: open sea looked for as far as 1,000 m over it)
+                    if (rough < 900) planted++;
+                    continue;
+                }
+                sea++;
+                if (g.height[k] > 0) dry++;
+                if (rough > -100) shore++;
+            }
+        }
+        System.out.printf("coast: without any smooth ground %d corners of open sea, %d of them dry, %d where the rough cells are not sure; %d corners with nothing; planted, sure up to 900 m: %d of these would be sea%n", sea, dry, shore, nothing, planted);
+        check(sea > 50_000 && nothing > 50_000 && dry == 0 && shore == 0, "open sea");
+        check(planted > 10_000, "planted sea");
     }
 
     /** Round lakes of this radius (m) every so far, those on dry land; their beds are flat, so deep. */

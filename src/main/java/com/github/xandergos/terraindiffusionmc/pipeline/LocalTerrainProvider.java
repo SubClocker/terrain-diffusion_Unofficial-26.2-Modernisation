@@ -396,6 +396,11 @@ public final class LocalTerrainProvider {
         return INFERENCE_EXECUTOR.getQueue().peek() instanceof Job<?> j && j.priority < BACKGROUND;
     }
 
+    /** The wish this thread asks under; null for none. */
+    static Wish wish() {
+        return WISH.get();
+    }
+
     /** Does {@code task}; the terrain this thread asks for in it can be let go with {@link Wish#drop}. */
     public static <T> T forWish(Wish wish, Callable<T> task) throws Exception {
         Wish before = WISH.get();

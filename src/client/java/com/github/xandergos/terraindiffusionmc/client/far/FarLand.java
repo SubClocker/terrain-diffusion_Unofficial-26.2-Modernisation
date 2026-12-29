@@ -391,13 +391,14 @@ final class FarLand {
     /**
      * The ground of a ring, corner by corner: the smooth ground, and over it what there is of finer ground, each going over into
      * the coarser one under it within {@link #BLEND} from where it ends. Without the smooth ground there is nothing (NaN), so no
-     * tile ever ends in the open or against another one of a different height.
+     * tile ever ends in the open or against another one of a different height; only the open sea is known without it.
      */
     private void fill(int ring, float[] height, float[] water, int[] colour) {
         int n = FarRing.CORNERS;
         // (the coarse cells only where the rings of real ground end)
         FarColours.Paint colours = paint;
         Sampler under = new Sampler(ring > REAL ? FarGround.COARSE : REAL, colours);
+        Sampler rough = ring > REAL ? null : new Sampler(FarGround.COARSE, colours);
         Sampler[] over = new Sampler[Math.max(0, REAL - ring)];
         for (int l = 0; l < over.length; l++) over[l] = new Sampler(ring + l, colours);
         double[] share = new double[over.length];
@@ -410,7 +411,14 @@ final class FarLand {
                 height[k] = Float.NaN;
                 colour[k] = FarRing.SOFT << 24;
                 // (the finest that covers all under it is where to begin; where it is all there is, nothing else is read)
-                if (!under.covers(pi, pj, this)) continue;
+                if (!under.covers(pi, pj, this)) {
+                    if (rough != null && rough.covers(pi, pj, this) && rough.open(pi, pj, this)) {
+                        rough.read(pi, pj, this, white, cold);
+                        height[k] = rough.ground;
+                        colour[k] = rough.colour;
+                    }
+                    continue;
+                }
                 int first = 0;
                 while (first < over.length && (share[first] = over[first].covers(pi, pj, this) ? over[first].inside(pi, pj, this) : 0) < 1) first++;
                 Sampler s = first == over.length ? under : over[first];
@@ -528,6 +536,17 @@ final class FarLand {
             return tile(land, i - 1, j - 1) != null && tile(land, i + 2, j + 2) != null && tile(land, i - 1, j + 2) != null && tile(land, i + 2, j - 1) != null;
         }
 
+        /** Whether all is deep sea around a place it {@link #covers}: no point of the 4 x 4 is higher than {@link #OPEN}. */
+        boolean open(double pi, double pj, FarLand land) {
+            int i = (int) Math.floor(pi / step - 0.5), j = (int) Math.floor(pj / step - 0.5);
+            for (int a = i - 1; a <= i + 2; a++) {
+                for (int b = j - 1; b <= j + 2; b++) {
+                    if (!(tile(land, a, b).metres()[Math.floorMod(a, side) * side + Math.floorMod(b, side)] < OPEN)) return false;
+                }
+            }
+            return true;
+        }
+
         /** The ground at a place it {@link #covers}, with its water and its colour under the snow of now. */
         void read(double pi, double pj, FarLand land, FarSnow white, Cold cold) {
             at(pi, pj, land);
@@ -600,6 +619,8 @@ final class FarLand {
     private static final double WIDE = 0.37;
     /** So many of its points from the next place without it a tile is what is shown, and nothing of the coarser ground there. */
     private static final double BLEND = 32;
+    /** Coarse cells whose mean is lower than this (metres) are open sea. */
+    private static final double OPEN = -100;
     /** Ground so near to where it is to be (blocks) may have its water. */
     private static final float ARRIVED = 0.1f;
     /** A lake's bed is so far under its surface at least, dry land beside it so far over it (blocks). */

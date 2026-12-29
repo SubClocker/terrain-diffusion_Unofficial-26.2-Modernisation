@@ -298,6 +298,24 @@ public final class FloraFeature {
         return out;
     }
 
+    /**
+     * The trunks (x, z) of the trees that will stand in a chunk nobody has made yet, shrubs left out; null in worlds without
+     * plants by species. Asks for the terrain there as the chunk itself would.
+     */
+    public static List<int[]> trunks(LocalTerrainProvider provider, long seed, int chunkX, int chunkZ) {
+        if (!WorldFlora.enabled() || FloraCatalogue.get().all.isEmpty()) return null;
+        int cx = chunkX << 4, cz = chunkZ << 4;
+        FloraFields f = new FloraFields(provider, cx, cz);
+        if (!f.ok) return null;
+        Run run = new Run(null, null, seed, null, FloraCatalogue.get(), f, cx, cz);
+        run.decideWoody();
+        List<int[]> out = new ArrayList<>();
+        for (Tree t : run.trees) {
+            if (t.layer != L_S && t.x >= cx && t.x < cx + 16 && t.z >= cz && t.z < cz + 16 && !run.thinned(t)) out.add(new int[]{t.x, t.z});
+        }
+        return out;
+    }
+
     // ---------------------------------------------------------------------------------------------
     // questions about single places, for planted trees
 
