@@ -206,7 +206,8 @@ radius: Frantz and others 2021, *Geomorphology* 377 (49 caves), here from the du
 - **No passage crosses the edge of a cell of the river network**, every 7.68 km. Inside a cell, passages go from region to region.
 - **No river sinks into a cave.** Shafts and sinks are dry.
 - **Clouds inside** are left out where the whole piece of cloud lies in a mountain. Up to about 24 blocks behind a slope sheets of cloud
-  can still hang in a passage 129 to 133 blocks above the sea.
+  can still hang in a passage 129 to 133 blocks above the sea, but none within 48 blocks of someone who stands where no light of the sky
+  comes in.
 - **Cliffs are drawn after the caves are planned.** On steep rock the ground of the finished world can lie lower than the caves reckon
   with, over passages by up to 12 blocks. In eight mountain regions of real model ground at most 0.6 % of the columns over passages were
   lower, no passage was opened by it, and the least roof left away from mouths was 6 blocks.

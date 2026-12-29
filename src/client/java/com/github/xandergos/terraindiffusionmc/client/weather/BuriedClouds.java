@@ -12,11 +12,15 @@ import net.minecraft.world.level.levelgen.Heightmap;
  *
  * <p>A cell is left out of the layer's mesh when the ground stands above it on every column it may lie over until the game makes its
  * next mesh. Beside a slope, and where the ground is not loaded, it stays: nobody outside may see a hole. So a rest remains in
- * hollows near a slope. Looked at only when the game makes a mesh anyway, which is when the camera or the layer has moved on by a cell.
+ * hollows near a slope, but not round someone who stands where no light of the sky comes in: from there no hole in the sky is seen
+ * either. Looked at only when the game makes a mesh anyway, which is when the camera or the layer has moved on by a cell.
  */
 public final class BuriedClouds {
     /** Blocks along a cell of cloud, and from its lower face to its upper one. */
     public static final int CELL = 12, HIGH = 4;
+
+    /** Cells to each side of a camera in the dark that are left out: 48 blocks, the cell it is in and the one it or the layer moves on by. */
+    static final int ROUND = 48 / CELL + 2;
 
     /** For checks and pictures: 1 every cell stays, 2 as if the layer stood still. */
     static int without;
@@ -58,9 +62,10 @@ public final class BuriedClouds {
      * @param bottom height of the layer's lower face
      * @param radius cells the mesh reaches in every direction
      * @param far    cells to look at in every direction: as far as ground is loaded
+     * @param dark   whether no light of the sky comes to the camera
      * @return how many cells it emptied
      */
-    public int empty(long[] cells, int width, int height, int cellX, int cellZ, double camX, double camZ, float bottom, int radius, int far, Ground ground) {
+    public int empty(long[] cells, int width, int height, int cellX, int cellZ, double camX, double camZ, float bottom, int radius, int far, boolean dark, Ground ground) {
         taken = 0;
         // (a cell further out is the same one again, over other ground)
         far = Math.min(far, Math.min(width, height) - radius - 1);
@@ -72,8 +77,8 @@ public final class BuriedClouds {
             for (int i = 0; i <= 2 * far; i++) {
                 int c = Math.floorMod(cellX + i - far, width) + Math.floorMod(cellZ + j - far, height) * width;
                 if (cells[c] == 0) continue;
-                boolean buried = true;
-                for (int k = without == 2 ? 3 : 0; k < 4 && buried; k++) buried = under(under, side, i + (k & 1), j + (k >> 1), x0, z0, bottom + HIGH, ground);
+                boolean buried = true, near = dark && without == 0 && Math.max(Math.abs(i - far), Math.abs(j - far)) <= ROUND;
+                for (int k = without == 2 ? 3 : 0; k < 4 && buried && !near; k++) buried = under(under, side, i + (k & 1), j + (k >> 1), x0, z0, bottom + HIGH, ground);
                 if (!buried) continue;
                 if (taken == at.length) {
                     at = Arrays.copyOf(at, 2 * taken);

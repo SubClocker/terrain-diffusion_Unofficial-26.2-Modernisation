@@ -42,7 +42,24 @@ public final class BuriedCloudsCheck {
         long[] few = new long[90 * 90];
         java.util.Arrays.fill(few, 5);
         BuriedClouds b = new BuriedClouds();
-        say(b.empty(few, 90, 90, 3, 4, 0, 0, BOTTOM, 85, FAR, (x, z) -> 100) == 81 && b.empty(few, 90, 90, 3, 4, 0, 0, BOTTOM, 90, FAR, (x, z) -> 100) == 0, "a layer that repeats inside the mesh: only cells that come once are looked at");
+        say(b.empty(few, 90, 90, 3, 4, 0, 0, BOTTOM, 85, FAR, false, (x, z) -> 100) == 81 && b.empty(few, 90, 90, 3, 4, 0, 0, BOTTOM, 90, FAR, false, (x, z) -> 100) == 0, "a layer that repeats inside the mesh: only cells that come once are looked at");
+        // in the dark no cloud within 48 blocks, wherever the layer lies, until the next mesh; none further off is missing
+        int close = 0, gone = 0, light = 0;
+        for (double[] at : places) {
+            long[] cells = sky.clone();
+            b.empty(cells, SIZE, SIZE, 250, 3, at[0], at[1], BOTTOM, RADIUS, FAR, true, plain);
+            for (int j = -FAR; j <= FAR; j++)
+                for (int i = -FAR; i <= FAR; i++) {
+                    int c = Math.floorMod(250 + i, SIZE) + Math.floorMod(3 + j, SIZE) * SIZE;
+                    // (the camera's own cell begins up to 12 blocks before it, and it or the layer goes on by one)
+                    boolean near = 12 * i < 48 + 12 && 12 * i + 12 > -48 && 12 * j < 48 + 12 && 12 * j + 12 > -48;
+                    if (near && cells[c] != 0) close++;
+                    if (cells[c] == 0 && sky[c] != 0 && Math.max(Math.abs(i), Math.abs(j)) > 6) gone++;
+                }
+            b.giveBack(cells);
+            light += b.empty(cells, SIZE, SIZE, 250, 3, at[0], at[1], BOTTOM, RADIUS, FAR, false, plain);
+        }
+        say(close == 0 && gone == 0 && light == 0, "in the dark " + close + " cells stay within 48 blocks, " + gone + " further off are missing; in the light " + light + " missing");
         if (wrong > 0) throw new AssertionError(wrong + " wrong");
         System.out.println("clouds in the ground: all checks passed");
     }
@@ -52,7 +69,7 @@ public final class BuriedCloudsCheck {
         long[] cells = sky.clone();
         int cellX = 250, cellZ = 3, holes = 0, deep = 0;
         BuriedClouds b = new BuriedClouds();
-        int n = b.empty(cells, SIZE, SIZE, cellX, cellZ, camera[0], camera[1], BOTTOM, RADIUS, FAR, ground);
+        int n = b.empty(cells, SIZE, SIZE, cellX, cellZ, camera[0], camera[1], BOTTOM, RADIUS, FAR, false, ground);
         for (int j = -FAR; j <= FAR; j++)
             for (int i = -FAR; i <= FAR; i++) {
                 int c = Math.floorMod(cellX + i, SIZE) + Math.floorMod(cellZ + j, SIZE) * SIZE;

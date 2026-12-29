@@ -6,6 +6,8 @@ import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.CloudRenderer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -66,7 +68,8 @@ public abstract class CloudRendererMixin {
         Vec3 eye = mc.gameRenderer.mainCamera().position();
         // (chunks as seen, and cells of cloud)
         int radius = (chunks * 16 + BuriedClouds.CELL - 1) / BuriedClouds.CELL, far = (mc.options.getEffectiveRenderDistance() + 1) * 16 / BuriedClouds.CELL;
-        terrainDiffusion$buried.empty(texture.cells(), texture.width(), texture.height(), prevCellX, prevCellZ, eye.x, eye.z, bottom, radius, Math.min(far, radius), BuriedClouds.loaded(level));
+        boolean dark = level.getBrightness(LightLayer.SKY, BlockPos.containing(eye)) == 0;
+        terrainDiffusion$buried.empty(texture.cells(), texture.width(), texture.height(), prevCellX, prevCellZ, eye.x, eye.z, bottom, radius, Math.min(far, radius), dark, BuriedClouds.loaded(level));
     }
 
     @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/CloudRenderer;buildMesh(Lnet/minecraft/client/renderer/CloudRenderer$RelativeCameraPos;Ljava/nio/ByteBuffer;IIZI)V", shift = At.Shift.AFTER))
