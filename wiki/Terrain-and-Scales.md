@@ -184,6 +184,8 @@ Y 11,983, so the deepest trench and the highest summit fit in without being sque
 What is missing or different in this first version:
 
 - The rock is solid: no caves, lava tubes or karst caves, also where those biomes are switched on.
+- Rock layers and ores reach only 64 to 79 blocks down, counted from the lowest ground in and right around a chunk. Below that lies plain stone, and from 64 blocks
+  under the sea plain deepslate, both without ores. Deeper layers and ores are planned.
 - No villages, no roads and none of the game's own buildings.
 - No atolls. The sea bed close to the shore is made deeper than the model has it, but not enough for real surf.
 - Land appears behind fast flying: the terrain model has to make it first.
