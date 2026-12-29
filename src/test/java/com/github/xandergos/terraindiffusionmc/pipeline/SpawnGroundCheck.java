@@ -4,6 +4,11 @@ import com.github.xandergos.terraindiffusionmc.explorer.FarGround;
 import com.github.xandergos.terraindiffusionmc.far.FarTile;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -21,34 +26,62 @@ public final class SpawnGroundCheck {
         IntBinaryOperator steep = (c, r) -> 300 + 2 * c, flat = (c, r) -> 300;
         short meadow = TDBiome.SUBALPINE_MEADOW.id(), bog = TDBiome.PEAT_BOG.id();
 
-        SpawnGround.Place p = SpawnGround.best(tile(flat, meadow, null), X0, Z0, null, m -> m);
+        SpawnGround.Place p = SpawnGround.best(tile(flat, meadow, null), X0, Z0, null, m -> m, false);
         must(p != null && p.good() && p.ways() == 8 && p.relief() == 0, "a level meadow: " + p);
-        must(SpawnGround.best(tile(steep, meadow, null), X0, Z0, null, m -> m) == null, "a slope of two blocks a block has no place");
-        must(SpawnGround.best(tile(flat, bog, null), X0, Z0, null, m -> m) == null, "a mire has no place");
-        must(SpawnGround.best(tile(flat, meadow, (c, r) -> 1), X0, Z0, null, m -> m) == null, "a lake has no place");
-        must(SpawnGround.best(tile((c, r) -> 0, meadow, null), X0, Z0, null, m -> m) == null, "the sea has no place");
+        must(SpawnGround.best(tile(steep, meadow, null), X0, Z0, null, m -> m, false) == null, "a slope of two blocks a block has no place");
+        must(SpawnGround.best(tile(flat, bog, null), X0, Z0, null, m -> m, false) == null, "a mire has no place");
+        short wet = TDBiome.WET_MEADOW.id();
+        must(SpawnGround.best(tile(flat, wet, null), X0, Z0, null, m -> m, false) == null, "land full of pools has no place as long as there is hope for a better one");
+        p = SpawnGround.best(tile(flat, wet, null), X0, Z0, null, m -> m, true);
+        must(p != null && p.good(), "it has one when there is none: " + p);
+        must(SpawnGround.best(tile(flat, meadow, (c, r) -> 1), X0, Z0, null, m -> m, false) == null, "a lake has no place");
+        must(SpawnGround.best(tile((c, r) -> 0, meadow, null), X0, Z0, null, m -> m, false) == null, "the sea has no place");
 
         // one terrace of 60 blocks in a steep land
         IntBinaryOperator terrace = (c, r) -> c >= 150 && c < 210 && r >= 40 && r < 100 ? 500 : 300 + 2 * c;
-        p = SpawnGround.best(tile(terrace, meadow, null), X0, Z0, null, m -> m);
+        p = SpawnGround.best(tile(terrace, meadow, null), X0, Z0, null, m -> m, false);
         must(p != null && p.x() - X0 >= 150 && p.x() - X0 < 210 && p.z() - Z0 >= 40 && p.z() - Z0 < 100, "the terrace: " + p);
         must(p != null && walked(terrace, p, null) >= SpawnGround.WAYS, "walked there by other means");
 
         // a dense forest, a trunk on each 3 x 3 blocks, with a clearing of 30 blocks around (90, 170)
         SpawnGround.Trunks forest = (cx, cz) -> trunks(cx, cz, 3, 90, 170, 30);
-        p = SpawnGround.best(tile(flat, meadow, null), X0, Z0, forest, m -> m);
+        p = SpawnGround.best(tile(flat, meadow, null), X0, Z0, forest, m -> m, false);
         must(p != null && p.good() && Math.hypot(p.x() - X0 - 90, p.z() - Z0 - 170) < 20, "the clearing: " + p);
         must(p != null && walked(flat, p, forest) >= SpawnGround.WAYS, "walked out of it by other means");
-        p = SpawnGround.best(tile(flat, meadow, null), X0, Z0, (cx, cz) -> trunks(cx, cz, 3, 0, 0, 0), m -> m);
+        p = SpawnGround.best(tile(flat, meadow, null), X0, Z0, (cx, cz) -> trunks(cx, cz, 3, 0, 0, 0), m -> m, false);
         must(p == null || !p.good(), "a dense forest without a clearing is no good place: " + p);
-        p = SpawnGround.best(tile(flat, meadow, null), X0, Z0, (cx, cz) -> trunks(cx, cz, 11, 0, 0, 0), m -> m);
+        p = SpawnGround.best(tile(flat, meadow, null), X0, Z0, (cx, cz) -> trunks(cx, cz, 11, 0, 0, 0), m -> m, false);
         must(p != null && p.good() && p.trunks() > 0, "a light forest is one: " + p);
         // (what a fault would look like: a place in the dense forest is told from one in the clearing)
         must(walked(flat, new SpawnGround.Place(X0 + 201, Z0 + 61, 8, 0, 0), (cx, cz) -> trunks(cx, cz, 1, 0, 0, 0)) == 0, "planted: nobody walks where trunk stands beside trunk");
 
+        pools();
         far();
         System.out.println(failed == 0 && compared > 0 ? "PASS" : "FAIL: " + failed);
         if (failed > 0 || compared == 0) System.exit(1);
+    }
+
+    /** The list of lands full of pools against the features that dig them: whatever covers a twentieth of the ground or more (the noise over 0.5) is on it, or is wet land anyway, and nothing else. */
+    private static void pools() {
+        Path root = Path.of("src/main/resources/data/terrain-diffusion-mc/worldgen/configured_feature");
+        java.util.Set<TDBiome> dug = java.util.EnumSet.noneOf(TDBiome.class);
+        int read = 0;
+        try (var files = Files.walk(root)) {
+            for (Path f : (Iterable<Path>) files.filter(q -> q.toString().endsWith(".json"))::iterator) {
+                JsonObject o = JsonParser.parseString(Files.readString(f)).getAsJsonObject();
+                if (!o.get("type").getAsString().equals("terrain-diffusion-mc:surface_pools")) continue;
+                read++;
+                JsonObject c = o.getAsJsonObject("config");
+                if (c.get("threshold").getAsFloat() > 0.5f) continue;
+                String name = c.get("biome").getAsString().replace("terrain-diffusion-mc:", "");
+                for (TDBiome b : TDBiome.values()) if (b.path.equals(name)) dug.add(b);
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        StringBuilder wrong = new StringBuilder();
+        for (TDBiome b : TDBiome.values()) if (SpawnGround.pools(b) ? !dug.contains(b) : dug.contains(b) && !SpawnGround.poor(b)) wrong.append(' ').append(b);
+        must(read > 40 && dug.size() > 15 && wrong.isEmpty(), read + " features dig pools, in " + dug.size() + " lands a twentieth of the ground and more; on the wrong side of the list:" + (wrong.isEmpty() ? " none" : wrong));
     }
 
     /** The far tile: steep land, with a level place in open country, a nearer one in a forest, a lake and a mire that are level too. */
@@ -64,6 +97,7 @@ public final class SpawnGroundCheck {
                 if (in(c, r, 100, 100)) level(m, b, p, TDBiome.BOREAL_FOREST);
                 if (in(c, r, 150, 110)) level(m, b, p, TDBiome.HEATHLAND);
                 if (in(c, r, 130, 100)) level(m, b, p, TDBiome.PEAT_BOG);
+                if (in(c, r, 100, 130)) level(m, b, p, TDBiome.WET_MEADOW);
                 if (in(c, r, 120, 130)) {
                     level(m, b, p, TDBiome.HEATHLAND);
                     share[p] = (byte) 255;
@@ -71,13 +105,14 @@ public final class SpawnGroundCheck {
             }
         }
         FarTile t = new FarTile(1, n, m, new FarTile.Water(share, new short[n * n]), new int[n * n], b, null);
-        List<int[]> l = SpawnGround.level(t, 115, 105, 4);
+        List<int[]> l = SpawnGround.level(t, 115, 105, 4, false);
         StringBuilder s = new StringBuilder();
         for (int[] o : l) s.append(Arrays.toString(o));
         must(l.size() >= 2 && in(l.get(0)[0], l.get(0)[1], 150, 110) && l.stream().anyMatch(o -> in(o[0], o[1], 100, 100))
                 && l.stream().allMatch(o -> in(o[0], o[1], 150, 110) || in(o[0], o[1], 100, 100)), "level points of the far tile, open country before the forest, no lake and no mire: " + s);
+        must(SpawnGround.level(t, 115, 105, 4, true).stream().anyMatch(o -> in(o[0], o[1], 100, 130)), "the wet meadow is among them when it has to be");
         Arrays.fill(b, (byte) TDBiome.ICE_SHEET.id());
-        must(SpawnGround.level(t, 115, 105, 4).isEmpty(), "nothing on an ice sheet");
+        must(SpawnGround.level(t, 115, 105, 4, false).isEmpty(), "nothing on an ice sheet");
     }
 
     private static boolean in(int c, int r, int c0, int r0) {

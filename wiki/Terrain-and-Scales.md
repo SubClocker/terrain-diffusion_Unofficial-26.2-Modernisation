@@ -195,7 +195,8 @@ What is missing or different in this first version:
 - Coming in for the first time takes much longer than in other worlds, because the planet, the land around and its rivers are worked out first; the
   loading screen says what is being made. On a test machine with four busy processor cores and no graphics card it took 23 minutes (a graphics card was
   not tested). Opening the world again is quick.
-- The starting place is dry land, but it can be hard to walk out of: in the test it was a dense forest on a slope.
+- The starting place is looked for within 3.8 km: dry, level, with few trees and without small pools, so that you can walk away from it. In land that is steep, wooded or wet all
+  over, the best of what there is has to do.
 - Such a world can be neither made nor opened together with C2ME, ScalableLux, Starlight or Moonrise, which change the same parts of the game; the mod
   says so and leaves the world untouched.
 - The climate 500 km around, which only the weather needs, comes after the land in front of you: in the first minutes the

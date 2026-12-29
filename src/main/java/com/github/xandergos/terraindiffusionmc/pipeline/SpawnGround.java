@@ -58,6 +58,14 @@ public final class SpawnGround {
         };
     }
 
+    /** Land full of small pools a block deep that come with the plants, where no map of the ground shows them: a twentieth of it and more. Walking there ends in one every few steps. */
+    static boolean pools(TDBiome b) {
+        return b != null && switch (b) {
+            case WET_MEADOW, TUSSOCK_SEDGE_MEADOW, PRAIRIE_POTHOLES, MURUNDU_SAVANNA, BLACK_SPRUCE_MUSKEG, BOFEDAL, PALSA_MIRE, SHRUB_TUNDRA, TIDAL_MUDFLATS, TRAVERTINE_TERRACES -> true;
+            default -> false;
+        };
+    }
+
     private static boolean wooded(TDBiome b) {
         return b.group == TDBiome.Group.FOREST || b.group == TDBiome.Group.TEMPERATE_RAINFOREST || b.path.endsWith("_forest");
     }
@@ -65,8 +73,10 @@ public final class SpawnGround {
     /**
      * Points (column, row) of a far tile worth a closer look, the best first and none beside another: level, dry and not poor all
      * round, the nearest to ({@code col}, {@code row}) first, one in open country before one in a forest up to 2 km nearer.
+     *
+     * @param pools whether land full of small pools will do as well
      */
-    static List<int[]> level(FarTile t, int col, int row, int most) {
+    static List<int[]> level(FarTile t, int col, int row, int most, boolean pools) {
         int n = t.side();
         List<double[]> found = new ArrayList<>();
         for (int r = ROUND + 1; r < n - ROUND - 1; r++) {
@@ -77,7 +87,8 @@ public final class SpawnGround {
                     for (int j = -ROUND; j <= ROUND; j++) {
                         int p = (r + i) * n + c + j;
                         float m = t.metres()[p];
-                        if (m < 2 || t.water() != null && t.water().share()[p] != 0 || poor(TDBiome.byId(t.biome()[p] & 0xff))) continue next;
+                        TDBiome b = TDBiome.byId(t.biome()[p] & 0xff);
+                        if (m < 2 || t.water() != null && t.water().share()[p] != 0 || poor(b) || !pools && pools(b)) continue next;
                         lo = Math.min(lo, m);
                         hi = Math.max(hi, m);
                     }
@@ -111,28 +122,31 @@ public final class SpawnGround {
         long seed = LocalTerrainProvider.getSeed();
         Trunks trunks = (cx, cz) -> FloraFeature.trunks(provider, seed, cx, cz);
         Place best = null;
-        List<int[]> looked = new ArrayList<>();
-        for (int[] p : level(far, px - tj * side, pz - ti * side, TRIES)) {
-            int bx = (tj * side + p[0]) * bpp + bpp / 2, bz = (ti * side + p[1]) * bpp + bpp / 2;
-            int x0 = Math.floorDiv(bx, size) * size, z0 = Math.floorDiv(bz, size) * size;
-            if (looked.stream().anyMatch(o -> o[0] == x0 && o[1] == z0)) continue;
-            looked.add(new int[]{x0, z0});
-            Place here = best(provider.fetchHeightmap(z0, x0, z0 + size, x0 + size), x0, z0, trunks, m -> HeightConverter.convertToMinecraftHeight((short) m));
-            if (here != null && here.betterThan(best)) best = here;
-            if (best != null && best.good()) break;
+        for (boolean pools : new boolean[]{false, true}) {   // (among pools only where there is nothing good without them)
+            List<int[]> looked = new ArrayList<>();
+            for (int[] p : level(far, px - tj * side, pz - ti * side, TRIES, pools)) {
+                int bx = (tj * side + p[0]) * bpp + bpp / 2, bz = (ti * side + p[1]) * bpp + bpp / 2;
+                int x0 = Math.floorDiv(bx, size) * size, z0 = Math.floorDiv(bz, size) * size;
+                if (looked.stream().anyMatch(o -> o[0] == x0 && o[1] == z0)) continue;
+                looked.add(new int[]{x0, z0});
+                Place here = best(provider.fetchHeightmap(z0, x0, z0 + size, x0 + size), x0, z0, trunks, m -> HeightConverter.convertToMinecraftHeight((short) m), pools);
+                if (here != null && here.betterThan(best)) best = here;
+                if (best != null && best.good()) return best;
+            }
         }
         return best;
     }
 
     /** The best place of a tile whose first column is ({@code x0}, {@code z0}), {@code block} giving the block's height for metres; null when there is none to walk from at all. */
-    static Place best(LocalTerrainProvider.HeightmapData d, int x0, int z0, Trunks trunks, IntUnaryOperator block) {
+    static Place best(LocalTerrainProvider.HeightmapData d, int x0, int z0, Trunks trunks, IntUnaryOperator block, boolean pools) {
         int n = d.width, edge = WAY + 4;
         int[] y = new int[n * n];
         boolean[] bad = new boolean[n * n];
         for (int r = 0; r < n; r++) {
             for (int c = 0; c < n; c++) {
                 y[r * n + c] = block.applyAsInt(d.heightmap[r][c]);
-                bad[r * n + c] = d.heightmap[r][c] < 1 || d.water != null && d.water[r][c] != LocalTerrainProvider.HeightmapData.NO_WATER || poor(TDBiome.byId(d.biomeIds[r][c]));
+                TDBiome b = TDBiome.byId(d.biomeIds[r][c]);
+                bad[r * n + c] = d.heightmap[r][c] < 1 || d.water != null && d.water[r][c] != LocalTerrainProvider.HeightmapData.NO_WATER || poor(b) || !pools && pools(b);
             }
         }
         Map<Long, List<int[]>> known = new HashMap<>();
