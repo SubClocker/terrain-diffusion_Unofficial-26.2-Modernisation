@@ -41,6 +41,12 @@ public final class TopoIndices {
     /** Channels of {@link #window}. */
     public static final int TWI = 0, ICE = 1, FRESH = 2, SEA_DIST = 3, EXPOSURE = 4, HIGH_WATER = 5, CHANNELS = 6;
     static final int B = 64, M = 96, N = B + 2 * M;
+    /**
+     * Pixels read round the ground of the blocks and thrown away. The outermost four of any window of {@link WorldPipeline#get}
+     * are up to 25 mm off, since the smoothing of the models' ground lacks what lies beyond them, and which blocks are read
+     * together depends on what was asked for before: with those four pixels in it, the index of a block would depend on that too.
+     */
+    static final int RIM = 8;
     /** Pixels beyond the edges of a block for which its wetness index is kept, and the side of that map. */
     private static final int BAND = 12, WB = B + 2 * BAND;
     /** How far (px) the line between two blocks' wetness index strays from their edge; the rest of the band blends. */
@@ -138,8 +144,8 @@ public final class TopoIndices {
 
     /**
      * The blocks bi0..bi1 x bj0..bj1, row by row: {wetness index, other channels}, the latter only for those the window
-     * i1..i2 x j1..j2 lies on. Those not kept are worked out together: their ground is read in one piece, and the index
-     * and the shore of each, which need nothing else, on all cores.
+     * i1..i2 x j1..j2 lies on. Those not kept are worked out together: their ground is read in one piece, the same for each
+     * whatever is read with it ({@link #RIM}), and the index and the shore of each, which need nothing else, on all cores.
      */
     private static float[][][] blocks(WorldPipeline p, long stamp, int bi0, int bj0, int bi1, int bj1, int i1, int j1, int i2, int j2) {
         int nj = bj1 - bj0 + 1, count = (bi1 - bi0 + 1) * nj;
@@ -163,7 +169,7 @@ public final class TopoIndices {
         }
         if (missing.isEmpty()) return out;
         int gi = mi0 * B - M, gj = mj0 * B - M, gH = (mi1 - mi0 + 1) * B + 2 * M, gW = (mj1 - mj0 + 1) * B + 2 * M;
-        float[] all = p.get(gi, gj, gi + gH, gj + gW, false)[0];
+        float[] all = ground(p, gi, gj, gH, gW);
         int m = missing.size();
         float[] open = joined(p, all, gi, gj, gH, gW);
         byte[][] lagoon = new byte[m][];
@@ -195,6 +201,13 @@ public final class TopoIndices {
                 CACHE.put(new Key(stamp, bi, bj), out[k].clone());
             }
         }
+        return out;
+    }
+
+    /** The ground of the h x w pixels from (i0, j0) on, every one as a wider window would give it. */
+    static float[] ground(WorldPipeline p, int i0, int j0, int h, int w) {
+        float[] a = p.get(i0 - RIM, j0 - RIM, i0 + h + RIM, j0 + w + RIM, false)[0], out = new float[h * w];
+        for (int r = 0; r < h; r++) System.arraycopy(a, (r + RIM) * (w + 2 * RIM) + RIM, out, r * w, w);
         return out;
     }
 

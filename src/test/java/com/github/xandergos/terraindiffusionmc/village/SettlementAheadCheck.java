@@ -217,13 +217,22 @@ public final class SettlementAheadCheck {
     /** The plan of a place that is being made or is made, whoever makes it; null for none. */
     @SuppressWarnings("unchecked")
     private static Shared<SettlementPlan> begun(long id) throws ReflectiveOperationException {
+        return (Shared<SettlementPlan>) making(id, "plan");
+    }
+
+    /** Whether the log says that somebody waited for the plan of a place. */
+    private static boolean waited(long id) throws ReflectiveOperationException {
+        return (Long) making(id, "waited") != 0;
+    }
+
+    private static Object making(long id, String field) throws ReflectiveOperationException {
         Field all = SettlementPlanner.class.getDeclaredField("CACHE");
         all.setAccessible(true);
         Object making = ((Map<Long, ?>) all.get(null)).get(id);
         if (making == null) return null;
-        Field plan = making.getClass().getDeclaredField("plan");
-        plan.setAccessible(true);
-        return (Shared<SettlementPlan>) plan.get(making);
+        Field f = making.getClass().getDeclaredField(field);
+        f.setAccessible(true);
+        return f.get(making);
     }
 
     /** What is known of a place to whoever does not plan it. */
@@ -298,7 +307,7 @@ public final class SettlementAheadCheck {
             READ.clear();
             for (int k = 0; k < n; k++) {
                 SettlementPlan p = demand(places.get(k));
-                check("made ahead of time, in the other order: plan " + k + " is the same", sum(p) == want[k]);
+                check("made ahead of time, in the other order: plan " + k + " is the same, and nobody waited", sum(p) == want[k] && !waited(places.get(k)[2]));
             }
             check("and nothing is left to be read for them: " + READ.size(), READ.isEmpty());
             told = told(places.get(0), w);
@@ -329,6 +338,9 @@ public final class SettlementAheadCheck {
                     for (Thread c : all) c.join();
                     t.join();
                     check("asked for at step " + at + " of " + steps[k] + " while it is made, and its neighbour too: " + k + " and " + b, got[0] == want[a] && got[2] == want[a] && got[1] == want[b] && got[3] == want[b]);
+                    // (held at the first question it may only look yet where the place stands, and no chunk is held up by that)
+                    boolean early = begun(places.get(a)[2]).early();
+                    check("   and the log says that " + (early ? "somebody waited" : "a chunk planned it itself"), early == waited(places.get(a)[2]) && (early || part == 0));
                 }
                 for (int k = 0; k < n; k++) if (sum(demand(places.get(k))) != want[k]) check("plan " + k + " afterwards", false);
                 WorldChangeCheck.all();

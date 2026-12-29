@@ -9,6 +9,9 @@ import com.github.xandergos.terraindiffusionmc.pipeline.StandInModels;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherParts;
 import com.github.xandergos.terraindiffusionmc.weather.planet.GcmParts;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
+import com.github.xandergos.terraindiffusionmc.world.FeatureVersions;
+import com.github.xandergos.terraindiffusionmc.world.WorldFalls;
+import com.github.xandergos.terraindiffusionmc.world.WorldFeatures;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.world.WorldTectonics;
@@ -40,14 +43,19 @@ import java.util.TreeMap;
  *
  * <pre>
  * java -Xmx2g -cp (test classes, main classes, resources, Minecraft and libraries) \
- *     com.github.xandergos.terraindiffusionmc.golden.GoldenCheck GAMEDIR TAPE SUMS [record] [only=TEXT] [passes=N]
+ *     com.github.xandergos.terraindiffusionmc.golden.GoldenCheck GAMEDIR TAPE SUMS [record] [only=TEXT] [passes=N] [old] [FEATURE=N ...]
  * </pre>
  * With {@code batches} for TAPE it only tests whether runs may be grouped differently ({@link ModelBatchCheck}). With
  * {@code standin} for TAPE simple arithmetic takes the models' place ({@link StandInModels}): many more places and
  * worlds are then covered, on made-up ground. GAMEDIR holds {@code config} and {@code terrain-diffusion-models}. With {@code record} missing model runs are made for
  * real and added to TAPE. SUMS is written when it does not exist, else compared. {@code only} keeps the parts in whose name
  * the regular expression is found; {@code passes} repeats everything with all caches dropped, every other time in the opposite order: the
- * sums must not change, whatever was made before. Exit code 0 when all agree. See the wiki page Performance.
+ * sums must not change, whatever was made before.
+ *
+ * <p>The worlds are new ones: every feature that a world keeps a version of ({@link FeatureVersions} and the holders beside it) stands at today's. With
+ * {@code old} they are worlds made before those of {@link FeatureVersions}, and {@code brooks=2} sets one feature alone: so a build that has raised a version
+ * is held against the one before it. The versions are printed first and kept beside the sums, and sums with other versions, or with none, are not compared.
+ * Exit code 0 when all agree, 2 when there was nothing to compare with. See the wiki page Performance.
  */
 public final class GoldenCheck {
     private record Part(String name, World world, Body body) {
@@ -206,14 +214,45 @@ public final class GoldenCheck {
 
     // -------------------------------------------------------------------------
 
-    private static void open(World w, int scale) throws Exception {
-        if (w == open && scale == openScale) return;
+    /** Worlds made before the features of {@link FeatureVersions} instead of new ones; and single features that are asked for. */
+    private static boolean old;
+    private static final Map<String, Integer> asked = new TreeMap<>();
+
+    /** The settings of a world: what a new one gets, or an old one. */
+    private static void settings(World w, int scale) throws Exception {
         Field cs = WorldScaleManager.class.getDeclaredField("currentScale");
         cs.setAccessible(true);
         cs.set(null, scale);
         ContinentSize.set(w.size);
+        if (old) FeatureVersions.applyClassic();
+        else FeatureVersions.applyNew();
+        WorldFalls.set(old ? WorldFalls.NONE : WorldFalls.CURRENT);   // (for builds in which FeatureVersions leaves them out)
         WorldPlanet.set(w.planet ? WorldPlanet.V1 : WorldPlanet.ENDLESS, w.size, scale);
-        WorldTectonics.set(w.planet ? WorldTectonics.forNewWorld() : WorldTectonics.PLACED);
+        if (!w.planet) WorldTectonics.set(WorldTectonics.PLACED);
+        for (var e : asked.entrySet()) {
+            Class<?> c = WorldFeatures.all().get(e.getKey());
+            if (c == null) throw new IllegalArgumentException("no feature " + e.getKey() + "; there are " + WorldFeatures.all().keySet());
+            c.getMethod("set", int.class).invoke(null, e.getValue());
+        }
+    }
+
+    /** What differs between two lists of versions. A feature one of the builds has not heard of counts as 0 there, as in a world without it. */
+    private static String others(String then, Map<String, Integer> now) {
+        Map<String, Integer> was = new TreeMap<>();
+        for (String p : then.split(",")) was.put(p.substring(0, p.indexOf('=')), Integer.parseInt(p.substring(p.indexOf('=') + 1)));
+        java.util.Set<String> names = new java.util.TreeSet<>(was.keySet());
+        names.addAll(now.keySet());
+        StringBuilder b = new StringBuilder();
+        for (String n : names) {
+            int x = was.getOrDefault(n, 0), y = now.getOrDefault(n, 0);
+            if (x != y) b.append(' ').append(n).append(' ').append(x).append(" there, ").append(y).append(" here;");
+        }
+        return b.toString();
+    }
+
+    private static void open(World w, int scale) throws Exception {
+        if (w == open && scale == openScale) return;
+        settings(w, scale);
         LocalTerrainProvider.init(w.seed);
         open = w;
         openScale = scale;
@@ -252,6 +291,8 @@ public final class GoldenCheck {
             if (a[k].equals("record")) record = true;
             else if (a[k].startsWith("only=")) only = a[k].substring(5);
             else if (a[k].startsWith("passes=")) passes = Integer.parseInt(a[k].substring(7));
+            else if (a[k].equals("old")) old = true;
+            else asked.put(a[k].substring(0, a[k].indexOf('=')), Integer.parseInt(a[k].substring(a[k].indexOf('=') + 1)));
         }
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
@@ -279,6 +320,29 @@ public final class GoldenCheck {
         List<Part> parts = new ArrayList<>();
         java.util.regex.Pattern wanted = java.util.regex.Pattern.compile(only);
         for (Part p : PARTS) if (wanted.matcher(p.name).find()) parts.add(p);
+
+        // the versions of the features, by kind of world, and those of the sums to compare with
+        Path file = Path.of(a[2]);
+        Map<String, String> golden = new TreeMap<>(), versions = new TreeMap<>();
+        if (Files.exists(file)) for (String l : Files.readAllLines(file)) golden.put(l.substring(0, l.indexOf(' ')), l.substring(l.indexOf(' ') + 1));
+        boolean compare = !golden.isEmpty(), other = false;
+        for (Part p : parts) {
+            String kind = p.world.planet ? "#planet" : "#endless";
+            if (versions.containsKey(kind)) continue;
+            settings(p.world, 8);
+            Map<String, Integer> now = WorldFeatures.versions();
+            versions.put(kind, WorldFeatures.line(now));
+            WorldFeatures.print(kind.substring(1));
+            String then = golden.get(kind), differs = then == null ? "" : others(then, now);
+            if (compare && then == null && golden.keySet().stream().noneMatch(k -> k.startsWith("#"))) differs = " none are written there;";
+            if (differs.isEmpty()) continue;
+            other = true;
+            System.out.println("OTHER VERSIONS in " + file + ", " + kind.substring(1) + ":" + differs);
+        }
+        if (other) {
+            System.out.println("NOT COMPARED: sums of worlds with other features say nothing about the code");
+            System.exit(2);
+        }
 
         Map<String, String> sums = new TreeMap<>();
         Map<String, List<double[]>> costs = new LinkedHashMap<>();
@@ -309,10 +373,7 @@ public final class GoldenCheck {
             if (tape != null) System.out.printf("pass %d model runs asked for: %016x%n", pass, tape.asked.getAndSet(0));
         }
 
-        Path file = Path.of(a[2]);
-        if (Files.exists(file)) {
-            Map<String, String> golden = new TreeMap<>();
-            for (String l : Files.readAllLines(file)) golden.put(l.substring(0, l.indexOf(' ')), l.substring(l.indexOf(' ') + 1));
+        if (compare) {
             int same = 0;
             for (var e : sums.entrySet()) {
                 String g = golden.get(e.getKey());
@@ -326,6 +387,7 @@ public final class GoldenCheck {
             System.out.println(same + " of " + sums.size() + " parts the same as in " + file);
         } else {
             StringBuilder b = new StringBuilder();
+            for (var e : versions.entrySet()) b.append(e.getKey()).append(' ').append(e.getValue()).append('\n');
             for (var e : sums.entrySet()) b.append(e.getKey()).append(' ').append(e.getValue()).append('\n');
             Files.writeString(file, b);
             System.out.println("wrote " + file);

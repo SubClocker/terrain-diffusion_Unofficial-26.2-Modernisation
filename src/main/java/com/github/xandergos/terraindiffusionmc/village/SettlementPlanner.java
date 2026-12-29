@@ -14,6 +14,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.ToIntFunction;
@@ -53,6 +54,8 @@ public final class SettlementPlanner {
         volatile boolean asked;
         /** When somebody last asked for it ({@link System#nanoTime}). */
         volatile long used = System.nanoTime();
+        /** When somebody who needs it first came to wait for it while it was made ahead of time ({@link System#nanoTime}); 0: nobody. */
+        volatile long waited;
         final Home home = Home.now();
         private final SettlementBook book = SettlementBook.get();
         private final Path maps = TownMap.folder();
@@ -112,11 +115,29 @@ public final class SettlementPlanner {
             }
         }
         f.used = System.nanoTime();
-        if (needed) f.asked = true;
+        if (needed) {
+            if (f.waited == 0 && f.plan.early() && !f.plan.isDone()) f.waited = System.nanoTime();
+            f.asked = true;
+        }
         SettlementPlan p = f.plan.join();
         if (p.less && f.plan.again()) return plan(s);
         if (p.less) SettlementIndex.miss();   // whoever made it: what is worked out from it is not to be kept either
         else if (needed) f.write(p);
+        return p;
+    }
+
+    /**
+     * {@link #plan} for who works ahead of time. Tells in the log how long it took since {@code begun} ({@link System#nanoTime})
+     * and whether somebody waited for it: the time a player would have stood before missing ground is seen nowhere else.
+     */
+    static SettlementPlan ahead(SettlementIndex.Settlement s, long begun) {
+        SettlementPlan p = plan(s);
+        Making f = CACHE.get(s.id());
+        if (p.less || f == null) return p;
+        long now = System.nanoTime(), since = f.waited;
+        String how = !f.plan.early() ? "a chunk needed it before its turn came, and planned it itself"
+                : String.format(Locale.ROOT, "%.1f s, %s", (now - begun) / 1e9, since == 0 ? "nobody waited" : String.format(Locale.ROOT, "somebody waited %.1f s for it", (now - since) / 1e9));
+        LoggerFactory.getLogger(SettlementPlanner.class).info("Planned ahead of time: {} at x={} z={}{}: {}", p.name, s.x(), s.z(), p.rejected ? " (no room for it)" : "", how);
         return p;
     }
 

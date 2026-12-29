@@ -793,6 +793,20 @@ def comingCheck = tasks.register('comingCheck', JavaExec) {
 }
 check.dependsOn comingCheck
 
+// The wetness index, the old ice and the distance to the sea belong to the ground alone, whatever was worked out before beside it (40 s of processor time; see the class).
+def wetnessGroupsCheck = tasks.register('wetnessGroupsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the wetness index of a place depends on where a player came from.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.WetnessGroupsCheck'
+    def folder = layout.buildDirectory.dir('wetness-groups-check').get().asFile
+    args folder.path
+    maxHeapSize = '480m'
+    jvmArgs '-XX:+UseSerialGC'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (as above)
+}
+check.dependsOn wetnessGroupsCheck
+
 // A 1:1 world: the wind carries the air up a mountain as cold as its height makes it.
 def mountainAirCheck = tasks.register('mountainAirCheck', JavaExec) {
     group = 'verification'
