@@ -6,7 +6,6 @@ import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import java.util.Arrays;
-import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -112,7 +111,7 @@ final class Country {
         float[] road;
         /** Which start a cell belongs to, with several. */
         byte[] from;
-        private final PriorityQueue<long[]> open = new PriorityQueue<>((a, b) -> Long.compare(a[0], b[0]));
+        private final Nearest open = new Nearest();
         private final Sheet[] sheets;
         private final int sx0, sz0, sn;
         /** By column and by row: the sheet (rows as steps of {@link #sn}) and the place in it. */
@@ -203,7 +202,7 @@ final class Country {
             if (i < 0 || at >= cost[i]) return;
             cost[i] = (float) at;
             from[i] = (byte) who;
-            open.add(new long[]{key(at), i});
+            open.add(key(at), i);
         }
 
         private static long key(double c) {
@@ -216,10 +215,9 @@ final class Country {
          */
         void run(double most, double focusX, double focusZ) {
             while (!open.isEmpty()) {
-                long[] q = open.poll();
-                int i = (int) q[1], x = i % n, z = i / n;
+                int i = open.poll(), x = i % n, z = i / n;
                 float c = cost[i];
-                if (q[0] > key(c)) continue;
+                if (open.at > key(c)) continue;
                 if (c > most || !Double.isNaN(focusX) && c + Math.hypot(midX(i) - focusX, midZ(i) - focusZ) > 2 * most + 2 * C) continue;
                 float g = ground(i);
                 for (int dz = -1; dz <= 1; dz++)
@@ -239,7 +237,7 @@ final class Country {
                         if (to >= cost[j] - 1e-3f && !(to < cost[j] + 1e-3f && from[i] < from[j])) continue;
                         cost[j] = to;
                         from[j] = from[i];
-                        open.add(new long[]{key(to), j});
+                        open.add(key(to), j);
                     }
             }
             open.clear();

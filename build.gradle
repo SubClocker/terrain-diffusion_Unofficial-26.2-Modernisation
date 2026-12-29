@@ -644,15 +644,15 @@ def countryCheck = tasks.register('countryCheck', JavaExec) {
 }
 check.dependsOn countryCheck
 
-// Comparisons of distances without the root, to the last digit those of Math.hypot (DistanceCheck).
-def distanceCheck = tasks.register('distanceCheck', JavaExec) {
+// What the planner uses in place of Math.hypot and of a PriorityQueue gives the very same answers (ShortcutsCheck, seconds).
+def shortcutsCheck = tasks.register('shortcutsCheck', JavaExec) {
     group = 'verification'
-    description = 'Fails when a comparison of distances by their squares differs from one by Math.hypot, be it in the last digit.'
+    description = 'Fails when a comparison of distances or a queue of the planner of settlements answers otherwise than those of Java.'
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.github.xandergos.terraindiffusionmc.village.DistanceCheck'
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.ShortcutsCheck'
     maxHeapSize = '256m'
 }
-check.dependsOn distanceCheck
+check.dependsOn shortcutsCheck
 
 // Who goes first where the terrain is made: tiles, then settlements made ahead of time, last deltas grown ahead of time (a few seconds; see the class).
 def behindCheck = tasks.register('behindCheck', JavaExec) {
