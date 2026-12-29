@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.client;
 
 import com.github.xandergos.terraindiffusionmc.client.far.FarView;
 import com.github.xandergos.terraindiffusionmc.cubic.TallSwitch;
+import com.github.xandergos.terraindiffusionmc.cubic.TrueSize;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
@@ -310,7 +311,7 @@ public final class WorldScaleSettingsScreen extends Screen {
 
     /** 1:1 can be chosen for a planet only, and only if the game was made ready for it when it started; else the switch says why not. */
     private void refreshTrueSize() {
-        boolean planets = planet && WorldPlanet.supports(continents) && WorldPlanet.fits(WorldScaleManager.METRE), can = TallSwitch.ON && planets;
+        boolean planets = planet && WorldPlanet.supports(continents) && WorldPlanet.fits(WorldScaleManager.METRE), can = TrueSize.obstacle() == null && planets;
         if (!can && trueSize) {
             trueSize = false;
             trueSizeButton.setValue(false);
@@ -318,7 +319,8 @@ public final class WorldScaleSettingsScreen extends Screen {
         trueSizeButton.active = can;
         // (another mod that draws far land: it stays the player's choice, but is said)
         String other = can ? FarView.inTheWay() : null;
-        var tooltip = Component.translatable(MOD_ID + ".world_settings.true_size." + (can ? "tooltip" : TallSwitch.ON ? "planets_only" : "switched_off"));
+        var tooltip = !can && TallSwitch.ON && TrueSize.obstacle() != null ? TrueSize.obstacle().copy()   // a mod that 1:1 worlds do not open with
+                : Component.translatable(MOD_ID + ".world_settings.true_size." + (can ? "tooltip" : TallSwitch.ON ? "planets_only" : "switched_off"));
         trueSizeButton.setTooltip(Tooltip.create(other == null ? tooltip
                 : Component.translatable(MOD_ID + ".world_settings.true_size.in_the_way", other).append("\n\n").append(tooltip)));
         setCentered(scaleHelpWidget, trueSize && other != null ? Component.translatable(MOD_ID + ".world_settings.true_size.in_the_way.help", other).withStyle(ChatFormatting.YELLOW)
