@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.world;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.StartProgress;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.LoggerFactory;
 
@@ -26,6 +27,7 @@ public final class Opening {
             if (stopped.refersTo(server)) mine.drop();
         }
         try {
+            StartProgress.spawn(true);
             return LocalTerrainProvider.forWish(mine, search::get);
         } catch (LocalTerrainProvider.Unwanted e) {
             synchronized (Opening.class) {
@@ -38,6 +40,7 @@ public final class Opening {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         } finally {
+            StartProgress.spawn(false);
             synchronized (Opening.class) {
                 wish = null;
             }

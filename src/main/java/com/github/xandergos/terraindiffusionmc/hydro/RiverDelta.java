@@ -111,7 +111,8 @@ public final class RiverDelta {
         head = this.head;
         int m = 0;
         for (RiverRouter.Reach a : arms) m += a.n - 1;
-        float[] l = new float[8 * (m + r.n)];
+        // (where the river bends on its way to the first fork it has more points above it than it was given)
+        float[] l = new float[8 * (m + Math.max(r.n, head))];
         int k = 0;
         for (int v = 1; v <= head; v++) k = line(l, k, laid, v);
         for (RiverRouter.Reach a : arms) for (int v = 1; v < a.n; v++) k = line(l, k, a, v);

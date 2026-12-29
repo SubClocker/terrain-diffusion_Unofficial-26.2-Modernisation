@@ -81,6 +81,11 @@ along their edges, in straight runs of up to 810 m. So the index reaches 12 pixe
 one block gives way to the other along a wavy line; the longest straight run left is 150 m. It is kept in the tile's vegetation grid and read bilinearly per
 column.
 
+Until preview 39f the last digits of a block's index depended on which blocks were read together with it. In rare cases a plant
+could therefore depend on the order in which the land was made; it no longer does. Compared with preview 39f no biome, no soil
+and no plant changed on 19 tiles of coast, mountains, rivers and dunes, but somewhere in a whole world a few single plants may
+stand differently.
+
 Ground **saturates** where the index passes a threshold that falls as the climate gets wetter (in TOPMODEL the
 saturation deficit of a place is the catchment's mean deficit less m (TWI - mean TWI)): 12 in a dry climate and
 9.5 in a very wet one, over ±1.5 (the moisture index is precipitation over Köppen's dryness limit 20 (T + 7)). The plants'

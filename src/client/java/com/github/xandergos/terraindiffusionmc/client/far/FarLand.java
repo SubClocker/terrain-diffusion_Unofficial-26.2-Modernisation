@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.far;
 
 import com.github.xandergos.terraindiffusionmc.explorer.FarGround;
+import com.github.xandergos.terraindiffusionmc.far.FarSlope;
 import com.github.xandergos.terraindiffusionmc.far.FarSnow;
 import com.github.xandergos.terraindiffusionmc.far.FarTile;
 import com.github.xandergos.terraindiffusionmc.far.FarWorld;
@@ -391,13 +392,14 @@ final class FarLand {
     /**
      * The ground of a ring, corner by corner: the smooth ground, and over it what there is of finer ground, each going over into
      * the coarser one under it within {@link #BLEND} from where it ends. Without the smooth ground there is nothing (NaN), so no
-     * tile ever ends in the open or against another one of a different height.
+     * tile ever ends in the open or against another one of a different height; only the open sea is known without it.
      */
     private void fill(int ring, float[] height, float[] water, int[] colour) {
         int n = FarRing.CORNERS;
         // (the coarse cells only where the rings of real ground end)
         FarColours.Paint colours = paint;
         Sampler under = new Sampler(ring > REAL ? FarGround.COARSE : REAL, colours);
+        Sampler rough = ring > REAL ? null : new Sampler(FarGround.COARSE, colours);
         Sampler[] over = new Sampler[Math.max(0, REAL - ring)];
         for (int l = 0; l < over.length; l++) over[l] = new Sampler(ring + l, colours);
         double[] share = new double[over.length];
@@ -410,25 +412,35 @@ final class FarLand {
                 height[k] = Float.NaN;
                 colour[k] = FarRing.SOFT << 24;
                 // (the finest that covers all under it is where to begin; where it is all there is, nothing else is read)
-                if (!under.covers(pi, pj, this)) continue;
+                if (!under.covers(pi, pj, this)) {
+                    if (rough != null && rough.covers(pi, pj, this) && rough.open(pi, pj, this)) {
+                        rough.read(pi, pj, this, white, cold);
+                        height[k] = rough.ground;
+                        colour[k] = rough.colour;
+                    }
+                    continue;
+                }
                 int first = 0;
                 while (first < over.length && (share[first] = over[first].covers(pi, pj, this) ? over[first].inside(pi, pj, this) : 0) < 1) first++;
                 Sampler s = first == over.length ? under : over[first];
                 s.read(pi, pj, this, white, cold);
-                float h = s.ground, level = s.level;
-                int seen = s.colour;
+                // (where no water can be shown, the ground is what is seen from above: the water of a deep lake painted on it)
+                float h = s.ground, level = s.level, top = s.top();
+                int seen = s.colour, above = s.above();
                 for (int l = first - 1; l >= 0; l--) {
                     double w = share[l];
                     if (w <= 0) continue;
                     s = over[l];
                     s.read(pi, pj, this, white, cold);
                     h = (float) (w * s.ground + (1 - w) * h);
+                    top = (float) (w * s.top() + (1 - w) * top);
                     seen = FarRing.mix(seen, s.colour, w);
+                    above = FarRing.mix(above, s.above(), w);
                     // (between two heights of the ground no water fits both, but the same lake in both)
                     if (level != s.level) level = Float.NaN;
                 }
-                height[k] = h;
-                colour[k] = seen;
+                height[k] = Float.isNaN(level) ? top : h;
+                colour[k] = Float.isNaN(level) ? above : seen;
                 if (!Float.isNaN(level)) water[k] = level;
             }
         }
@@ -485,6 +497,8 @@ final class FarLand {
         /** What {@link #at} found last: metres over the sea, and whether it is land, for the most part without water. */
         double metres;
         boolean dry;
+        /** The slope there (rise over run). */
+        double slope;
         /** The ground and, NaN where there is none, the water's surface (blocks over the sea); the colour, with what lies there. */
         float ground, level;
         int colour;
@@ -528,28 +542,55 @@ final class FarLand {
             return tile(land, i - 1, j - 1) != null && tile(land, i + 2, j + 2) != null && tile(land, i - 1, j + 2) != null && tile(land, i + 2, j - 1) != null;
         }
 
+        /** Whether all is deep sea around a place it {@link #covers}: no point of the 4 x 4 is higher than {@link #OPEN}. */
+        boolean open(double pi, double pj, FarLand land) {
+            int i = (int) Math.floor(pi / step - 0.5), j = (int) Math.floor(pj / step - 0.5);
+            for (int a = i - 1; a <= i + 2; a++) {
+                for (int b = j - 1; b <= j + 2; b++) {
+                    if (!(tile(land, a, b).metres()[Math.floorMod(a, side) * side + Math.floorMod(b, side)] < OPEN)) return false;
+                }
+            }
+            return true;
+        }
+
+        /** What is seen from above: the ground or the water over it, and its colour. */
+        float top() {
+            return level > ground ? level : ground;
+        }
+
+        int above() {
+            return level > ground ? FarRing.SOFT << 24 | FRESH : colour;
+        }
+
         /** The ground at a place it {@link #covers}, with its water and its colour under the snow of now. */
         void read(double pi, double pj, FarLand land, FarSnow white, Cold cold) {
             at(pi, pj, land);
-            if (white == null || !dry) return;
-            double metre = land.world.metresPerPixel(), part = white.cover(pj * metre, pi * metre, metres, cold.at(pi, pj));
+            if (!dry) return;
+            // (steep ground is rock, and no snow lies there: the rule of the blocks)
+            double metre = land.world.metresPerPixel(), bare = FarSlope.bare(size, slope / metre);
+            if (bare > 0.01) colour = FarRing.mix(colour, FarRing.SOFT << 24 | (paint == null ? FarColours.ROCK : paint.rock()), bare);
+            if (white == null) return;
+            double part = (1 - bare) * white.cover(pj * metre, pi * metre, metres, cold.at(pi, pj));
             if (part > 0.01) colour = whiten(colour, paint == null ? FarColours.SNOW : paint.snow(), part);
         }
 
         private void at(double pi, double pj, FarLand land) {
             double u = pi / step - 0.5, v = pj / step - 0.5;
             int i = (int) Math.floor(u), j = (int) Math.floor(v);
-            double fu = u - i, fv = v - j, h = 0;
+            double fu = u - i, fv = v - j, h = 0, down = 0, right = 0;
             int c = -1;
             // how much of the land here is under water, how much in the wider square around, and the water's surface
             double near = -1, wet = 0, wide = 0, top = 0, has = 0;
             for (int a = -1; a < 3; a++) {
-                double wa = weight(a, fu);
+                double wa = weight(a, fu), da = rise(a, fu);
                 for (int b = -1; b < 3; b++) {
                     FarTile t = tile(land, i + a, j + b);
-                    double w = wa * weight(b, fv);
+                    double wb = weight(b, fv), w = wa * wb;
                     int p = Math.floorMod(i + a, side) * side + Math.floorMod(j + b, side);
-                    h += w * t.metres()[p];
+                    float m = t.metres()[p];
+                    h += w * m;
+                    down += da * wb * m;
+                    right += wa * rise(b, fv) * m;
                     FarTile.Water of = t.water();
                     double under = of == null ? 0 : (of.share()[p] & 255) / 255.0;
                     if (under > 0) {
@@ -567,6 +608,7 @@ final class FarLand {
                 }
             }
             metres = h;
+            slope = Math.hypot(down, right) / step;
             dry = h > 0 && wet < 0.5;
             double ground = land.world.blocksOverSea(h);
             level = Float.NaN;
@@ -592,14 +634,23 @@ final class FarLand {
             double x = Math.abs(a - f);
             return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0;
         }
+
+        /** How {@link #weight} grows with {@code f}. */
+        private static double rise(int a, double f) {
+            double x = Math.abs(f - a), r = x < 1 ? (4.5 * x - 5) * x : x < 2 ? (-1.5 * x + 5) * x - 4 : 0;
+            return f < a ? -r : r;
+        }
     }
 
     /** The beds of the sea and of lakes, and the water of rivers too narrow to have a surface of their own. */
-    private static final int BED = 0xB9AC82, MUD = 0x6E6850, FRESH = 0x2C4F63;
+    private static final int BED = 0xB9AC82, MUD = 0x6E6850;
+    static final int FRESH = 0x2C4F63;
     /** From which share of the 4 x 4 cells around a corner its water is wide enough to be drawn as such. */
     private static final double WIDE = 0.37;
     /** So many of its points from the next place without it a tile is what is shown, and nothing of the coarser ground there. */
     private static final double BLEND = 32;
+    /** Coarse cells whose mean is lower than this (metres) are open sea. */
+    private static final double OPEN = -100;
     /** Ground so near to where it is to be (blocks) may have its water. */
     private static final float ARRIVED = 0.1f;
     /** A lake's bed is so far under its surface at least, dry land beside it so far over it (blocks). */

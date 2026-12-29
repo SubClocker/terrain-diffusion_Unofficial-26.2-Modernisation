@@ -16,10 +16,19 @@ public final class TrueSizeRefusal {
     private TrueSizeRefusal() {
     }
 
-    /** Only where {@link TrueSize#obstacle()} names something. */
+    /** Only where {@link TrueSize#obstacle()} names something. For a world that is there already. */
     public static Screen screen(Minecraft minecraft, Runnable back) {
-        Component title = Component.translatable(TEXT + "title");
-        Component message = Component.empty().append(TrueSize.obstacle()).append("\n\n").append(Component.translatable(TEXT + "untouched"));
+        return screen(minecraft, back, true);
+    }
+
+    /** The same for one that was about to be made. */
+    public static Screen notMade(Minecraft minecraft, Runnable back) {
+        return screen(minecraft, back, false);
+    }
+
+    private static Screen screen(Minecraft minecraft, Runnable back, boolean there) {
+        Component title = TrueSize.title(there);
+        Component message = Component.empty().append(TrueSize.obstacle()).append("\n\n").append(TrueSize.comfort(there));
         if (!TrueSize.onlySwitchedOff()) return new AlertScreen(back, title, message);
         return new ConfirmScreen(yes -> {
             if (yes) TerrainDiffusionConfig.set(OPTION, "true");

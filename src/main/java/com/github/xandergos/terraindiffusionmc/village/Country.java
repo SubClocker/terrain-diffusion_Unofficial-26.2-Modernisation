@@ -6,7 +6,6 @@ import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import java.util.Arrays;
-import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -112,9 +111,11 @@ final class Country {
         float[] road;
         /** Which start a cell belongs to, with several. */
         byte[] from;
-        private final PriorityQueue<long[]> open = new PriorityQueue<>((a, b) -> Long.compare(a[0], b[0]));
+        private final Nearest open = new Nearest();
         private final Sheet[] sheets;
         private final int sx0, sz0, sn;
+        /** By column and by row: the sheet (rows as steps of {@link #sn}) and the place in it. */
+        private final int[] sheetX, sheetZ, inX, inZ;
 
         Walk(double x, double z, double reach) {
             int r = (int) Math.ceil(reach / C) + 1;
@@ -129,6 +130,16 @@ final class Country {
             sz0 = Math.floorDiv(cz0, K);
             sn = (n - 1) / K + 2;   // (whatever sheet the first cell lies in, and however far from there it is to the middle of the world)
             sheets = new Sheet[sn * sn];
+            sheetX = new int[n];
+            sheetZ = new int[n];
+            inX = new int[n];
+            inZ = new int[n];
+            for (int k = 0; k < n; k++) {
+                sheetX[k] = Math.floorDiv(cx0 + k, K) - sx0;
+                sheetZ[k] = (Math.floorDiv(cz0 + k, K) - sz0) * sn;
+                inX[k] = Math.floorMod(cx0 + k, K);
+                inZ[k] = Math.floorMod(cz0 + k, K) * K;
+            }
         }
 
         int cell(double x, double z) {
@@ -150,13 +161,13 @@ final class Country {
         }
 
         private Sheet at(int x, int z) {
-            int sx = Math.floorDiv(cx0 + x, K) - sx0, sz = Math.floorDiv(cz0 + z, K) - sz0;
-            Sheet s = sheets[sz * sn + sx];
-            return s != null ? s : (sheets[sz * sn + sx] = sheet(sx + sx0, sz + sz0));
+            int k = sheetZ[z] + sheetX[x];
+            Sheet s = sheets[k];
+            return s != null ? s : (sheets[k] = sheet(sheetX[x] + sx0, sheetZ[z] / sn + sz0));
         }
 
         private int in(int i) {
-            return Math.floorMod(cz0 + i / n, K) * K + Math.floorMod(cx0 + i % n, K);
+            return inZ[i / n] + inX[i % n];
         }
 
         float ground(int i) {
@@ -173,11 +184,11 @@ final class Country {
 
         /** The same by the cell's column and row, for loops over neighbours: that saves the divisions. */
         byte water(int x, int z) {
-            return at(x, z).water[Math.floorMod(cz0 + z, K) * K + Math.floorMod(cx0 + x, K)];
+            return at(x, z).water[inZ[z] + inX[x]];
         }
 
         float ground(int x, int z) {
-            return at(x, z).g[Math.floorMod(cz0 + z, K) * K + Math.floorMod(cx0 + x, K)];
+            return at(x, z).g[inZ[z] + inX[x]];
         }
 
         /** Makes a line of road cheap to walk along. */
@@ -191,7 +202,7 @@ final class Country {
             if (i < 0 || at >= cost[i]) return;
             cost[i] = (float) at;
             from[i] = (byte) who;
-            open.add(new long[]{key(at), i});
+            open.add(key(at), i);
         }
 
         private static long key(double c) {
@@ -204,10 +215,9 @@ final class Country {
          */
         void run(double most, double focusX, double focusZ) {
             while (!open.isEmpty()) {
-                long[] q = open.poll();
-                int i = (int) q[1], x = i % n, z = i / n;
+                int i = open.poll(), x = i % n, z = i / n;
                 float c = cost[i];
-                if (q[0] > key(c)) continue;
+                if (open.at > key(c)) continue;
                 if (c > most || !Double.isNaN(focusX) && c + Math.hypot(midX(i) - focusX, midZ(i) - focusZ) > 2 * most + 2 * C) continue;
                 float g = ground(i);
                 for (int dz = -1; dz <= 1; dz++)
@@ -227,7 +237,7 @@ final class Country {
                         if (to >= cost[j] - 1e-3f && !(to < cost[j] + 1e-3f && from[i] < from[j])) continue;
                         cost[j] = to;
                         from[j] = from[i];
-                        open.add(new long[]{key(to), j});
+                        open.add(key(to), j);
                     }
             }
             open.clear();

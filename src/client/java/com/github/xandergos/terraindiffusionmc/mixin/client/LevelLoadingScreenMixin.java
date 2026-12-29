@@ -25,6 +25,7 @@ public abstract class LevelLoadingScreenMixin extends Screen {
             case NONE -> null;
             case MODELS -> Component.translatable("terrain-diffusion-mc.loading.models", seconds);
             case PLANET_MAP -> Component.translatable("terrain-diffusion-mc.loading.planet_map", seconds);
+            case SPAWN -> Component.translatable("terrain-diffusion-mc.loading.spawn", seconds);
             case LAND -> waiting == 0 ? null : Component.translatable("terrain-diffusion-mc.loading.land", StartProgress.tilesMade(), waiting);
         };
         if (line != null) graphics.centeredText(this.font, line, this.width / 2, this.height - 20, 0xFFAAAAAA);

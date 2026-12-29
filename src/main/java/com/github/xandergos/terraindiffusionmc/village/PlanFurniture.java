@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.Stonework;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
+import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.Direction;
@@ -56,6 +57,7 @@ abstract class PlanFurniture extends PlanSquares {
     void strips() {
         if (!paved) return;
         List<int[]> add = new ArrayList<>();
+        int[] by = {1, -1, t.w, -t.w};
         for (int i = 0; i < l.kind.length; i++) {
             if (l.kind[i] != Layout.NONE && l.kind[i] != Layout.VERGE || t.wy[i] != Terrain.DRY) continue;
             int x = i % t.w, z = i / t.w;
@@ -65,7 +67,7 @@ abstract class PlanFurniture extends PlanSquares {
                 add.add(new int[]{i, joined});
                 continue;
             }
-            for (int s : new int[]{1, -1, t.w, -t.w}) {
+            for (int s : by) {
                 int from = l.kind[i + s] == Layout.STREET ? i + s : l.kind[i + 2 * s] == Layout.STREET && l.kind[i + s] == l.kind[i] ? i + 2 * s : -1, d = from == i + s ? 2 : 1, house = -1;
                 if (from < 0) continue;
                 for (int k = 1; k <= d && house < 0; k++) if (l.kind[i - k * s] == Layout.PLOT) house = i - k * s;
@@ -88,8 +90,8 @@ abstract class PlanFurniture extends PlanSquares {
 
     /** The column of a street that a bare one between two pavings goes with; -1 for none. */
     private int between(int i) {
-        for (int s : new int[]{1, t.w}) {
-            int a = i + s, b = i - s;
+        for (int k = 0; k < 2; k++) {
+            int s = k == 0 ? 1 : t.w, a = i + s, b = i - s;
             if (l.kind[a] == l.kind[i] && Layout.walk(l.kind[b])) a += s;
             else if (l.kind[b] == l.kind[i] && Layout.walk(l.kind[a])) b -= s;
             if (!Layout.walk(l.kind[a]) || !Layout.walk(l.kind[b]) || Math.abs(l.lv[a] - l.lv[b]) > 1 || Paving.cover(l.top[a], stones) < 2 || Paving.cover(l.top[b], stones) < 2) continue;
@@ -178,27 +180,28 @@ abstract class PlanFurniture extends PlanSquares {
      */
     void bridgeheads() {
         int w = t.w, n = w * t.h;
+        int[] by = {1, -1, w, -w};
         List<int[]> meet = new ArrayList<>();   // column of the parapet, of the quay, of the carriageway
         for (int i = w; i < n - w; i++) {
             if (l.kind[i] != Layout.BRIDGE) continue;
-            for (int d : new int[]{1, -1, w, -w})
+            for (int d : by)
                 if (l.kind[i + d] == Layout.QUAY && l.kind[i - d] == Layout.BRIDGE && l.kind[i - 2 * d] == Layout.BRIDGE && Math.abs(l.lv[i - d] - l.lv[i + d]) <= 7) meet.add(new int[]{i, i + d, i - d});
         }
         if (meet.isEmpty()) return;
         // how far a column is from the next door: there the quay stays as it is
         int[] free = new int[n], to = new int[n];
         java.util.Arrays.fill(free, 9);
-        java.util.ArrayDeque<Integer> q = new java.util.ArrayDeque<>();
+        IntArrayFIFOQueue q = new IntArrayFIFOQueue();
         for (int i = w; i < n - w; i++) {
             if (!quay(i)) continue;
-            for (int d : new int[]{1, -1, w, -w}) if (l.kind[i + d] == Layout.PLOT || l.kind[i + d] == Layout.KERB) free[i] = 0;
-            if (free[i] == 0) q.add(i);
+            for (int d : by) if (l.kind[i + d] == Layout.PLOT || l.kind[i + d] == Layout.KERB) free[i] = 0;
+            if (free[i] == 0) q.enqueue(i);
         }
         while (!q.isEmpty()) {
-            int i = q.poll();
-            for (int d : new int[]{1, -1, w, -w}) if (i + d >= 0 && i + d < n && quay(i + d) && free[i + d] > free[i] + 1) {
+            int i = q.dequeueInt();
+            for (int d : by) if (i + d >= 0 && i + d < n && quay(i + d) && free[i + d] > free[i] + 1) {
                 free[i + d] = free[i] + 1;
-                q.add(i + d);
+                q.enqueue(i + d);
             }
         }
         // the level a column should have for a climb of half a block to each column
@@ -208,15 +211,15 @@ abstract class PlanFurniture extends PlanSquares {
             java.util.Arrays.fill(to, Integer.MIN_VALUE);
             for (int[] m : meet) if (sign * (was[m[2]] - was[m[1]]) > 1) {
                 to[m[1]] = Math.max(to[m[1]], sign * was[m[2]] - 1);
-                q.add(m[1]);
+                q.enqueue(m[1]);
             }
             while (!q.isEmpty()) {
-                int i = q.poll();
-                for (int d : new int[]{1, -1, w, -w}) {
+                int i = q.dequeueInt();
+                for (int d : by) {
                     int j = i + d;
                     if (j < 0 || j >= n || !quay(j) || to[j] >= to[i] - 1 || to[i] - 1 <= sign * was[j]) continue;
                     to[j] = to[i] - 1;
-                    q.add(j);
+                    q.enqueue(j);
                 }
             }
             for (int i = 0; i < n; i++) if (to[i] != Integer.MIN_VALUE) l.lv[i] = (short) (was[i] + sign * Math.max(0, Math.min(free[i], to[i] - sign * was[i])));
@@ -438,13 +441,14 @@ abstract class PlanFurniture extends PlanSquares {
     /** Takes out the humps and pits of half a block that are only a few stones wide where the levels of a square and its streets meet. */
     private void even(Plaza q) {
         int w = t.w;
+        int[] by = {1, -1, w, -w};
         // tongues and bays one stone wide first
         for (int round = 0; round < 4; round++)
             for (int z = q.z0 - 3; z < q.z0 + q.h + 3; z++)
                 for (int x = q.x0 - 3; x < q.x0 + q.w + 3; x++) {
                     if (!t.in(x, z) || !level(t.i(x, z))) continue;
                     int i = t.i(x, z), v = l.lv[i], up = 0, down = 0, far = 0;
-                    for (int s : new int[]{1, -1, w, -w}) {
+                    for (int s : by) {
                         int j = i + s;
                         if (j < 0 || j >= l.kind.length || !Layout.walk(l.kind[j])) continue;
                         if (Math.abs(l.lv[j] - v) > 1) far++;
@@ -462,7 +466,7 @@ abstract class PlanFurniture extends PlanSquares {
                 List<Integer> part = new ArrayList<>(List.of(t.i(x, z)));
                 seen[t.i(x, z)] = true;
                 for (int e = 0; e < part.size(); e++)
-                    for (int s : new int[]{1, -1, w, -w}) {
+                    for (int s : by) {
                         int j = part.get(e) + s;
                         if (j < 0 || j >= l.kind.length || !Layout.walk(l.kind[j])) continue;
                         if (l.lv[j] != v) {

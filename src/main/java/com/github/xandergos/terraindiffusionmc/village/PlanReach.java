@@ -2,7 +2,6 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
 import java.util.Arrays;
-import java.util.PriorityQueue;
 
 /**
  * How far each spot is on foot from the heart of the place, that is the square, the bridge and the landing: the measure
@@ -38,16 +37,15 @@ abstract class PlanReach extends PlanStreets {
                 if (w.r.spanAt(i) != null) bridge[c] = true;
             }
         }
-        PriorityQueue<long[]> open = new PriorityQueue<>((a, b) -> Long.compare(a[0], b[0]));
+        Nearest open = new Nearest();
         if (hasSquare()) for (int z = qz0; z < qz0 + qh; z += 2) for (int x = qx0; x < qx0 + qw; x += 2) start(open, x, z, 0);
         else start(open, p.centreX, p.centreZ, 0);
         // the landing of a port and the heads of a bridge are second hearts
         for (Quay q : quays) if (!q.land) for (int a = -8; a <= 8; a += 2) if (q.could(a)) start(open, q.px(a, q.mid(a)), q.pz(a, q.mid(a)), q.river ? q == quays.get(0) ? 8 : 16 : 6);
         while (!open.isEmpty()) {
-            long[] q = open.poll();
-            int i = (int) q[1], x = i % fw, z = i / fw;
+            int i = open.poll(), x = i % fw, z = i / fw;
             float c = far[i];
-            if (q[0] > Math.round(c * 256)) continue;
+            if (open.at > Math.round(c * 256)) continue;
             int g = t.g[mid(i)];
             for (int dz = -1; dz <= 1; dz++)
                 for (int dx = -1; dx <= 1; dx++) {
@@ -59,7 +57,7 @@ abstract class PlanReach extends PlanStreets {
                     float to = (float) (c + d * (way ? ROAD : 1) + climb * (way ? 3 : 6));
                     if (to >= far[j]) continue;
                     far[j] = to;
-                    open.add(new long[]{Math.round(to * 256), j});
+                    open.add(Math.round(to * 256), j);
                 }
         }
     }
@@ -87,11 +85,11 @@ abstract class PlanReach extends PlanStreets {
     /** Ground a building of a town takes with its yard and its share of the lanes. */
     private static final double GROUND = 470;
 
-    private void start(PriorityQueue<long[]> open, double x, double z, double at) {
+    private void start(Nearest open, double x, double z, double at) {
         int c = cell(x, z);
         if (c < 0 || far[c] <= at) return;
         far[c] = (float) at;
-        open.add(new long[]{Math.round(at * 256), c});
+        open.add(Math.round(at * 256), c);
     }
 
     private int cell(double x, double z) {

@@ -15,6 +15,8 @@ final class FarRing {
     static final int JOIN = 48;
     /** What lies at a corner (the pack's number for the material), in the colour's upper byte. */
     static final int SOFT = 2, STONE = 6;
+    /** Water of two rings so near to one another in height (blocks) is the same water. */
+    private static final float ALIKE = 0.5f;
 
     /** The place of the first corner in cells (its place in the world is that times {@link #cell}), and a cell's width in blocks. */
     final int i0, j0;
@@ -102,6 +104,9 @@ final class FarRing {
      * between is settled by the ground, and a lake has one height in every ring.
      */
     void join(float[] own, float[] ownWater, int[] ownColour, FarRing outer) {
+        // what is seen of the next ring from above: its ground, or the water over it; the sea is the same in every ring and needs none of this
+        float[] outerTop = outer == null ? null : outer.height.clone();
+        for (int k = 0; outer != null && k < outerTop.length; k++) if (outer.water[k] > outerTop[k] && outer.water[k] > FarWorld.SEA) outerTop[k] = outer.water[k];
         for (int r = 0, k = 0; r < CORNERS; r++) {
             int er = Math.min(r, CELLS - r);
             for (int c = 0; c < CORNERS; c++, k++) {
@@ -114,10 +119,16 @@ final class FarRing {
                 }
                 double w = (double) e / JOIN;
                 w = w * w * (3 - 2 * w);
-                height[k] = (float) (w * own[k] + (1 - w) * outer.at(outer.height, i0 + r, j0 + c));
-                // (only what is a sheet in this ring stays one: water that is painted here lies on ground raised to it, which goes over into the next ring's)
-                water[k] = e == 0 ? outer.at(outer.water, i0 + r, j0 + c) : ownWater[k] > own[k] ? ownWater[k] : (float) FarWorld.SEA;
-                colour[k] = mix(outer.colour[outer.nearest(i0 + r, j0 + c)], ownColour[k], w);
+                // Only a sheet that both rings have stays one. Water that is painted here lies on ground raised to it, which goes over into the next ring's; so does that of
+                // a deep river or lake that only one of the two has, else its water would stand over its neighbours like a wall.
+                int there = outer.nearest(i0 + r, j0 + c);
+                boolean sheet = ownWater[k] > own[k] && ownWater[k] > FarWorld.SEA, both = sheet && outer.water[there] > outer.height[there] && Math.abs(outer.water[there] - ownWater[k]) < ALIKE;
+                height[k] = e == 0 || both ? (float) (w * own[k] + (1 - w) * outer.at(outer.height, i0 + r, j0 + c))
+                        : (float) (w * (sheet ? ownWater[k] : own[k]) + (1 - w) * outer.at(outerTop, i0 + r, j0 + c));
+                water[k] = e == 0 ? outer.at(outer.water, i0 + r, j0 + c) : both ? ownWater[k] : (float) FarWorld.SEA;
+                int fresh = SOFT << 24 | FarLand.FRESH;
+                colour[k] = e == 0 || both ? mix(outer.colour[there], ownColour[k], w)
+                        : mix(outer.water[there] > outer.height[there] && outer.water[there] > FarWorld.SEA ? fresh : outer.colour[there], sheet ? fresh : ownColour[k], w);
             }
         }
         bounds();

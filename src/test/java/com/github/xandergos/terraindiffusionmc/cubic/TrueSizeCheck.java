@@ -25,6 +25,7 @@ import net.minecraft.world.level.storage.LevelDataAndDimensions;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.world.level.storage.LevelSummary;
 import net.minecraft.world.level.storage.PrimaryLevelData;
+import net.minecraft.world.level.storage.WorldData;
 
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
@@ -56,9 +57,9 @@ public final class TrueSizeCheck {
     public static void main(String[] a) throws Exception {
         if (a.length == 0) {
             int bad = 0;
-            for (String part : new String[]{"plain", "off", "on"}) {
+            for (String part : new String[]{"plain", "off", "on", "other"}) {
                 Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx400m", "-XX:+UseSerialGC", "-cp", System.getProperty("java.class.path"),
-                        "-Dtd.cubic=" + part.equals("on"), TrueSizeCheck.class.getName(), part).inheritIO().start();
+                        "-Dtd.cubic=" + (part.equals("on") || part.equals("other")), TrueSizeCheck.class.getName(), part).inheritIO().start();
                 if (p.waitFor() != 0) bad++;
             }
             System.exit(bad);
@@ -82,6 +83,11 @@ public final class TrueSizeCheck {
         System.setProperty("fabric.development", "true");
         System.setProperty("fabric.unitTest", "true");
         System.setProperty("fabric.gameDir", saves.toString());
+        if (part.equals("other")) {   // a mod of that name, with nothing in it
+            Path mod = Files.createDirectories(saves.resolve("mod"));
+            Files.writeString(mod.resolve("fabric.mod.json"), "{\"schemaVersion\":1,\"id\":\"c2me\",\"version\":\"1\",\"name\":\"Another Mod\"}");
+            System.setProperty("fabric.addMods", mod.toString());
+        }
         ClassLoader game = new Knot(EnvType.CLIENT).init(new String[0]);
         Thread.currentThread().setContextClassLoader(game);
         try {
@@ -102,7 +108,7 @@ public final class TrueSizeCheck {
         world(saves.resolve("marked"), TrueSize.DIMENSION_TYPE, true);
         world(saves.resolve("earlier"), TrueSize.DIMENSION_TYPE, false);
         boolean plain = part.equals("plain"), on = part.equals("on");
-        String who = plain ? "the game alone" : "the mod with 1:1 worlds " + part;
+        String who = plain ? "the game alone" : part.equals("other") ? "the mod beside C2ME" : "the mod with 1:1 worlds " + part;
         LevelStorageSource source = LevelStorageSource.createDefault(saves);
         for (String name : new String[]{"ordinary", "marked", "earlier"}) {
             Map<String, String> before = files(saves.resolve(name));
@@ -120,19 +126,25 @@ public final class TrueSizeCheck {
             check(why(true) == null && why(false).endsWith("switched_off") && why(true, "c2me").endsWith("other_mod") && why(false, "moonrise").endsWith("other_mod") && why(true, "lithium") == null,
                     "what stands in the way: nothing, the option, or a mod that is on the list");
         }
-        if (!plain) written(source, saves, "ordinary", false);
+        if (!plain) {
+            check(Window.makes(worldOf(false), false), who + ": Create makes an ordinary world");
+            if (!part.equals("off")) check(Window.makes(worldOf(true), !on), who + ": Create " + (on ? "makes" : "stops at") + " a 1:1 world" + (on ? "" : " before its folder is there"));   // (switched off, the game has no dimension that tall)
+            for (String name : new String[]{"ordinary", "none yet"}) try (LevelStorageSource.LevelStorageAccess place = source.validateAndCreateAccess(name)) {
+                check(!serverStops(worldOf(false), place), who + ": a server without a window goes on with an ordinary world" + (name.equals("ordinary") ? "" : " that is not there yet"));
+                if (!part.equals("off")) check(serverStops(worldOf(true), place) == !on, who + ": and " + (on ? "goes on with" : "stops at") + " a 1:1 world" + (name.equals("ordinary") ? "" : " that is not there yet") + (on ? "" : ", saying: " + TrueSize.refusal(place.hasWorldData()).getString()));
+                check(name.equals("ordinary") || files(saves.resolve(name)).isEmpty(), who + ": nothing is written there");
+            }
+            String sees = Window.switchShows(), want = on ? "on, for you to choose" : "off and grey, " + (part.equals("other") ? "true_size.other_mod" : "world_settings.true_size.switched_off");
+            check(sees.equals(want), who + ": the switch on the world's page, set to 1:1 before, is " + sees);
+            written(source, saves, "ordinary", false);
+        }
         if (on) written(source, saves, "earlier", true);   // (switched off, the game has no dimension that tall)
         if (failed > 0) System.exit(1);
     }
 
     /** What the game writes into {@code level.dat} and {@code level.dat_old}, and that a new name changes nothing of it. */
     private static void written(LevelStorageSource source, Path saves, String name, boolean metre) throws Exception {
-        DimensionType type = new DimensionType(false, true, false, false, 1, -64, metre ? 8192 : 384, 256, HolderSet.empty(), 0, new DimensionType.MonsterSettings(ConstantInt.of(0), 0),
-                DimensionType.Skybox.OVERWORLD, CardinalLighting.Type.DEFAULT, EnvironmentAttributeMap.EMPTY, HolderSet.empty(), Optional.empty());
-        var settings = new WorldGenSettings(new WorldOptions(1, false, false), new WorldDimensions(Map.of(LevelStem.OVERWORLD, new LevelStem(Holder.direct(type), null))));
-        var packs = new WorldDataConfiguration(new DataPackConfig(List.of("vanilla", "terrain-diffusion-mc:tall"), List.of()), FeatureFlags.DEFAULT_FLAGS);
-        var data = new PrimaryLevelData(new LevelSettings(name, GameType.CREATIVE, LevelSettings.DifficultySettings.DEFAULT, true, packs), PrimaryLevelData.SpecialWorldProperty.NONE, Lifecycle.stable());
-        new LevelDataAndDimensions.WorldDataAndGenSettings(data, settings);   // as the game does before it starts a world, made or opened
+        WorldData data = worldOf(metre).data();
         Path dir = saves.resolve(name);
         String want = metre ? TrueSize.SERIES : "main";
         try (LevelStorageSource.LevelStorageAccess world = source.validateAndCreateAccess(name)) {
@@ -144,6 +156,28 @@ public final class TrueSizeCheck {
             }
         }
         check(NbtIo.readCompressed(dir.resolve("level.dat"), NbtAccounter.unlimitedHeap()).toString().contains("terrain-diffusion-mc") == metre, "the level.dat of \"" + name + "\" " + (metre ? "names" : "does not name") + " this mod");
+    }
+
+    /** What the game has in its hands before it starts a world, made or opened. */
+    private static LevelDataAndDimensions.WorldDataAndGenSettings worldOf(boolean metre) {
+        DimensionType type = new DimensionType(false, true, false, false, 1, -64, metre ? 8192 : 384, 256, HolderSet.empty(), 0, new DimensionType.MonsterSettings(ConstantInt.of(0), 0),
+                DimensionType.Skybox.OVERWORLD, CardinalLighting.Type.DEFAULT, EnvironmentAttributeMap.EMPTY, HolderSet.empty(), Optional.empty());
+        var settings = new WorldGenSettings(new WorldOptions(1, false, false), new WorldDimensions(Map.of(LevelStem.OVERWORLD, new LevelStem(Holder.direct(type), null))));
+        var packs = new WorldDataConfiguration(new DataPackConfig(List.of("vanilla", "terrain-diffusion-mc:tall"), List.of()), FeatureFlags.DEFAULT_FLAGS);
+        var data = new PrimaryLevelData(new LevelSettings("w", GameType.CREATIVE, LevelSettings.DifficultySettings.DEFAULT, true, packs), PrimaryLevelData.SpecialWorldProperty.NONE, Lifecycle.stable());
+        return new LevelDataAndDimensions.WorldDataAndGenSettings(data, settings);
+    }
+
+    /** Whether the start of a server without a window ends where our change to it stands, between reading a world and writing it. No server is started: only that change is called. */
+    private static boolean serverStops(LevelDataAndDimensions.WorldDataAndGenSettings world, LevelStorageSource.LevelStorageAccess folder) throws Exception {
+        for (Method m : Class.forName("net.minecraft.server.Main").getDeclaredMethods()) if (m.getName().endsWith("terrainDiffusionMc$refuse")) {
+            m.setAccessible(true);
+            var ci = new org.spongepowered.asm.mixin.injection.callback.CallbackInfo("main", true);
+            var stem = new net.minecraft.server.WorldStem(new net.minecraft.server.packs.resources.MultiPackResourceManager(net.minecraft.server.packs.PackType.SERVER_DATA, List.of()), null, null, world);
+            m.invoke(null, new String[0], ci, stem, folder);
+            return ci.isCancelled();
+        }
+        return false;   // our change is not in it
     }
 
     private static String why(boolean on, String... mods) {
@@ -206,6 +240,61 @@ public final class TrueSizeCheck {
                 throw new IllegalStateException("the game opened a world without a window");
             }
             throw new IllegalStateException("openWorldCheckVersionCompatibility is not there any more");
+        }
+
+        /** Whether the button Create of the creation screen comes past the refusal ({@code stops}: whether it must not). */
+        static boolean makes(LevelDataAndDimensions.WorldDataAndGenSettings world, boolean stops) throws Exception {
+            Object screen = make(net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.class);
+            for (Method m : screen.getClass().getDeclaredMethods()) if (m.getName().equals("createWorldAndCleanup")) {
+                m.setAccessible(true);
+                try {
+                    m.invoke(screen, null, world, Optional.empty());
+                } catch (InvocationTargetException e) {
+                    boolean stopped = false;
+                    for (StackTraceElement f : e.getCause().getStackTrace()) stopped |= f.getMethodName().contains("terrainDiffusionMc$refuse");
+                    return stopped == stops;
+                }
+                throw new IllegalStateException("the game made a world without a window");
+            }
+            throw new IllegalStateException("createWorldAndCleanup is not there any more");
+        }
+
+        /** The switch for 1:1 on the page for new worlds, opened with 1:1 chosen before. There are no letters to write with here: the page breaks off after the switch, which is all this looks at. */
+        static String switchShows() throws Exception {
+            Class<?> c = com.github.xandergos.terraindiffusionmc.client.WorldScaleSettingsScreen.class;
+            Object page = make(c);
+            var button = net.minecraft.client.gui.components.CycleButton.onOffBuilder(true).create(0, 0, 100, 20, net.minecraft.network.chat.Component.empty(), (b, v) -> { });
+            set(page, "trueSize", true);
+            set(page, "planet", true);
+            set(page, "continents", com.github.xandergos.terraindiffusionmc.world.ContinentSize.EARTH);
+            set(page, "trueSizeButton", button);
+            Method m = c.getDeclaredMethod("refreshTrueSize");
+            m.setAccessible(true);
+            try {
+                m.invoke(page);
+            } catch (InvocationTargetException e) {
+                // (no letters)
+            }
+            if (button.active) return get(page, "trueSize").equals(true) && button.getValue() ? "on, for you to choose" : "off";
+            Object holder = null, text = null;
+            for (Class<?> k = button.getClass(); k != null && holder == null; k = k.getSuperclass())
+                for (var f : k.getDeclaredFields()) if (f.getType().getSimpleName().equals("WidgetTooltipHolder")) { f.setAccessible(true); holder = f.get(button); }
+            for (var f : holder.getClass().getDeclaredFields()) if (f.getType() == net.minecraft.client.gui.components.Tooltip.class) { f.setAccessible(true); text = f.get(holder); }
+            for (var f : text.getClass().getDeclaredFields()) if (f.getType() == net.minecraft.network.chat.Component.class && f.getName().equals("message")) { f.setAccessible(true); text = f.get(text); break; }
+            String key = ((net.minecraft.network.chat.contents.TranslatableContents) ((net.minecraft.network.chat.Component) text).getContents()).getKey();
+            return (get(page, "trueSize").equals(false) && !button.getValue() ? "off" : "on") + " and grey, " + key.replace("terrain-diffusion-mc.", "");
+        }
+
+        private static void set(Object o, String field, Object value) throws Exception {
+            var f = o.getClass().getDeclaredField(field);
+            f.setAccessible(true);
+            f.set(o, value);
+        }
+
+        private static Object get(Object o, String field) throws Exception {
+            var f = o.getClass().getDeclaredField(field);
+            f.setAccessible(true);
+            return f.get(o);
         }
 
         private static Object make(Class<?> c) throws Exception {

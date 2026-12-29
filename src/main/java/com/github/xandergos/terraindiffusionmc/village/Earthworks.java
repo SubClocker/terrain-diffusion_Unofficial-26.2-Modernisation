@@ -2,7 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Stonework;
-import java.util.ArrayDeque;
+import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -82,7 +82,7 @@ final class Earthworks {
         int[] base = new int[n], now = new int[n];
         byte[] run = new byte[n], far = new byte[n];
         boolean[] seen = new boolean[n], wall = new boolean[n], still = new boolean[n], way = new boolean[n], rail = new boolean[n];
-        ArrayDeque<Integer> q = new ArrayDeque<>();
+        IntArrayFIFOQueue q = new IntArrayFIFOQueue();
         for (int i = 0; i < n; i++) {
             byte k = l.kind[i];
             now[i] = ground(l, i);
@@ -90,10 +90,10 @@ final class Earthworks {
             seen[i] = true;
             base[i] = l.lv[i] >> 1;
             way[i] = k != Layout.PLOT;
-            q.add(i);
+            q.enqueue(i);
         }
         while (!q.isEmpty()) {
-            int i = q.poll(), x = i % t.w, z = i / t.w;
+            int i = q.dequeueInt(), x = i % t.w, z = i / t.w;
             if (far[i] >= REACH + 1) continue;
             for (int d = 0; d < 4; d++) {
                 int nx = x + DX[d], nz = z + DZ[d];
@@ -103,7 +103,7 @@ final class Earthworks {
                 seen[j] = true;
                 far[j] = (byte) (far[i] + 1);
                 way[j] = way[i];
-                q.add(j);
+                q.enqueue(j);
                 still[j] = still[i];
                 if (still[i]) continue;   // the ground is natural from here on, only looked at
                 int g = now[j], B = base[i], e = run[i] + 1, tread = far[i] == 0 ? way[i] ? 0 : 1 : 1;
@@ -199,18 +199,18 @@ final class Earthworks {
         int n = t.w * t.h;
         byte[] dist = new byte[n];
         int[] src = new int[n];
-        ArrayDeque<Integer> q = new ArrayDeque<>();
+        IntArrayFIFOQueue q = new IntArrayFIFOQueue();
         for (int i = 0; i < n; i++) {
             byte k = l.kind[i];
             src[i] = -1;
             if (k == Layout.NONE || k == Layout.VERGE || k == Layout.BANK || k == Layout.JETTY || k == Layout.BRIDGE || k == Layout.GARDEN || k == Layout.WALL || k == Layout.THING) continue;
             src[i] = i;
             dist[i] = 0;
-            q.add(i);
+            q.enqueue(i);
         }
         BlockState dirt = Blocks.DIRT.defaultBlockState(), stone = pal.rubble();
         while (!q.isEmpty()) {
-            int i = q.poll(), e = dist[i] + 1;
+            int i = q.dequeueInt(), e = dist[i] + 1;
             if (e > REACH) continue;
             int x = i % t.w, z = i / t.w, from = src[i], level = l.lv[from] >> 1;
             boolean wide = Layout.walk(l.kind[from]) && l.owner[from] > 0 && l.owner[from] < main.length && main[l.owner[from]];
@@ -259,7 +259,7 @@ final class Earthworks {
                         l.surface(wx, wz, null, null, dirt);
                     } else continue;
                 }
-                q.add(j);
+                q.enqueue(j);
             }
         }
         causeways(l, pal);

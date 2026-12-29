@@ -9,7 +9,10 @@ public final class StartProgress {
 
     public enum Stage {
         /** No world of this mod is open here. */
-        NONE, MODELS, PLANET_MAP, LAND
+        NONE, MODELS, PLANET_MAP,
+        /** A new world: where it is to begin, and all the land around that has to be known for it. */
+        SPAWN,
+        LAND
     }
 
     private static final AtomicInteger TILES = new AtomicInteger();
@@ -20,6 +23,11 @@ public final class StartProgress {
         if (now != Stage.LAND || stage == Stage.MODELS) TILES.set(0);
         since = System.nanoTime();
         stage = now;
+    }
+
+    /** A new world looks for the place to begin at ({@code true}), or has it. */
+    public static void spawn(boolean looking) {
+        if (stage != Stage.NONE) enter(looking ? Stage.SPAWN : Stage.LAND);
     }
 
     static void tileMade() {

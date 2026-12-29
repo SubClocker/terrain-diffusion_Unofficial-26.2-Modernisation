@@ -133,6 +133,20 @@ public final class TrueSize {
         return Here.OBSTACLE;
     }
 
+    /** What stands over the reason, and under it; {@code there}: whether the world exists already. */
+    public static Component title(boolean there) {
+        return Component.translatable(TEXT + (there ? "title" : "title_new"));
+    }
+
+    public static Component comfort(boolean there) {
+        return Component.translatable(TEXT + (there ? "untouched" : "not_made"));
+    }
+
+    /** The whole of it, for the log of a server without a window. */
+    public static Component refusal(boolean there) {
+        return Component.empty().append(title(there)).append(". ").append(obstacle()).append(" ").append(comfort(there));
+    }
+
     /** Whether the option is all that is missing: true if switching it on and starting the game again helps. */
     public static boolean onlySwitchedOff() {
         return !TallSwitch.ON && System.getProperty("td.cubic") == null && obstacle(true, FabricLoader.getInstance()::isModLoaded) == null;
