@@ -237,9 +237,10 @@ public final class SettlementAhead {
 
     /** Decides where a listed place stands and plans it if it is near (x, z). */
     static void plan(SettlementIndex.Placed listed, int x, int z) {
+        long begun = System.nanoTime();
         SettlementIndex.Placed p = SettlementIndex.onGround(listed);
         boolean known = !SettlementIndex.missed(), near = known && p != null && worth(p, x, z, 0);
-        if (near && SettlementPlanner.plan(p.s()).less) known = false;
+        if (near && SettlementPlanner.ahead(p.s(), begun).less) known = false;
         if (!known) SettlementIndex.miss();   // (the next new ground asks again)
         else if (p == null || near) DONE.add(listed.s().id());
     }

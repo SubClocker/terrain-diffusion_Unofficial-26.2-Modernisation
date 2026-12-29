@@ -88,7 +88,8 @@ settlement is laid out in the background, so that the ground there does not have
 finished terrain of the whole place, and making that takes longer than the planning, so it waits behind everything else
 that is asked of the terrain, also behind the distant view. When you get there first, it stands among the rest until it is
 through, and the ground waits as long as the plan still needs. The plan is the same either way. Before you get there, no
-map and no command tells of it.
+map and no command tells of it. Only the log has a line for each plan made this way ("Planned ahead of time: ..."), with the
+seconds it took and whether anybody waited for it.
 
 **The map of a settlement.** When a settlement is planned, a small map of it (its streets, houses and fields; 1 to 5 KB) is
 kept in `terrain-diffusion/settlement_maps` for the explorer. If the settlement is planned anew with more houses, the map
