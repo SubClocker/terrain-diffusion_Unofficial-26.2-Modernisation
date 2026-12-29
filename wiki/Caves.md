@@ -177,6 +177,10 @@ radius: Frantz and others 2021, *Geomorphology* 377 (49 caves), here from the du
 
 - **No passage crosses the edge of a cell of the river network**, every 7.68 km. Inside a cell, passages go from region to region.
 - **No river sinks into a cave.** Shafts and sinks are dry.
+- **Clouds inside.** The game draws its clouds as one flat layer, 129 to 133 blocks above the sea, and draws it in every
+  hollow of a mountain as well. A passage at that height has sheets of cloud in it.
+- **Cliffs are drawn after the caves are planned.** On steep rock the ground of the finished world can lie up to 4 blocks lower than the
+  caves reckon with, mostly 1 (seen on one mountainside), so a roof there can be thinner by as much.
 - **No springs in the walls.** The game puts single blocks of flowing water and lava into the walls of caves; these caves have none.
   Lava is found in the game's underground lava lakes, at the same depths as before ([[Terrain and Scales]]).
 - **The biome *Lava Tubes* has no caves of its own** in such a world, only its tubes at the surface.
