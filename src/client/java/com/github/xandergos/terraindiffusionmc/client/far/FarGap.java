@@ -93,14 +93,28 @@ final class FarGap {
         }
     }
 
-    /** How much is still seen of what lies at a place (from the eye), as the pack's programs work it out: 1 all, 0 nothing. */
+    /** How much is still drawn of what lies at a place (from the eye), as the pack's programs work it out: 1 all, 0 nothing. */
     static float seen(float[] gaps, double dx, double dz) {
-        double a = Math.atan2(dz, dx) * WAYS / (2 * Math.PI), f = Math.floor(a), t = a - f;
-        double g = (1 - t) * gaps[Math.floorMod((int) f, WAYS)] + t * gaps[Math.floorMod((int) f + 1, WAYS)];
-        double u = Math.clamp((Math.hypot(dx, dz) * g - FADE) / (1 - FADE), 0, 1);
-        return (float) (1 - u * u * (3 - 2 * u));
+        return 1 - step(FADE, 1, way(gaps, dx, dz));
     }
 
-    /** From this part of the way to the gap on the land fades (td_photon_far_haze has the same number). */
-    static final double FADE = 0.7;
+    /** How much of its colour is that of the air: 0 nothing, 1 all. */
+    static float dim(float[] gaps, double dx, double dz) {
+        return step(DIM, DIMMED, way(gaps, dx, dz));
+    }
+
+    /** The part of the way to the gap in that direction. */
+    private static double way(float[] gaps, double dx, double dz) {
+        double a = Math.atan2(dz, dx) * WAYS / (2 * Math.PI), f = Math.floor(a), t = a - f;
+        double g = (1 - t) * gaps[Math.floorMod((int) f, WAYS)] + t * gaps[Math.floorMod((int) f + 1, WAYS)];
+        return Math.hypot(dx, dz) * g;
+    }
+
+    private static float step(double from, double to, double at) {
+        double u = Math.clamp((at - from) / (to - from), 0, 1);
+        return (float) (u * u * (3 - 2 * u));
+    }
+
+    /** From this part of the way to the gap on the land goes point by point; its colour turns into the air's between these two (td_photon_far_haze has the same numbers). */
+    static final double FADE = 0.9, DIM = 0.5, DIMMED = 0.92;
 }

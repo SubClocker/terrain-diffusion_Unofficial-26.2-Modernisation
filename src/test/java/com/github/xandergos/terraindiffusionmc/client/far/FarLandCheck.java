@@ -77,7 +77,7 @@ public final class FarLandCheck {
         int hidden = lit(gaps);
         rings[2].whole[8 * FarRing.PATCHES + 8] = true;
         java.util.Random random = new java.util.Random(4);
-        int behind = 0, before = 0, seen = 0, gone = 0, planted = 0;
+        int behind = 0, before = 0, seen = 0, gone = 0, planted = 0, thin = 0, thinner = 0;
         for (int t = 0; t < 400; t++) {
             FarRing g = rings[1 + random.nextInt(2)];
             int a = random.nextInt(FarRing.PATCHES), b = random.nextInt(FarRing.PATCHES), k = a * FarRing.PATCHES + b;
@@ -92,24 +92,31 @@ public final class FarLandCheck {
                 if (FarGap.seen(gaps, px * far, pz * far) > 0.02) seen++;
                 // (planted: the same looked for in the opposite direction)
                 if (FarGap.seen(gaps, -px * far, -pz * far) > 0.02) planted++;
-                double near = 0.6 * Math.max(0, Math.hypot(px, pz) - 1.5 * g.cell * FarRing.PATCH) / Math.hypot(px, pz);
+                double near = 0.5 * Math.max(0, Math.hypot(px, pz) - 1.5 * g.cell * FarRing.PATCH) / Math.hypot(px, pz);
                 before++;
-                if (FarGap.seen(gaps, px * near, pz * near) < 1) gone++;
+                if (FarGap.seen(gaps, px * near, pz * near) < 1 || FarGap.dim(gaps, px * near, pz * near) > 0) gone++;
+                // (where the points begin nearly all of the colour is the air's: no half of a mountain is to be seen through)
+                for (double e = 0.05; e < 1.5; e += 0.01) {
+                    float d = FarGap.seen(gaps, px * e, pz * e), c = FarGap.dim(gaps, px * e, pz * e);
+                    if (d < 1 && c < 0.95) thin++;
+                    if (d < 0.7 && FarGap.dim(gaps, px * e * 0.8, pz * e * 0.8) < 0.95) thinner++;
+                }
             }
             g.whole[k] = true;
         }
-        System.out.printf("haze: directions with a gap where none is %d, where a ring further in covers it %d; of %d places in or behind a gap %d still seen, of %d places well before it %d faded; planted, looked for on the other side: %d still seen%n",
-                none, hidden, behind, seen, before, gone, planted);
+        System.out.printf("haze: directions with a gap where none is %d, where a ring further in covers it %d; of %d places in or behind a gap %d still seen, of %d places well before it %d faded, %d places drawn in points before their colour is the air's; planted, looked for on the other side: %d still seen, the colour a fifth of the way late: %d%n",
+                none, hidden, behind, seen, before, gone, thin, planted, thinner);
         check(none == 0 && hidden == 0, "haze without a gap");
         check(behind > 5000 && seen == 0 && gone == 0, "haze at a gap");
-        check(planted > 5000, "planted haze");
+        check(thin == 0, "land in points that has its own colour");
+        check(planted > 5000 && thinner > 5000, "planted haze");
         String pack = "";
         try (var in = FarLandCheck.class.getResourceAsStream("/td_shaders/photon/td_photon_far_haze.glsl")) {
             pack = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         } catch (java.io.IOException | NullPointerException e) {
             System.out.println("the pack's haze cannot be read: " + e);
         }
-        check(pack.contains("smoothstep(" + FarGap.FADE + ", 1.0, length(at) * td_far_gap(at))") && pack.contains("(" + FarGap.WAYS + ".0 / 6.28318530718)"), "the pack's haze is another one");
+        check(pack.contains("smoothstep(" + FarGap.FADE + ", 1.0, length(at) * td_far_gap(at))") && pack.contains("smoothstep(" + FarGap.DIM + ", " + FarGap.DIMMED + ", length(at) * td_far_gap(at))") && pack.contains("(" + FarGap.WAYS + ".0 / 6.28318530718)"), "the pack's haze is another one");
     }
 
     private static int lit(float[] gaps) {

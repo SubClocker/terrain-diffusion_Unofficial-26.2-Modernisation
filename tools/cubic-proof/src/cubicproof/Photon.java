@@ -314,6 +314,93 @@ final class Photon {
         Real.result();
     }
 
+    /**
+     * -Dtd.run=first -Dtd.haze=true: a new world just begun, its distant tiles still to be made by the models. Where ground is missing by direction, pictures from over the start towards the nearest and the farthest
+     * gap, two in a row while the eye turns, one from the ground, and the first again when more tiles have come or the time is up; when each tile came. Until -Dtd.until=seconds after the program's start.
+     */
+    static void first(ClientGameTestContext ctx, TestSingleplayerContext sp, BlockPos spawn, long begun) {
+        first = begun;
+        long until = java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime() + Integer.getInteger("td.until", 2_000) * 1000L;
+        Real.small(ctx, true);
+        for (String c : new String[]{"weather clear", "gamemode spectator @a"}) sp.getServer().runCommand(c);
+        int ground = Peak.ground(sp, spawn.getX(), spawn.getZ());
+        double[] up = {spawn.getX(), ground + Integer.getInteger("td.up", 1_500), spawn.getZ(), 0, 10}, low = {spawn.getX(), ground + 1, spawn.getZ(), 0, 0};
+        fly(ctx, sp, up);
+        packDraws(ctx);
+        tiles(ctx);
+        float[] gaps = gaps(ctx);
+        int near = 0, far = 0, any = 0;
+        for (int k = 0; k < gaps.length; k++) {
+            if (gaps[k] > gaps[near]) near = k;
+            if (gaps[k] < gaps[far]) far = k;
+            if (gaps[k] > 0) any++;
+        }
+        Real.must(any > 0, "ground is missing in " + any + " of " + gaps.length + " directions while the tiles are made; if in none, nothing is shown here");
+        // (direction k is atan2(z, x); the game's turn 0 looks along z, 90 against x)
+        double[] turns = {Math.floorMod((int) Math.round(near * 360.0 / gaps.length - 90), 360), Math.floorMod((int) Math.round(far * 360.0 / gaps.length - 90), 360)};
+        up[3] = turns[0];
+        look(ctx, sp, up, "first_up_nearest_gap");
+        Real.small(ctx, false);
+        for (int q = 0; q < 14; q++) {
+            float turn = (float) (turns[0] - 28 + 2 * q);
+            ctx.runOnClient(mc -> mc.player.setYRot(turn));
+            ctx.waitTicks(1);
+            if (q >= 12) Proof.say("picture " + ctx.takeScreenshot("photon_" + Real.clock() + "_turning_" + (q - 11)) + " while the eye turns by 2 degrees a picture, turn " + turn);
+        }
+        Real.small(ctx, true);
+        up[3] = turns[1];
+        look(ctx, sp, up, "first_up_farthest_gap");
+        low[3] = turns[0];
+        look(ctx, sp, low, "first_on_the_ground");
+        int made = seen.size();
+        while (System.currentTimeMillis() < until - 100_000 && seen.size() < made + 6) {
+            tiles(ctx);
+            ctx.waitTicks(10);
+        }
+        Proof.say(String.format(Locale.ROOT, "TILES: %d came since the first pictures", seen.size() - made));
+        gaps(ctx);
+        up[3] = turns[0];
+        look(ctx, sp, up, "later_up_the_same_way");
+        ends(ctx);
+    }
+
+    /** When the button was pressed that made the world. */
+    private static long first;
+
+    private static void look(ClientGameTestContext ctx, TestSingleplayerContext sp, double[] p, String name) {
+        fly(ctx, sp, p);
+        sp.getServer().runCommand("time set " + Real.light(ctx, p[0], p[2], p[3]));
+        ctx.waitTicks(40);
+        tiles(ctx);
+        Proof.say(String.format(Locale.ROOT, "%.0f s after the press of the button, before %s: %s", (System.nanoTime() - first) / 1e9, name, land(ctx)));
+        Real.small(ctx, false);
+        picture(ctx, name, p, LEAST);
+        Real.small(ctx, true);
+    }
+
+    /** Where the distant land's ground is missing now, by direction: as FarIris tells the pack. */
+    private static float[] gaps(ClientGameTestContext ctx) {
+        float[] g = ctx.computeOnClient(mc -> ((float[]) get(get(null, of("com.github.xandergos.terraindiffusionmc.client.far.FarIris"), "gap"), of("com.github.xandergos.terraindiffusionmc.client.far.FarGap"), "wanted")).clone());
+        StringBuilder b = new StringBuilder("GAPS from east over south, km:");
+        for (float v : g) b.append(v == 0 ? " -" : String.format(Locale.ROOT, " %.1f", 1 / v / 1000));
+        Proof.say(b.toString());
+        return g;
+    }
+
+    private static final Set<Long> seen = new HashSet<>();
+
+    /** Writes down the tiles that have come since the last look. */
+    @SuppressWarnings("unchecked")
+    private static void tiles(ClientGameTestContext ctx) {
+        Set<Long> now = ctx.computeOnClient(mc -> {
+            Object l = get(null, view(), "land");
+            return l == null ? new HashSet<Long>() : new HashSet<>(((Map<Long, ?>) get(l, l.getClass(), "tiles")).keySet());
+        });
+        int[] levels = new int[16];
+        for (long id : now) if (seen.add(id)) levels[(int) (id >>> 56) & 15]++;
+        for (int k = 0; k < 16; k++) if (levels[k] > 0) Proof.say(String.format(Locale.ROOT, "TILE: %d of %s by %.0f s after the press of the button, %d in all", levels[k], k == 8 ? "coarse cells" : (30 << k) + " m", (System.nanoTime() - first) / 1e9, seen.size()));
+    }
+
     private static void packDraws(ClientGameTestContext ctx) {
         long t = System.nanoTime();
         pack(ctx, true);

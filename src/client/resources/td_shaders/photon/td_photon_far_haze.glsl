@@ -3,7 +3,8 @@
 
 /*
  * Haze where the ground of the mod's own distant land is not made yet (client/far/FarGap): the land in front of such a place
- * fades into it and nothing behind it is drawn. What is left is the sky, and there the pack's own horizon goes on downwards.
+ * takes on the colour of the air there more and more, as far mountains do, the last of it goes in a pattern of points, and
+ * nothing behind it is drawn. What is left is the sky, and there the pack's own horizon goes on downwards.
  */
 
 // 1 / distance (blocks) from the eye to the nearest missing ground, by direction, 0 where there is none: 64 of them, atan(z, x) = 2 pi k / 64
@@ -24,9 +25,14 @@ float td_far_gap(vec2 at) {
     return mix(td_far_gap_of(int(k)), td_far_gap_of(int(k) + 1), a - k);
 }
 
-// How much is still seen of what lies at a place (x, z from the eye). (FarGap.FADE)
+// How much of what lies at a place (x, z from the eye) is still drawn. (FarGap.FADE)
 float td_far_seen(vec2 at) {
-    return 1.0 - smoothstep(0.7, 1.0, length(at) * td_far_gap(at));
+    return 1.0 - smoothstep(0.9, 1.0, length(at) * td_far_gap(at));
+}
+
+// How much of its colour is that of the air: from half the way to the gap on, all of it where the points begin. (FarGap.DIM)
+float td_far_dim(vec2 at) {
+    return smoothstep(0.5, 0.92, length(at) * td_far_gap(at));
 }
 
 // How much of the sky in a direction is haze: all of it under the horizon, less and less up to 4 degrees over it.

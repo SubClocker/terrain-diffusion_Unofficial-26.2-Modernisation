@@ -77,7 +77,9 @@ final class First {
         Proof.say(search.end());
         Proof.say(String.format(Locale.ROOT, "FIRST: in the world after %.0f s from the press of the button; %d tiles, %d runs of the models, %.0f s in them; %s", (System.nanoTime() - t) / 1e9, StartProgress.tilesMade(), OnnxModel.totalRuns() - runs, OnnxModel.totalRunNanos() / 1e9, Live.memory()));
         // (models that were ready before the button was pressed are nothing to wait for: then there is no line about them)
-        Real.must(seen.contains(StartProgress.Stage.PLANET_MAP) && seen.contains(StartProgress.Stage.LAND), "the loading line: it spoke of " + seen + (seen.contains(StartProgress.Stage.MODELS) ? "" : "; the models were ready before the button was pressed"));
+        Proof.say(LoadingLine.said());
+        // (the server's thread is waited for while it opens a world: only the drawing itself can tell what stood there)
+        Real.must(LoadingLine.ran("spawn", 60, 10), "the loading line speaks of the place to begin, and its seconds run: at least 60 times another number, never the same for 10 s");
         net.minecraft.client.server.IntegratedServer server = ctx.computeOnClient(Minecraft::getSingleplayerServer);
         Path save = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toAbsolutePath().normalize();
         Map<Long, SavedColumns.Column> last;
@@ -100,6 +102,14 @@ final class First {
             }
             walk(ctx, sp, at);
             Worlds.quiet(sp);
+            if (Boolean.getBoolean("td.haze")) { // (the distant view while its tiles are being made, with Photon; nothing after it)
+                ctx.getInput().resizeWindow(size[0], size[1]);
+                ctx.waitTicks(3);
+                Photon.first(ctx, sp, spawn, t);
+                Real.result();
+                Proof.say("END of the test at " + Real.clock());
+                return;
+            }
             ctx.getInput().resizeWindow(size[0], size[1]); // (from here on the tests' own way with the window: it keeps the size it finds first)
             ctx.waitTicks(3);
             Real.small(ctx, true);
