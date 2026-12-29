@@ -57,7 +57,11 @@ public class ClimateBehindCheck {
                 boolean tile = f.get(null).getClass().getSimpleName().equals("Tile");
                 if (!tile && player[0] == null) {
                     (player[0] = new Thread(() -> LocalTerrainProvider.getInstance().fetchHeightmap(40_000, 40_000, 40_128, 40_128))).start();
-                    for (int k = 0; k < 1000 && queue.getQueue().isEmpty(); k++) Thread.sleep(5);
+                    // (his tile itself: the deltas' look ahead may stand in the queue already, and nothing gives way to that)
+                    for (int k = 0; !(queue.getQueue().peek() instanceof Runnable r && r.getClass().getSimpleName().equals("Tile")); k++) {
+                        if (k == 12_000) throw new IllegalStateException("the player's tile never came into the queue");
+                        Thread.sleep(5);
+                    }
                 }
                 was.run();
                 order.add(tile ? 'T' : 'w');

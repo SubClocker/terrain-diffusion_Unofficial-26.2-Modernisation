@@ -21,8 +21,36 @@ public final class FarLandCheck {
     public static void main(String[] args) {
         for (double metresPerBlock : new double[]{3.75, 1}) run(metresPerBlock);
         borders();
+        rim();
         System.out.println(failed == 0 ? "PASS" : "FAIL: " + failed);
         if (failed > 0) System.exit(1);
+    }
+
+    /**
+     * A ring full of narrow rivers, which are painted on ground raised to them, inside one with a valley 50 m deeper: where the ground
+     * goes over into the valley no water may stand over it. A lake that both rings have stays.
+     */
+    private static void rim() {
+        int n = N * N, over = 0, lake = 0, planted = 0;
+        float[] low = new float[n], high = new float[n], river = new float[n], bed = new float[n];
+        Arrays.fill(low, 50);
+        Arrays.fill(high, 100.3f);
+        Arrays.fill(river, 100);
+        Arrays.fill(bed, 95);
+        FarRing outer = new FarRing(-256, -256, 60), dry = new FarRing(-256, -256, 30), wet = new FarRing(-256, -256, 30), outerLake = new FarRing(-256, -256, 60);
+        outer.join(low, FarRing.sea(), new int[n], null);
+        dry.join(high, river, new int[n], outer);
+        outerLake.join(bed, river, new int[n], null);
+        wet.join(bed, river, new int[n], outerLake);
+        for (int k = 0; k < n; k++) {
+            if (dry.water[k] > dry.height[k]) over++;
+            // (the fault itself, planted: the water left at its own height wherever the ground goes)
+            if (river[k] > dry.height[k]) planted++;
+            if (wet.water[k] == 100 && wet.height[k] == 95) lake++;
+        }
+        String said = "where a ring goes over into the next: " + over + " corners with a painted river's water over the ground, " + (n - lake) + " of " + n + " corners of a lake lost; planted, the water left as it was: " + planted + " corners found";
+        System.out.println(said);
+        if (over > 0 || lake < n || planted == 0) failed++;
     }
 
     /** Round lakes of this radius (m) every so far, those on dry land; their beds are flat, so deep. */
