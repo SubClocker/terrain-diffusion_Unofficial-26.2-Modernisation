@@ -112,7 +112,45 @@ final class FarTops {
         while (rise < want) rise *= 2;
         double top = Math.floor(ground / rise + 0.5) * rise;
         top = ground > water ? Math.max(top, Math.floor(water) + 1) : Math.min(top, Math.ceil(water) - 1);
+        crown[0] = crown[1] = 0;
+        if (ring.wood != null && ground > water) {
+            woods(x + 0.5 * s, z + 0.5 * s, s);
+            top += Math.rint(crown[0]);
+        }
         return (short) Math.max(NONE + 1, Math.min(Short.MAX_VALUE, top));
+    }
+
+    /** What {@link FarWoods#at} said of the block of the last {@link #top}, and the corner of the cell whose trees they are. */
+    private final double[] crown = new double[3];
+    private int stand;
+
+    /** The trees of a block, those of the four corners around by their shares: a wood ends little by little. */
+    private void woods(double x, double z, double wide) {
+        FarWoods.Trees trees = ring.paint.trees();
+        double cover = 0, high = 0, most = 0;
+        for (int q = 0; q < 4; q++) {
+            int c = k + (q & 1) + (q >> 1) * FarRing.CORNERS;
+            double of = ((q & 1) == 0 ? 1 - u : u) * ((q & 2) == 0 ? 1 - v : v) * FarWoods.cover(trees, ring.wood[c]);
+            cover += of;
+            high += of * trees.high()[FarWoods.biome(ring.wood[c])];
+            if (of <= most) continue;
+            most = of;
+            stand = c;
+        }
+        if (cover > 0) FarWoods.at(x, z, wide, cover, high / cover, crown);
+    }
+
+    /** The colour of a block among trees: its crown, or the ground between them in their shade. */
+    private int among(int ground) {
+        FarColours.Paint p = ring.paint;
+        int wood = ring.wood[stand], b = FarWoods.biome(wood), leaves = p.trees().crown()[b], floor = p.trees().floor()[b];
+        // (no crown was seen yet: the biome's colour from above has the shade of a wood in it already)
+        double light = crown[2] / (leaves < 0 ? 0.75 : 1);
+        int c = leaves < 0 ? ground : FarLand.whiten(leaves, p.snow(), FarWoods.snow(wood)), g = floor < 0 ? ground : FarLand.whiten(floor, p.snow(), FarWoods.snow(wood));
+        double shade = 0.75;
+        float[] sum = new float[3];
+        for (int k = 0; k < 3; k++) sum[k] = (float) (crown[1] * light * FarColours.linear(c >> 16 - 8 * k) + (1 - crown[1]) * shade * FarColours.linear(g >> 16 - 8 * k));
+        return ground & 0xff000000 | FarColours.pack(sum[0], sum[1], sum[2]);
     }
 
     /**
@@ -193,7 +231,8 @@ final class FarTops {
                     continue;
                 }
                 tops.put(top).put(under(size)).put(wider).put(slope());
-                looks.put(look());
+                int seen = look();
+                looks.put(crown[0] > 0 || crown[1] > 0 ? among(seen) : seen);
             }
         }
     }
@@ -252,7 +291,7 @@ final class FarTops {
                             for (int r = a * CELLS; r <= (a + 1) * CELLS; r++) {
                                 for (int c = b * CELLS, k = r * FarRing.CORNERS + c; c <= (b + 1) * CELLS; c++, k++) {
                                     lo = Math.min(lo, of.height[k]);
-                                    hi = Math.max(hi, Math.max(of.height[k], of.water[k]));
+                                    hi = Math.max(hi, Math.max(of.height[k] + of.trees(k), of.water[k]));
                                 }
                             }
                         }

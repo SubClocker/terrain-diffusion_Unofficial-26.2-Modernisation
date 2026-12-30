@@ -41,6 +41,10 @@ final class FarRing {
     /** The corners with ground that stands in for this ring's own, 0 where it is its own; null: all of it is. */
     byte[] standing;
 
+    /** What tells of the trees at each corner ({@link FarWoods#pack}), and with what they are painted; null without any. */
+    int[] wood;
+    FarColours.Paint paint;
+
     FarRing(int i0, int j0, double cell) {
         this.i0 = i0;
         this.j0 = j0;
@@ -71,7 +75,7 @@ final class FarRing {
                             continue;
                         }
                         low[k] = Math.min(low[k], h);
-                        high[k] = Math.max(high[k], Math.max(h, w));
+                        high[k] = Math.max(high[k], Math.max(h + trees(r * CORNERS + c), w));
                         wet[k] |= w > h;
                     }
                 }
@@ -81,7 +85,7 @@ final class FarRing {
 
     /** The height as the drawing takes it: at the edge of what is there, where only the light on its neighbours asks for it, their mean. */
     float lit(int k) {
-        if (!Float.isNaN(height[k])) return height[k];
+        if (!Float.isNaN(height[k])) return height[k] + wood(k);
         int r = k / CORNERS, c = k % CORNERS, n = 0;
         float sum = 0;
         for (int i = Math.max(0, r - 1); i <= Math.min(CELLS, r + 1); i++) {
@@ -93,6 +97,14 @@ final class FarRing {
             }
         }
         return n == 0 ? 0 : sum / n;
+    }
+
+    /** How high the wood stands on average over a corner, a little higher or lower at each: the smooth land is drawn at its top. */
+    private float wood(int k) {
+        if (wood == null || water[k] > height[k]) return 0;
+        double cover = FarWoods.cover(paint.trees(), wood[k]);
+        // (by the corner's place in the world, so that two rings have the same there)
+        return cover < 0.01 ? 0 : (float) (cover * paint.trees().high()[FarWoods.biome(wood[k])] * FarWoods.uneven((j0 + k % CORNERS) * cell, (i0 + k / CORNERS) * cell));
     }
 
     /** Whether the ring inside this one covers the patch (row a, column b). */
@@ -136,6 +148,23 @@ final class FarRing {
             }
         }
         bounds();
+    }
+
+    /** The trees of this ring, towards its edge those of the next one out. */
+    void woods(int[] own, FarColours.Paint paint, FarRing outer) {
+        this.paint = paint;
+        if (paint == null) return;
+        wood = own.clone();
+        if (outer == null || outer.wood == null) return;
+        for (int r = 0, k = 0; r < CORNERS; r++) {
+            int er = Math.min(r, CELLS - r);
+            for (int c = 0; c < CORNERS; c++, k++) if (Math.min(er, Math.min(c, CELLS - c)) < JOIN / 2) wood[k] = outer.wood[outer.nearest(i0 + r, j0 + c)];
+        }
+    }
+
+    /** How high trees may stand over a corner (blocks). */
+    float trees(int k) {
+        return wood == null || FarWoods.cover(paint.trees(), wood[k]) < 0.01 ? 0 : 1.2f * paint.trees().high()[FarWoods.biome(wood[k])] + 1;
     }
 
     /** The ground or water of this ring at a corner of the ring inside it (counted in its cells): there every second one is on this ring's lines. */

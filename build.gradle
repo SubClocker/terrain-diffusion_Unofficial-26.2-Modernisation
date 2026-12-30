@@ -961,6 +961,15 @@ def farBlocksCheck = tasks.register('farBlocksCheck', JavaExec) {
 }
 check.dependsOn farBlocksCheck
 
+def farWoodsCheck = tasks.register('farWoodsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the distant woods are thinner or thicker than their biomes, stand on water or rock, or change.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.far.FarWoodsCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn farWoodsCheck
+
 // One tile asked for ahead of a player and by the plan of a settlement: neither holds up what the game waits for, nor loses it by the other (a minute of computing; see the class).
 def comingCheck = tasks.register('comingCheck', JavaExec) {
     group = 'verification'

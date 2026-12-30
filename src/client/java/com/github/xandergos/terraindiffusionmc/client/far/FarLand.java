@@ -92,6 +92,9 @@ final class FarLand {
     /** Where the ground of each ring is to be, and where it is on the way there (before the rings are joined); NaN where there is none. */
     private final float[][] target = new float[RINGS][], shown = new float[RINGS][];
     private final int[][] colour = new int[RINGS][];
+    /** The trees ({@link FarWoods#pack}), and the paint they were made with. */
+    private final int[][] wood = new int[RINGS][];
+    private final FarColours.Paint[] painted = new FarColours.Paint[RINGS];
     /** The water's surface ({@link FarRing#water}). */
     private final float[][] water = new float[RINGS][];
     /** Where coarser ground stands in for the ring's own ({@link FarRing#standing}): as the ground is to be, and as it is shown. */
@@ -312,9 +315,10 @@ final class FarLand {
             boolean same = !moved && before.length > 0 && (outer == null || outer == before[r + 1]);
             if ((anew >> r & 1) != 0 || target[r] == null) {
                 float[] h = new float[n * n], w = FarRing.sea();
-                int[] c = new int[n * n];
+                int[] c = new int[n * n], trees = new int[n * n];
+                FarColours.Paint with = paint;
                 byte[] s = new byte[n * n], old = standing[r];
-                fill(r, h, w, c, s);
+                fill(r, h, w, c, trees, s, with);
                 if (!Arrays.equals(h, target[r])) left[r] = CHANGE;
                 standIn[r] = s;
                 // (until the finer ground has taken its place the coarser one is what is seen)
@@ -323,10 +327,12 @@ final class FarLand {
                     standing[r] = s.clone();
                     for (int k = 0; k < s.length; k++) standing[r][k] = (byte) Math.max(s[k], old[k]);
                 }
-                same &= left[r] == 0 && Arrays.equals(w, water[r]) && Arrays.equals(c, colour[r]);
+                same &= left[r] == 0 && Arrays.equals(w, water[r]) && Arrays.equals(c, colour[r]) && Arrays.equals(trees, wood[r]) && with == painted[r];
                 target[r] = h;
                 water[r] = w;
                 colour[r] = c;
+                wood[r] = trees;
+                painted[r] = with;
             }
             if (moved) left[r] = CHANGE;
             if (shown[r] == null) shown[r] = target[r].clone();
@@ -340,6 +346,7 @@ final class FarLand {
                 continue;
             }
             ring.standing = any(standing[r]) ? standing[r] : null;
+            ring.woods(wood[r], painted[r], outer);
             ring.join(shown[r], over(water[r], shown[r], target[r]), colour[r], outer);
             now[r] = ring;
         }
@@ -414,10 +421,9 @@ final class FarLand {
      * the coarser one under it within {@link #BLEND} from where it ends. Without the smooth ground there is nothing (NaN), so no
      * tile ever ends in the open or against another one of a different height; only the open sea is known without it.
      */
-    private void fill(int ring, float[] height, float[] water, int[] colour, byte[] standing) {
+    private void fill(int ring, float[] height, float[] water, int[] colour, int[] wood, byte[] standing, FarColours.Paint colours) {
         int n = FarRing.CORNERS;
         // (the coarse cells only where the rings of real ground end)
-        FarColours.Paint colours = paint;
         Sampler under = new Sampler(ring > REAL ? FarGround.COARSE : REAL, colours);
         Sampler rough = ring > REAL ? null : new Sampler(FarGround.COARSE, colours);
         Sampler[] over = new Sampler[Math.max(0, REAL - ring)];
@@ -437,6 +443,7 @@ final class FarLand {
                         rough.read(pi, pj, this, white, cold);
                         height[k] = rough.ground;
                         colour[k] = rough.colour;
+                        wood[k] = rough.wood;
                     }
                     continue;
                 }
@@ -462,13 +469,14 @@ final class FarLand {
                 }
                 height[k] = Float.isNaN(level) ? top : h;
                 colour[k] = Float.isNaN(level) ? above : seen;
+                wood[k] = top > h + 0.01f && Float.isNaN(level) ? 0 : s.wood;
                 if (!Float.isNaN(level)) water[k] = level;
             }
         }
     }
 
     /** Ground under snow; woods hold less of it in view (shares as on the explorer's satellite map). */
-    private static int whiten(int colour, int snow, double share) {
+    static int whiten(int colour, int snow, double share) {
         double dark = 0.3 * (colour >> 16 & 255) + 0.59 * (colour >> 8 & 255) + 0.11 * (colour & 255);
         float w = (float) (share * (dark < 0.22 * 255 ? 0.45 : 0.92)), g = 1 - w;
         return colour & 0xff000000 | FarColours.pack(g * FarColours.linear(colour >> 16) + w * FarColours.linear(snow >> 16),
@@ -523,6 +531,8 @@ final class FarLand {
         /** The ground and, NaN where there is none, the water's surface (blocks over the sea); the colour, with what lies there. */
         float ground, level;
         int colour;
+        /** The trees there ({@link FarWoods#pack}). */
+        int wood;
 
         Sampler(int level, FarColours.Paint paint) {
             this.paint = paint;
@@ -586,20 +596,30 @@ final class FarLand {
         /** The ground at a place it {@link #covers}, with its water and its colour under the snow of now. */
         void read(double pi, double pj, FarLand land, FarSnow white, Cold cold) {
             at(pi, pj, land);
-            if (!dry) return;
+            if (!dry) {
+                wood = 0;
+                return;
+            }
             // (steep ground is rock, and no snow lies there: the rule of the blocks)
             double metre = land.world.metresPerPixel(), bare = FarSlope.bare(size, slope / metre);
             if (bare > 0.01) colour = FarRing.mix(colour, FarRing.SOFT << 24 | (paint == null ? FarColours.ROCK : paint.rock()), bare);
+            wood = FarWoods.pack(biome, Math.max(bare, Math.min(1, 3 * wetness)), 0);
             if (white == null) return;
             double part = (1 - bare) * white.cover(pj * metre, pi * metre, metres, cold.at(pi, pj));
+            wood = FarWoods.pack(biome, Math.max(bare, Math.min(1, 3 * wetness)), part);
             if (part > 0.01) colour = whiten(colour, paint == null ? FarColours.SNOW : paint.snow(), part);
         }
+
+        /** The biome (0: not known), and the share of the ground under water. */
+        private int biome;
+        private double wetness;
 
         private void at(double pi, double pj, FarLand land) {
             double u = pi / step - 0.5, v = pj / step - 0.5;
             int i = (int) Math.floor(u), j = (int) Math.floor(v);
             double fu = u - i, fv = v - j, h = 0, down = 0, right = 0;
             int c = -1;
+            biome = 0;
             // how much of the land here is under water, how much in the wider square around, and the water's surface
             double near = -1, wet = 0, wide = 0, top = 0, has = 0;
             for (int a = -1; a < 3; a++) {
@@ -624,13 +644,15 @@ final class FarLand {
                     // (the colour of dry land, if there is some)
                     if (w * (1.01 - under) > near + 1e-9 && t.colour()[p] >= 0) {
                         near = w * (1.01 - under);
-                        c = paint == null ? t.colour()[p] : paint.of(t.biome() == null ? -1 : t.biome()[p] & 255, t.colour()[p]);
+                        biome = t.biome() != null ? t.biome()[p] & 255 : paint == null ? 0 : paint.guess(t.colour()[p]);
+                        c = paint == null ? t.colour()[p] : paint.of(biome == 0 ? -1 : biome, t.colour()[p]);
                     }
                 }
             }
             metres = h;
             slope = Math.hypot(down, right) / step;
             dry = h > 0 && wet < 0.5;
+            wetness = wet;
             double ground = land.world.blocksOverSea(h);
             level = Float.NaN;
             int seen = h <= 0 || c < 0 ? BED : c;
