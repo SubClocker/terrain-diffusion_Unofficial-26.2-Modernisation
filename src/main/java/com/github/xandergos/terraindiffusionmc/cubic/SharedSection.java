@@ -167,8 +167,9 @@ public final class SharedSection extends LevelChunkSection {
         return good().ownCopy();
     }
 
+    /** Not with the game's own copy: the mod Lithium counts the blocks of a section where they are counted by the game, and would find no counts in a copy. */
     private LevelChunkSection ownCopy() {
-        return super.copy();
+        return new LevelChunkSection(super.getStates().copy(), super.getBiomes().copy());
     }
 
     /** Puts a section into a column that other threads may be reading. */
