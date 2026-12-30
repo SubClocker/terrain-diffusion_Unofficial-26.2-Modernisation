@@ -141,7 +141,7 @@ final class FarTops {
     }
 
     /** So much of the snow is seen on a crown: it lies on top of it, and its sides stay green. */
-    private static final double SNOWY = 0.4;
+    private static final double SNOWY = 0.15;
 
     /** The colour of a block among trees: its crown, or the ground between them in their shade. */
     private int among(int ground) {

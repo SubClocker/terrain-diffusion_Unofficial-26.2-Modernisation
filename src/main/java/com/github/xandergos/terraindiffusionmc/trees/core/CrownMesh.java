@@ -227,7 +227,8 @@ public final class CrownMesh {
             // direction of growth: out below, up at the top
             float up = Math.min(0.98f, k.upright + (1 - k.upright) * (float) Math.pow(f, 1.6)), o = (float) Math.sqrt(1 - up * up);
             float gx = cx * o + 0.35f * (rnd(i, 53) - 0.5f), gy = up, gz = cz * o + 0.35f * (rnd(i, 54) - 0.5f);
-            float len = (0.36f + 0.22f * Math.min(1.5f, height)) * (0.55f + 0.45f * s) * (0.85f + 0.3f * rnd(i, 55)), half = len * (k.fine ? 0.4f : 0.47f);
+            // (a cushion of lichen has no twigs with leaves: many small tufts, a hand's width at most)
+            float len = (0.36f + 0.22f * Math.min(1.5f, height)) * (0.55f + 0.45f * s) * (0.85f + 0.3f * rnd(i, 55)) * (k == CrownKind.REINDEER_LICHEN ? 0.45f : 1), half = len * (k.fine ? 0.4f : 0.47f);
             float px = hx + cx * r, py = hy + y, pz = hz + cz * r;
             float bx = px - gx * len * 0.5f, by = Math.max(hy + foot, py - gy * len * 0.5f), bz = pz - gz * len * 0.5f;
             float tx = px + gx * len * 0.5f, ty = Math.max(hy + foot + 0.08f, py + gy * len * 0.5f), tz = pz + gz * len * 0.5f;

@@ -108,7 +108,7 @@ public enum CrownKind {
     /** Rubus chamaemorus: a few round leaves on short stalks and orange berries. */
     CLOUDBERRY(false, 8, 0.29f, 0.5f, 0.8f, 0.55f, 0x86AB4E, 0xF09A32, 0.3f, 0x7A6A40),
     /** Cladonia: cream-white cushions of finely branched reindeer lichen. */
-    REINDEER_LICHEN(true, 26, 0.21f, 0.52f, 0.35f, 0.4f, 0xE4E4D0, 0xEFEDDC, 0.6f, 0xC9C8B4);
+    REINDEER_LICHEN(true, 42, 0.17f, 0.46f, 0.3f, 0.45f, 0xDDE0BC, 0xEDEED2, 0.12f, 0xC6C9A2);
 
     public enum Leaf {
         FEATHER, FAN, FERN, SWORD, BUSH, WANDS, PADS, JOINTS

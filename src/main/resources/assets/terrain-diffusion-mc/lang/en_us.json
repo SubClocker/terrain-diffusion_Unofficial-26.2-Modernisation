@@ -1222,7 +1222,7 @@
   "terrain-diffusion-mc.settings.worldgen.experimental_model_detail.on": "On",
   "terrain-diffusion-mc.settings.worldgen.experimental_model_detail.off": "Off",
   "terrain-diffusion-mc.settings.worldgen.experimental_model_detail.gullies": "On, gullies from rules",
-  "terrain-diffusion-mc.settings.worldgen.experimental_rivers_v5": "New Rivers (Version 5)",
+  "terrain-diffusion-mc.settings.worldgen.experimental_rivers_v5": "Old River Test (Version 5) - leave off",
   "terrain-diffusion-mc.settings.worldgen.experimental_rivers_v5.tooltip": "Small streams go round hills instead of cutting through them. Only worlds created while this is on get them, and they keep them. Restart the game before creating one.",
   "terrain-diffusion-mc.settings.weather.stage.4": "Clouds and Rain by Physics",
   "terrain-diffusion-mc.settings.weather.stage.4.tooltip": "Works out clouds, rain and snow from the state of the air. For now it rains 2 to 6 times too much in most climates.",
