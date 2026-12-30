@@ -103,9 +103,12 @@ final class FarWoods {
             }
         }
         double own = Math.min(1, WIDE / wide), is = best > 0 ? 1 : 0;
+        // (where no single crowns can be seen the wood is still not a plain: stands of older and younger trees)
+        long h = mix(Double.doubleToLongBits(x) * 0x9E3779B97F4A7C15L ^ Double.doubleToLongBits(z));
+        double stand = 0.75 + 0.5 * part(h, 0);
         // (the mean height of a dome is a little under its top)
-        out[0] = own * best + (1 - own) * cover * high * 0.88;
+        out[0] = own * best + (1 - own) * cover * high * 0.88 * stand;
         out[1] = own * is + (1 - own) * cover;
-        out[2] = own * (best > 0 ? light : 0.7) + (1 - own) * 0.82;
+        out[2] = own * (best > 0 ? light : 0.7) + (1 - own) * 0.82 * (0.8 + 0.4 * part(h, 16));
     }
 }

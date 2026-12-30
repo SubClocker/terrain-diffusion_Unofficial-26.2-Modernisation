@@ -108,8 +108,10 @@ final class FarColours {
     private final int[] satellite;
     /** Red, green, blue (linear, summed) and the number of columns. */
     private final double[][] sums;
-    /** The same of columns with a crown at their top (in the light, without {@link #CROWNS}), then their heights summed; and of those without. */
+    /** The same of columns with a crown at their top (in the light, without {@link #CROWNS}), ; and of those without. */
     private final double[][] crowns, floors;
+    /** Of each biome, under snow as well: columns under crowns, their heights summed, all columns. */
+    private final double[][] stands;
     /** Share of the ground under crowns and their height, as long as nothing was seen. */
     private final float[][] guesses;
     /** A crown is so far over the ground at least; it is looked for so far down. */
@@ -123,8 +125,9 @@ final class FarColours {
         int n = TDBiome.count() + 1;   // (they count from 1)
         satellite = new int[n];
         sums = new double[n][4];
-        crowns = new double[n][5];
+        crowns = new double[n][4];
         floors = new double[n][4];
+        stands = new double[n][3];
         guesses = new float[n][];
         for (int id = 0; id < n; id++) {
             TDBiome b = TDBiome.byId(id);
@@ -153,6 +156,15 @@ final class FarColours {
         float r = 0, g = 0, b = 0, through = 1;
         boolean steep = steep(chunk, at), bare = false;
         int tree = tree(level, chunk, at);
+        if (!steep && chunk.getBlockState(at).getFluidState().isEmpty()) {
+            double[] of = stands[id];
+            if (of[2] >= MEMORY) for (int k = 0; k < 3; k++) of[k] *= 1 - 1.0 / MEMORY;
+            of[2]++;
+            if (tree > 0) {
+                of[0]++;
+                of[1] += tree;
+            }
+        }
         for (int d = 0; d < DEEP && through > DARK && at.getY() >= level.getMinY(); d++, at.move(Direction.DOWN)) {
             BlockState s = chunk.getBlockState(at);
             if (s.isAir()) continue;
@@ -202,14 +214,14 @@ final class FarColours {
         of[1] += g * lit;
         of[2] += b * lit;
         of[3]++;
-        if (tree > 0) of[4] += tree;
     }
 
     /** How high the top of a column stands over the ground if it is a tree's; 0 if it is none. */
     private static int tree(ClientLevel level, LevelChunk chunk, BlockPos top) {
-        BlockState s = chunk.getBlockState(top);
-        if (!wood(s)) return 0;
         BlockPos.MutableBlockPos at = top.mutable();
+        BlockState s = chunk.getBlockState(at);
+        for (int d = 0; d < 2 && (s.isAir() || s.is(Blocks.SNOW)); d++) s = chunk.getBlockState(at.move(Direction.DOWN));
+        if (!wood(s)) return 0;
         for (int d = 1; d <= TALL && at.getY() > level.getMinY(); d++) {
             s = chunk.getBlockState(at.move(Direction.DOWN));
             if (s.isAir() || wood(s) || !s.isCollisionShapeFullBlock(level, at)) continue;
@@ -294,10 +306,11 @@ final class FarColours {
         FarWoods.Trees t = new FarWoods.Trees(new float[n], new float[n], new int[n], new int[n]);
         for (int id = 0; id < n; id++) {
             double[] c = crowns[id], f = floors[id];
-            double all = c[3] + f[3], sure = all / (all + HALF);
-            t.cover()[id] = (float) (sure * (all == 0 ? 0 : c[3] / all) + (1 - sure) * guesses[id][0]);
-            double tall = c[3] / (c[3] + 10);
-            t.high()[id] = c[3] == 0 ? guesses[id][1] : (float) (tall * c[4] / c[3] + (1 - tall) * Math.max(TREE, guesses[id][1]));
+            double[] st = stands[id];
+            double all = st[2], sure = all / (all + HALF);
+            t.cover()[id] = (float) (sure * (all == 0 ? 0 : st[0] / all) + (1 - sure) * guesses[id][0]);
+            double tall = st[0] / (st[0] + 10);
+            t.high()[id] = st[0] == 0 ? guesses[id][1] : (float) (tall * st[1] / st[0] + (1 - tall) * Math.max(TREE, guesses[id][1]));
             t.crown()[id] = c[3] < 5 ? -1 : pack((float) (c[0] / c[3]), (float) (c[1] / c[3]), (float) (c[2] / c[3]));
             t.floor()[id] = f[3] < 5 ? -1 : pack((float) (f[0] / f[3]), (float) (f[1] / f[3]), (float) (f[2] / f[3]));
         }

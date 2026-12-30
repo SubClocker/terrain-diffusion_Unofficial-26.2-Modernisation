@@ -140,13 +140,16 @@ final class FarTops {
         if (cover > 0) FarWoods.at(x, z, wide, cover, high / cover, crown);
     }
 
+    /** So much of the snow is seen on a crown: it lies on top of it, and its sides stay green. */
+    private static final double SNOWY = 0.4;
+
     /** The colour of a block among trees: its crown, or the ground between them in their shade. */
     private int among(int ground) {
         FarColours.Paint p = ring.paint;
         int wood = ring.wood[stand], b = FarWoods.biome(wood), leaves = p.trees().crown()[b], floor = p.trees().floor()[b];
         // (no crown was seen yet: the biome's colour from above has the shade of a wood in it already)
         double light = crown[2] / (leaves < 0 ? 0.75 : 1);
-        int c = leaves < 0 ? ground : FarLand.whiten(leaves, p.snow(), FarWoods.snow(wood)), g = floor < 0 ? ground : FarLand.whiten(floor, p.snow(), FarWoods.snow(wood));
+        int c = FarLand.whiten(leaves < 0 ? p.of(b, p.satellite()[b]) : leaves, p.snow(), SNOWY * FarWoods.snow(wood)), g = floor < 0 ? ground : FarLand.whiten(floor, p.snow(), FarWoods.snow(wood));
         double shade = 0.75;
         float[] sum = new float[3];
         for (int k = 0; k < 3; k++) sum[k] = (float) (crown[1] * light * FarColours.linear(c >> 16 - 8 * k) + (1 - crown[1]) * shade * FarColours.linear(g >> 16 - 8 * k));
